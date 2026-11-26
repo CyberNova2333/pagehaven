@@ -41,6 +41,7 @@ const textModules = import.meta.glob('/src/generated/text/**/*.json', { import: 
 
 const { series, issue, chapter, prev, next } = Astro.props;
 const { images, features } = siteConfig;
+const showSearch = siteConfig.appearance?.show_search !== false;
 const hosts = images.hosts;
 const wantText = features.text_layer && chapter.hasText;
 const loadText = textModules[`/src/generated/text/${chapter.key}.json`];
@@ -60,16 +61,19 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
   url={chapter.url}
   crumbs={[{ text: series.title, href: series.url }, { text: issue.title, href: issue.url }, { text: chapter.title }]}
 >
-  <h1>{chapter.title}</h1>
-  <p class="muted chapter-meta">
-    {series.title} · {issue.title} · 共 {total} 页{boxCount ? ` · ${boxCount} 条台词` : ''}
-  </p>
-
-  <nav class="chapter-nav" aria-label="上一话 / 下一话">
-    {prev ? <a rel="prev" href={urlForKey(prev.key)}>← 上一话：{prev.title}</a> : <span></span>}
-    <a href={issue.url}>目录</a>
-    {next ? <a rel="next" href={urlForKey(next.key)}>下一话：{next.title} →</a> : <span></span>}
-  </nav>
+  <header class:list={['chapter-head', { 'has-adjacent': Boolean(prev || next) }]}>
+    <div class="chapter-title-wrap">
+      <h1>{chapter.title}</h1>
+      <p class="muted chapter-meta">
+        {series.title} · {issue.title} · 共 {total} 页{boxCount ? ` · ${boxCount} 条台词` : ''}
+      </p>
+    </div>
+    <nav class="chapter-nav" aria-label="上一话 / 下一话">
+      {prev ? <a rel="prev" href={urlForKey(prev.key)}>← 上一话：{prev.title}</a> : <span class="chapter-nav-empty"></span>}
+      <a class="chapter-nav-index" href={issue.url}>目录</a>
+      {next ? <a rel="next" href={urlForKey(next.key)}>下一话：{next.title} →</a> : <span class="chapter-nav-empty"></span>}
+    </nav>
+  </header>
 
 
   <div
@@ -86,21 +90,108 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
     data-issue={issue.title}
   >
     <div class="progress" aria-hidden="true"><span id="progress-fill"></span></div>
-    <p class="pager">
-      <button id="toc-btn" aria-controls="toc" aria-expanded="false" type="button" class="icon-btn" aria-label="目录" title="目录（t）">☰</button>
-      <a id="page-prev" href="#p1" hidden>← 上一页</a>
-      <span class="page-indicator">
-        第 <input id="page-input" type="number" min="1" max={total} value="1" inputmode="numeric" aria-label="页码" /> / {total} 页
-      </span>
-      <a id="page-next" href="#p2" hidden={total <= 1}>下一页 →</a>
-      <button id="settings-btn" type="button" class="icon-btn" aria-label="阅读设置" title="阅读设置">⚙</button>
-      <button id="fullscreen-btn" type="button" class="icon-btn" aria-label="全屏" title="全屏（f）">⛶</button>
-      {boxCount > 0 && (
-        <label class="text-toggle"><input type="checkbox" id="text-toggle" /> 显示文字</label>
-      )}
-    </p>
+    <div id="hud-top-hint" class="hud-hint hud-hint-top" aria-hidden="true"></div>
+    <div id="hud-bottom-hint" class="hud-hint hud-hint-bottom" aria-hidden="true"></div>
+    <div class="pager" role="toolbar" aria-label="阅读控制">
+      <div class="pager-group pager-left">
+        <div class="mode-switch" role="group" aria-label="阅读模式">
+          <button id="mode-single" type="button" class="mode-btn" data-mode="single" aria-pressed="true">单页</button>
+          <button id="mode-double" type="button" class="mode-btn" data-mode="double" aria-pressed="false">双页</button>
+          <button id="mode-long" type="button" class="mode-btn" data-mode="long" aria-pressed="false">长条</button>
+        </div>
+        <button id="fit-btn" type="button" class="toolbar-btn fit-btn" aria-pressed="true" title="切换适应屏幕 / 适应宽度">适应屏幕</button>
+      </div>
 
-    <ReaderBookmarks />
+      <div class="pager-group pager-center">
+        <button id="page-prev" type="button" class="toolbar-btn page-step-btn" disabled aria-label="上一页" title="已是第一页">‹</button>
+        <span class="page-indicator">
+          <input id="page-input" type="number" min="1" max={total} value="1" inputmode="numeric" aria-label="页码" />
+          <span class="page-slash" aria-hidden="true">/</span>
+          <span class="page-total">{total}</span>
+        </span>
+        <button id="page-next" type="button" class="toolbar-btn page-step-btn" disabled={total <= 1} aria-label="下一页" title={total <= 1 ? '已是最后一页' : '下一页'}>›</button>
+      </div>
+
+      <div class="pager-group pager-right">
+        {(boxCount > 0 || showSearch) && (
+          <button id="chapter-find-btn" type="button" class="toolbar-btn" aria-controls="chapter-find-popover" aria-expanded="false" title="搜索内容（/）">
+            <span aria-hidden="true">⌕</span><span class="btn-label">搜索</span>
+          </button>
+        )}
+        <button id="bookmarks-btn" type="button" class="toolbar-btn bookmarks-btn" aria-controls="reader-bookmarks" aria-expanded="false" title="本页书签与备注">
+          <span class="bookmarks-star" aria-hidden="true">☆</span><span class="btn-label">书签</span>
+        </button>
+        {boxCount > 0 && (
+          <label class="toolbar-btn text-toggle" title="切换覆盖显示全部台词文字层">
+            <input type="checkbox" id="text-toggle" />
+            <span>台词</span>
+          </label>
+        )}
+        <span class="pager-sep" aria-hidden="true"></span>
+        <button id="toc-btn" aria-controls="toc" aria-expanded="false" type="button" class="toolbar-btn" aria-label="目录" title="目录（t）">
+          <span aria-hidden="true">☰</span><span class="btn-label">目录</span>
+        </button>
+        <button id="settings-btn" aria-controls="settings" aria-expanded="false" type="button" class="icon-btn" aria-label="阅读设置" title="阅读设置">⚙</button>
+        <button id="fullscreen-btn" type="button" class="icon-btn" aria-label="全屏" title="全屏（f）">⛶</button>
+      </div>
+    </div>
+
+    {(boxCount > 0 || showSearch) && (
+      <div id="chapter-find-popover" class="chapter-find-popover card" hidden role="region" aria-label="内容搜索">
+        <div class="toc-head">
+          <strong>内容搜索</strong>
+          <button id="chapter-find-close" type="button" class="icon-btn" aria-label="关闭内容搜索">×</button>
+        </div>
+        <form
+          id="chapter-find-form"
+          class="chapter-find"
+          action={showSearch ? '/search/' : undefined}
+          method={showSearch ? 'get' : undefined}
+          role="search"
+          aria-label="搜索漫画内容"
+          data-series-id={series.id}
+          data-series-title={series.title}
+          data-has-site-search={showSearch ? '1' : '0'}
+        >
+          <span class="chapter-find-icon" aria-hidden="true">⌕</span>
+          <input
+            id="chapter-find-input"
+            type="search"
+            name="q"
+            autocomplete="off"
+            placeholder={boxCount > 0 ? '输入本话台词关键词…' : '搜索全作台词…'}
+            aria-label="搜索漫画内容"
+          />
+          {showSearch && <input type="hidden" name="series" value={series.id} />}
+          <span id="chapter-find-count" class="chapter-find-count" hidden></span>
+          <button id="chapter-find-prev" type="button" class="chapter-find-step" hidden aria-label="上一处匹配" title="上一处匹配（Shift+Enter）">‹</button>
+          <button id="chapter-find-next" type="button" class="chapter-find-step" hidden aria-label="下一处匹配" title="下一处匹配（Enter）">›</button>
+        </form>
+        <p id="chapter-find-status" class="chapter-find-status muted" role="status" aria-live="polite">
+          {boxCount > 0 ? '输入关键词即时定位本话台词，也可跳转全作检索。' : '输入关键词并回车在全作中搜索。'}
+        </p>
+        <ol id="chapter-find-list" class="chapter-find-list"></ol>
+        {showSearch && (
+          <div id="chapter-find-more" class="chapter-find-more" hidden>
+            <a id="chapter-find-series" href={`/search/?series=${encodeURIComponent(series.id)}`}>在「{series.title}」全作中搜索 →</a>
+            <a id="chapter-find-all" href="/search/">全站搜索 →</a>
+          </div>
+        )}
+      </div>
+    )}
+
+    {boxCount > 0 && (
+      <div id="text-copy-popover" class="text-copy-popover card" hidden role="region" aria-label="识别文字复制">
+        <div class="text-copy-body">
+          <p id="text-copy-preview" class="text-copy-preview"></p>
+          <div class="text-copy-actions">
+            <button id="text-copy-btn" type="button" class="btn btn-primary text-copy-btn">复制文字</button>
+            <button id="text-copy-close" type="button" class="icon-btn text-copy-close" aria-label="关闭文字浮窗">×</button>
+          </div>
+        </div>
+      </div>
+    )}
+
     <ChapterToc series={series} issue={issue} chapter={chapter} />
 
     <div id="settings" class="settings card" hidden aria-label="阅读设置">
@@ -108,6 +199,10 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
         <label><input type="radio" name="reader-mode" value="single" /> 单页</label>
         <label><input type="radio" name="reader-mode" value="long" /> 长条</label>
         <label><input type="radio" name="reader-mode" value="double" /> 双页</label>
+      </p>
+      <p class="settings-row"><span>缩放</span>
+        <label><input type="radio" name="reader-fit" value="screen" /> 适应屏幕</label>
+        <label><input type="radio" name="reader-fit" value="width" /> 适应宽度</label>
       </p>
       <p class="settings-row"><span>方向</span>
         <label><input type="radio" name="reader-dir" value="ltr" /> 左→右</label>
@@ -117,7 +212,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
         <input id="brightness" type="range" min="40" max="100" value="100" />
       </p>
       {features.comimi_reader && <EnhancedReader />}
-      <p class="settings-row settings-note">快捷键：← / → 翻页，空格下一页，f 全屏，t 目录，Esc 关闭</p>
+      <p class="settings-row settings-note">快捷键：← / → 翻页，空格下一页，/ 搜内容，f 全屏，t 目录，Esc 关闭</p>
     </div>
 
     {features.comimi_reader && <>
@@ -125,37 +220,51 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
       <div id="enhanced-viewer" class="enhanced-stage" aria-label="漫画分页阅读" hidden></div>
     </>}
 
-    {
-      chapter.pages.map((p) => {
-        const boxes = boxesByN.get(p.n) ?? [];
-        return (
-          <section class="page" id={`p${p.n}`} data-n={p.n}>
-            <p class="page-num muted">第 {p.n} 页</p>
-            <div class="image-feedback" hidden>
-              <p class="image-message" role="status"></p>
-              <button class="image-retry btn" type="button" aria-label={`重试第 ${p.n} 页图片`} hidden>重试本页</button>
-            </div>
-            <div class="frame" style={`aspect-ratio:${p.w}/${p.h}`}>
-              <img
-                src={imageUrl(hosts[0], p.keys.webp)}
-                loading="lazy"
-                decoding="async"
-                width={p.w}
-                height={p.h}
-                alt={`${chapter.title} 第 ${p.n} 页`}
-              />
-              {boxes.length > 0 && (
-                <div class="text-layer">
-                  {boxes.map((b) => (
-                    <span class:list={['box', { dot: isDot(b) }]} id={`p${p.n}b${b.i}`} style={boxStyle(b)}>{b.t}</span>
-                  ))}
+    <div class="reader-stage">
+      <button id="stage-left" type="button" class="stage-nav stage-nav-left" aria-label="上一页" title="上一页（←）">
+        <span aria-hidden="true">‹</span>
+      </button>
+      <div class="reader-pages">
+        {
+          chapter.pages.map((p) => {
+            const boxes = boxesByN.get(p.n) ?? [];
+            return (
+              <section class="page" id={`p${p.n}`} data-n={p.n}>
+                <p class="page-num muted">第 {p.n} 页</p>
+                <div class="image-feedback" hidden>
+                  <p class="image-message" role="status"></p>
+                  <button class="image-retry btn" type="button" aria-label={`重试第 ${p.n} 页图片`} hidden>重试本页</button>
                 </div>
-              )}
-            </div>
-          </section>
-        );
-      })
-    }
+                <div class="frame" style={`aspect-ratio:${p.w}/${p.h};--page-ratio:${p.w}/${p.h}`}>
+                  <img
+                    src={imageUrl(hosts[0], p.keys.webp)}
+                    loading="lazy"
+                    decoding="async"
+                    draggable="false"
+                    width={p.w}
+                    height={p.h}
+                    alt={`${chapter.title} 第 ${p.n} 页`}
+                  />
+                  {boxes.length > 0 && (
+                    <div class="text-layer">
+                      {boxes.map((b) => (
+                        <span class:list={['box', { dot: isDot(b) }]} id={`p${p.n}b${b.i}`} style={boxStyle(b)}>{b.t}</span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </section>
+            );
+          })
+        }
+      </div>
+      <button id="stage-right" type="button" class="stage-nav stage-nav-right" aria-label="下一页" title="下一页（→）">
+        <span aria-hidden="true">›</span>
+      </button>
+    </div>
+
+    <ReaderBookmarks />
+
     <details class="long-jump" id="long-jump">
       <summary>第 <span id="long-page-number">1</span> / {total} 页 · 跳页</summary>
       <form>
@@ -165,7 +274,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
     </details>
   </div>
 
-  <nav class="chapter-nav" aria-label="上一话 / 下一话">
+  <nav class="chapter-nav chapter-nav-bottom" aria-label="上一话 / 下一话">
     {prev ? <a rel="prev" href={urlForKey(prev.key)}>← 上一话：{prev.title}</a> : <span></span>}
     <a href={issue.url}>目录</a>
     {next ? <a rel="next" href={urlForKey(next.key)}>下一话：{next.title} →</a> : <span></span>}
@@ -185,6 +294,8 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
       var total = pages.length;
       if (!total) return;
       var topbar = document.querySelector('.topbar');
+      var pagerEl = reader.querySelector('.pager');
+      var bookmarksEl = document.getElementById('reader-bookmarks');
 
       var key = reader.dataset.key;
       var progressKey = 'gallery:progress:' + key;
@@ -194,6 +305,14 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
       var longNumber = document.getElementById('long-page-number');
       var prevLink = document.getElementById('page-prev');
       var nextLink = document.getElementById('page-next');
+      var stageLeft = document.getElementById('stage-left');
+      var stageRight = document.getElementById('stage-right');
+      var modeBtns = [
+        { mode: 'single', el: document.getElementById('mode-single') },
+        { mode: 'double', el: document.getElementById('mode-double') },
+        { mode: 'long', el: document.getElementById('mode-long') },
+      ];
+      var fitBtn = document.getElementById('fit-btn');
       var fill = document.getElementById('progress-fill');
       var toggle = document.getElementById('text-toggle');
       var toc = document.getElementById('toc');
@@ -212,9 +331,154 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
       var enhancement = null;
       var subscribers = [];
       var settings = loadSettings();
+      var hudPinned = false;
+      var bookmarksPopoverOpen = false;
+      var hudTopTimer = 0;
+      var hudBottomTimer = 0;
+      var bodyEl = document.body || null;
+      var rootEl = document.documentElement || null;
+      var bookmarksBtn = document.getElementById('bookmarks-btn');
+      var findBtn = document.getElementById('chapter-find-btn');
+      var findPopover = document.getElementById('chapter-find-popover');
+      var findClose = document.getElementById('chapter-find-close');
+      var findForm = document.getElementById('chapter-find-form');
+      var findInput = document.getElementById('chapter-find-input');
+      var findCount = document.getElementById('chapter-find-count');
+      var findPrev = document.getElementById('chapter-find-prev');
+      var findNext = document.getElementById('chapter-find-next');
+      var findStatus = document.getElementById('chapter-find-status');
+      var findList = document.getElementById('chapter-find-list');
+      var findMore = document.getElementById('chapter-find-more');
+      var findSeriesLink = document.getElementById('chapter-find-series');
+      var findAllLink = document.getElementById('chapter-find-all');
+      var copyPopover = document.getElementById('text-copy-popover');
+      var copyPreview = document.getElementById('text-copy-preview');
+      var copyBtn = document.getElementById('text-copy-btn');
+      var copyClose = document.getElementById('text-copy-close');
+      var copyResetTimer = 0;
+      var copyCurrentText = '';
+      var copyActiveBox = null;
+      var findEntries = null;
+      var findHits = [];
+      var findCursor = -1;
+      var immersiveMql = typeof window.matchMedia === 'function'
+        ? window.matchMedia('(min-height: 500px) and (hover: hover) and (pointer: fine)')
+        : null;
+
+      function isImmersiveConfig() {
+        return !enhancement && settings.mode !== 'long' && settings.fit === 'screen';
+      }
+      function isImmersiveViewport() {
+        if (!isImmersiveConfig()) return false;
+        if (document.fullscreenElement) return true;
+        return Boolean(immersiveMql && immersiveMql.matches);
+      }
+      function syncHudMetrics() {
+        if (!rootEl || !rootEl.style || typeof rootEl.style.setProperty !== 'function') return;
+        if (topbar) rootEl.style.setProperty('--reader-topbar-h', topbar.getBoundingClientRect().height + 'px');
+        if (pagerEl) rootEl.style.setProperty('--reader-pager-h', pagerEl.getBoundingClientRect().height + 'px');
+      }
+      function hasOpenOverlay() {
+        if (toc && !toc.hidden) return true;
+        if (settingsPanel && !settingsPanel.hidden) return true;
+        if (findPopover && !findPopover.hidden) return true;
+        if (bookmarksPopoverOpen) return true;
+        if (bookmarksEl && bookmarksEl.querySelector && bookmarksEl.querySelector('[data-bookmark-editor]:not([hidden])')) return true;
+        return false;
+      }
+      function hideCopyPopover() {
+        if (copyPopover) copyPopover.hidden = true;
+        if (copyActiveBox) {
+          copyActiveBox.classList.remove('copy-active');
+          copyActiveBox = null;
+        }
+        copyCurrentText = '';
+        if (copyResetTimer) { clearTimeout(copyResetTimer); copyResetTimer = 0; }
+        if (copyBtn) copyBtn.textContent = '复制文字';
+      }
+      function showCopyPopover(text, anchorRect, boxEl) {
+        if (!copyPopover || !copyPreview || !text) return;
+        if (copyActiveBox && copyActiveBox !== boxEl) copyActiveBox.classList.remove('copy-active');
+        copyActiveBox = boxEl || null;
+        if (copyActiveBox) copyActiveBox.classList.add('copy-active');
+        copyCurrentText = text;
+        copyPreview.textContent = text;
+        if (copyResetTimer) { clearTimeout(copyResetTimer); copyResetTimer = 0; }
+        if (copyBtn) copyBtn.textContent = '复制文字';
+        copyPopover.hidden = false;
+        if (anchorRect && copyPopover.style && typeof copyPopover.getBoundingClientRect === 'function') {
+          var vw = window.innerWidth || 1280;
+          var vh = window.innerHeight || 800;
+          var box = copyPopover.getBoundingClientRect();
+          var left = Math.min(Math.max(12, anchorRect.left + anchorRect.width / 2 - box.width / 2), Math.max(12, vw - box.width - 12));
+          var top = anchorRect.top - box.height - 10;
+          if (top < 12) top = Math.min(vh - box.height - 12, anchorRect.bottom + 10);
+          copyPopover.style.left = Math.round(left) + 'px';
+          copyPopover.style.top = Math.round(Math.max(12, top)) + 'px';
+        }
+      }
+      function setBookmarksPopover(open) {
+        bookmarksPopoverOpen = Boolean(open);
+        if (bodyEl) bodyEl.classList.toggle('hud-bookmarks-open', bookmarksPopoverOpen);
+        if (bookmarksBtn) bookmarksBtn.setAttribute('aria-expanded', String(bookmarksPopoverOpen));
+        if (bookmarksPopoverOpen && isImmersiveViewport()) {
+          setHudBottom(true);
+        } else if (!bookmarksPopoverOpen && !hudPinned && !hasOpenOverlay()) {
+          scheduleHudBottomClose();
+        }
+      }
+      function syncBookmarkButtonState() {
+        if (!bookmarksBtn || !bookmarksEl || !bookmarksEl.querySelector) return;
+        var toggleBtn = bookmarksEl.querySelector('[data-bookmark-toggle]');
+        if (!toggleBtn) return;
+        var active = toggleBtn.getAttribute('aria-pressed') === 'true';
+        bookmarksBtn.setAttribute('data-active', String(active));
+        var star = bookmarksBtn.querySelector('.bookmarks-star');
+        if (star) star.textContent = active ? '★' : '☆';
+      }
+      function setHudTop(open) {
+        if (!bodyEl) return;
+        if (hudTopTimer) { clearTimeout(hudTopTimer); hudTopTimer = 0; }
+        bodyEl.classList.toggle('hud-top-open', Boolean(open));
+      }
+      function setHudBottom(open) {
+        if (!bodyEl) return;
+        if (hudBottomTimer) { clearTimeout(hudBottomTimer); hudBottomTimer = 0; }
+        bodyEl.classList.toggle('hud-bottom-open', Boolean(open));
+      }
+      function scheduleHudTopClose(delay) {
+        if (!bodyEl || hudPinned || hasOpenOverlay()) return;
+        if (hudTopTimer) clearTimeout(hudTopTimer);
+        hudTopTimer = setTimeout(function () {
+          hudTopTimer = 0;
+          if (!hudPinned && !hasOpenOverlay()) bodyEl.classList.remove('hud-top-open');
+        }, typeof delay === 'number' ? delay : 180);
+      }
+      function scheduleHudBottomClose(delay) {
+        if (!bodyEl || hudPinned || hasOpenOverlay()) return;
+        if (hudBottomTimer) clearTimeout(hudBottomTimer);
+        hudBottomTimer = setTimeout(function () {
+          hudBottomTimer = 0;
+          if (!hudPinned && !hasOpenOverlay()) bodyEl.classList.remove('hud-bottom-open');
+        }, typeof delay === 'number' ? delay : 180);
+      }
+      function syncImmersiveState() {
+        if (!bodyEl) return;
+        var active = isImmersiveConfig();
+        bodyEl.classList.toggle('reader-immersive', active);
+        if (!active) {
+          hudPinned = false;
+          setBookmarksPopover(false);
+          setHudTop(false);
+          setHudBottom(false);
+          bodyEl.classList.remove('hud-left-open', 'hud-right-open');
+        } else {
+          syncHudMetrics();
+        }
+      }
 
       function readerState() {
-        return { page: cur, requestedPage: requestedPage, mode: settings.mode, dir: settings.dir };
+        return { page: cur, requestedPage: requestedPage, mode: settings.mode, dir: settings.dir, fit: settings.fit };
       }
       function notify() {
         subscribers.slice().forEach(function (fn) { fn(readerState()); });
@@ -226,16 +490,17 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
           return function () { subscribers = subscribers.filter(function (item) { return item !== fn; }); };
         },
         showPage: function (n) { show(n, {}); },
-        setEnhancement: function (adapter) { enhancement = adapter; },
+        setEnhancement: function (adapter) { enhancement = adapter; syncImmersiveState(); },
         refresh: function () { applyHash(false); },
       };
 
       function loadSettings() {
-        var d = { mode: 'single', dir: 'ltr', brightness: 100 };
+        var d = { mode: 'single', dir: 'ltr', fit: 'screen', brightness: 100 };
         try {
           var s = JSON.parse(localStorage.getItem(settingsKey) || '{}');
           if (s.mode === 'single' || s.mode === 'long' || s.mode === 'double') d.mode = s.mode;
           if (s.dir === 'ltr' || s.dir === 'rtl') d.dir = s.dir;
+          if (s.fit === 'screen' || s.fit === 'width') d.fit = s.fit;
           if (typeof s.brightness === 'number') d.brightness = s.brightness;
         } catch (e) {
           /* 坏设置用默认 */
@@ -249,20 +514,73 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
           /* 隐私模式写不进去就算了 */
         }
       }
+      function updateStageNav() {
+        var atStart = cur <= 1;
+        var atEnd = cur + (!enhancement && settings.mode === 'double' ? 1 : 0) >= total;
+        var isRtl = settings.dir === 'rtl';
+        if (stageLeft) {
+          var leftDisabled = isRtl ? atEnd : atStart;
+          stageLeft.disabled = leftDisabled;
+          var leftLabel = isRtl ? (leftDisabled ? '已是最后一页' : '下一页（←）') : (leftDisabled ? '已是第一页' : '上一页（←）');
+          stageLeft.setAttribute('aria-label', leftLabel);
+          stageLeft.title = leftLabel;
+        }
+        if (stageRight) {
+          var rightDisabled = isRtl ? atStart : atEnd;
+          stageRight.disabled = rightDisabled;
+          var rightLabel = isRtl ? (rightDisabled ? '已是第一页' : '上一页（→）') : (rightDisabled ? '已是最后一页' : '下一页（→）');
+          stageRight.setAttribute('aria-label', rightLabel);
+          stageRight.title = rightLabel;
+        }
+      }
       function applySettings() {
-        reader.classList.remove('mode-single', 'mode-long', 'mode-double');
+        reader.classList.remove('mode-single', 'mode-long', 'mode-double', 'fit-screen', 'fit-width');
         reader.classList.add('mode-' + settings.mode);
+        reader.classList.add('fit-' + settings.fit);
         if (settings.mode !== 'long' && longJump) longJump.open = false;
         reader.classList.toggle('rtl', settings.dir === 'rtl');
         reader.style.setProperty('--reader-brightness', String(settings.brightness / 100));
         if (brightness) brightness.value = String(settings.brightness);
         var modeInput = settingsPanel.querySelector('input[name="reader-mode"][value="' + settings.mode + '"]');
         if (modeInput) modeInput.checked = true;
+        var fitInput = settingsPanel.querySelector('input[name="reader-fit"][value="' + settings.fit + '"]');
+        if (fitInput) fitInput.checked = true;
         var dirInput = settingsPanel.querySelector('input[name="reader-dir"][value="' + settings.dir + '"]');
         if (dirInput) dirInput.checked = true;
+        modeBtns.forEach(function (item) {
+          if (item.el) item.el.setAttribute('aria-pressed', String(item.mode === settings.mode));
+        });
+        if (fitBtn) {
+          var isScreen = settings.fit === 'screen';
+          fitBtn.setAttribute('aria-pressed', String(isScreen));
+          fitBtn.textContent = isScreen ? '适应屏幕' : '适应宽度';
+        }
         // 长条模式保留原生 lazy，只让浏览器加载视口附近的页。
+        syncImmersiveState();
+        updateStageNav();
         updateProgress();
         notify();
+      }
+      function setReaderMode(nextMode) {
+        if (nextMode !== 'single' && nextMode !== 'double' && nextMode !== 'long') return;
+        if (nextMode === settings.mode) return;
+        updateLongPage();
+        cancelLongRestore();
+        settings.mode = nextMode;
+        saveSettings();
+        applySettings();
+        if (settings.mode !== 'long') show(cur);
+        else {
+          var target = parseHash(location.hash);
+          restoreLongPage(cur, target && target.n === cur ? target.b : null, true);
+        }
+      }
+      function setReaderFit(nextFit) {
+        if (nextFit !== 'screen' && nextFit !== 'width') return;
+        if (nextFit === settings.fit) return;
+        settings.fit = nextFit;
+        saveSettings();
+        applySettings();
       }
 
       function parseHash(h) {
@@ -375,14 +693,20 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
         });
         markedPages = nextPages;
         setCurrentPage(n);
+        hideCopyPopover();
+        var atStart = n <= 1;
+        var atEnd = n + (!enhancement && settings.mode === 'double' ? 1 : 0) >= total;
         if (prevLink) {
-          prevLink.hidden = n <= 1;
-          prevLink.href = '#p' + Math.max(n - step(), 1);
+          prevLink.disabled = atStart;
+          prevLink.setAttribute('aria-disabled', String(atStart));
+          prevLink.title = atStart ? '已是第一页' : '上一页';
         }
         if (nextLink) {
-          nextLink.hidden = n + (!enhancement && settings.mode === 'double' ? 1 : 0) >= total;
-          nextLink.href = '#p' + Math.min(n + step(), total);
+          nextLink.disabled = atEnd;
+          nextLink.setAttribute('aria-disabled', String(atEnd));
+          nextLink.title = atEnd ? '已是最后一页' : '下一页';
         }
+        updateStageNav();
         if (!opts.keepHash) history.replaceState(null, '', '#p' + n);
         saveProgress(n);
         updateProgress();
@@ -509,10 +833,25 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
       function openPanel(el, open) {
         if (!el) return;
         el.hidden = !open;
+        if (el === toc && tocBtn) tocBtn.setAttribute('aria-expanded', String(Boolean(open)));
+        if (el === settingsPanel && settingsBtn) settingsBtn.setAttribute('aria-expanded', String(Boolean(open)));
+        if (el === findPopover && findBtn) findBtn.setAttribute('aria-expanded', String(Boolean(open)));
+        if (open && isImmersiveViewport()) {
+          setHudBottom(true);
+        } else if (!open && !hudPinned && !hasOpenOverlay()) {
+          scheduleHudTopClose();
+          scheduleHudBottomClose();
+        }
       }
       function closeAll() {
         openPanel(toc, false);
         openPanel(settingsPanel, false);
+        openPanel(findPopover, false);
+        setBookmarksPopover(false);
+        hideCopyPopover();
+        hudPinned = false;
+        setHudTop(false);
+        setHudBottom(false);
       }
 
       reader.classList.add('js');
@@ -551,22 +890,303 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
       if (prevLink) {
         prevLink.addEventListener('click', function (e) {
           e.preventDefault();
+          if (prevLink.disabled) return;
           go(-1);
         });
       }
       if (nextLink) {
         nextLink.addEventListener('click', function (e) {
           e.preventDefault();
+          if (nextLink.disabled) return;
           go(1);
         });
+      }
+      if (findForm && findInput) {
+        var findSeriesId = findForm.dataset.seriesId || '';
+        var findSeriesTitle = findForm.dataset.seriesTitle || '';
+        var hasSiteSearch = findForm.dataset.hasSiteSearch === '1';
+        var normalizeFind = function (value) {
+          var s = String(value || '');
+          return typeof s.normalize === 'function' ? s.normalize('NFKC').toLowerCase() : s.toLowerCase();
+        };
+        var ensureFindEntries = function () {
+          if (findEntries) return findEntries;
+          findEntries = [];
+          for (var i = 0; i < pages.length; i++) {
+            var pageEl = pages[i];
+            if (!pageEl || typeof pageEl.querySelectorAll !== 'function') continue;
+            var boxes = pageEl.querySelectorAll('.box');
+            for (var j = 0; j < boxes.length; j++) {
+              var boxEl = boxes[j];
+              var m = /^p(\d+)b(\d+)$/.exec(boxEl.id || '');
+              if (!m) continue;
+              var raw = (boxEl.textContent || '').replace(/\s+/g, ' ').trim();
+              if (!raw) continue;
+              findEntries.push({
+                page: Number(m[1]),
+                box: Number(m[2]),
+                raw: raw,
+                norm: normalizeFind(raw),
+              });
+            }
+          }
+          return findEntries;
+        };
+        var updateFindCount = function () {
+          if (!findCount) return;
+          var q = findInput.value.trim();
+          if (!q) {
+            findCount.hidden = true;
+            if (findPrev) findPrev.hidden = true;
+            if (findNext) findNext.hidden = true;
+            return;
+          }
+          findCount.hidden = false;
+          findCount.textContent = findHits.length ? ((findCursor >= 0 ? findCursor + 1 : 0) + '/' + findHits.length) : '0';
+          if (findPrev) findPrev.hidden = findHits.length <= 1;
+          if (findNext) findNext.hidden = findHits.length <= 1;
+        };
+        var jumpToFindHit = function (idx) {
+          if (!findHits.length) return;
+          findCursor = ((idx % findHits.length) + findHits.length) % findHits.length;
+          var hit = findHits[findCursor];
+          updateFindCount();
+          if (findList && findList.querySelectorAll) {
+            var btns = findList.querySelectorAll('button[data-hit-index]');
+            for (var k = 0; k < btns.length; k++) {
+              btns[k].setAttribute('aria-current', String(Number(btns[k].dataset.hitIndex) === findCursor));
+            }
+          }
+          if (enhancement) {
+            location.hash = '#p' + hit.page + 'b' + hit.box;
+            return;
+          }
+          if (settings.mode === 'long') {
+            history.replaceState(null, '', '#p' + hit.page + 'b' + hit.box);
+            restoreLongPage(hit.page, hit.box, true);
+          } else {
+            show(hit.page, { keepHash: true });
+            highlight(hit.page, hit.box);
+            history.replaceState(null, '', '#p' + hit.page + 'b' + hit.box);
+          }
+        };
+        var renderFindResults = function () {
+          var q = findInput.value.trim();
+          var needle = normalizeFind(q);
+          findHits = [];
+          findCursor = -1;
+          if (findList) findList.textContent = '';
+          if (!q) {
+            updateFindCount();
+            if (findMore) findMore.hidden = true;
+            if (findStatus) findStatus.textContent = ensureFindEntries().length ? '输入关键词即时定位本话台词，也可跳转全作检索。' : '输入关键词并回车在全作中搜索。';
+            return;
+          }
+          var entries = ensureFindEntries();
+          for (var i = 0; i < entries.length; i++) {
+            if (entries[i].norm.indexOf(needle) !== -1) findHits.push(entries[i]);
+          }
+          updateFindCount();
+          if (findStatus) {
+            if (findHits.length) {
+              findStatus.textContent = '本话找到 ' + findHits.length + ' 处匹配' + (findHits.length > 40 ? '（显示前 40 处）' : '');
+            } else if (!entries.length) {
+              findStatus.textContent = hasSiteSearch ? '本话未收录台词，回车可在全作中搜索。' : '本话未收录台词。';
+            } else {
+              findStatus.textContent = hasSiteSearch ? '本话未找到匹配，回车可在全作中搜索。' : '本话未找到匹配的台词。';
+            }
+          }
+          if (findList && findHits.length) {
+            var limit = Math.min(findHits.length, 40);
+            for (var j = 0; j < limit; j++) {
+              var hit = findHits[j];
+              var li = document.createElement('li');
+              var btn = document.createElement('button');
+              btn.type = 'button';
+              btn.className = 'chapter-find-hit';
+              btn.dataset.hitIndex = String(j);
+              var badge = document.createElement('span');
+              badge.className = 'chapter-find-page';
+              badge.textContent = '第 ' + hit.page + ' 页';
+              var snippet = document.createElement('span');
+              snippet.className = 'chapter-find-snippet';
+              var pos = hit.norm.indexOf(needle);
+              if (pos >= 0 && hit.norm.length === hit.raw.length) {
+                if (pos > 0) snippet.appendChild(document.createTextNode(hit.raw.slice(0, pos)));
+                var mark = document.createElement('mark');
+                mark.textContent = hit.raw.slice(pos, pos + needle.length);
+                snippet.appendChild(mark);
+                if (pos + needle.length < hit.raw.length) snippet.appendChild(document.createTextNode(hit.raw.slice(pos + needle.length)));
+              } else {
+                snippet.textContent = hit.raw;
+              }
+              btn.appendChild(badge);
+              btn.appendChild(snippet);
+              (function (hitIdx) {
+                btn.addEventListener('click', function () {
+                  jumpToFindHit(hitIdx);
+                });
+              })(j);
+              li.appendChild(btn);
+              findList.appendChild(li);
+            }
+          }
+          if (findMore && hasSiteSearch) {
+            findMore.hidden = false;
+            var encQ = encodeURIComponent(q);
+            if (findSeriesLink) {
+              findSeriesLink.href = '/search/?q=' + encQ + '&series=' + encodeURIComponent(findSeriesId);
+              findSeriesLink.textContent = '在「' + findSeriesTitle + '」全作中搜索 “' + q + '” →';
+            }
+            if (findAllLink) {
+              findAllLink.href = '/search/?q=' + encQ;
+              findAllLink.textContent = '全站搜索 →';
+            }
+          }
+        };
+        findInput.addEventListener('input', renderFindResults);
+        findInput.addEventListener('keydown', function (e) {
+          if (e.key === 'Escape') {
+            openPanel(findPopover, false);
+            if (findBtn) findBtn.focus();
+            e.preventDefault();
+            return;
+          }
+          if (e.key === 'Enter' && e.shiftKey && findHits.length) {
+            e.preventDefault();
+            jumpToFindHit(findCursor <= 0 ? findHits.length - 1 : findCursor - 1);
+          }
+        });
+        findForm.addEventListener('submit', function (e) {
+          var q = findInput.value.trim();
+          if (!q) {
+            e.preventDefault();
+            return;
+          }
+          if (findHits.length) {
+            e.preventDefault();
+            jumpToFindHit(findCursor < 0 ? 0 : findCursor + 1);
+          } else if (!hasSiteSearch) {
+            e.preventDefault();
+          }
+        });
+        if (findPrev) findPrev.addEventListener('click', function () { jumpToFindHit(findCursor <= 0 ? findHits.length - 1 : findCursor - 1); });
+        if (findNext) findNext.addEventListener('click', function () { jumpToFindHit(findCursor < 0 ? 0 : findCursor + 1); });
+        if (findBtn) {
+          findBtn.addEventListener('click', function () {
+            var next = Boolean(findPopover && findPopover.hidden);
+            openPanel(toc, false);
+            openPanel(settingsPanel, false);
+            setBookmarksPopover(false);
+            openPanel(findPopover, next);
+            if (next) {
+              findInput.focus();
+              if (typeof findInput.select === 'function') findInput.select();
+            }
+          });
+        }
+        if (findClose) {
+          findClose.addEventListener('click', function () {
+            openPanel(findPopover, false);
+            if (findBtn) findBtn.focus();
+          });
+        }
+      }
+      if (copyBtn) {
+        var copyToClipboard = function (text) {
+          if (!text) return Promise.resolve(false);
+          if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            return navigator.clipboard.writeText(text).then(function () { return true; }, function () { return false; });
+          }
+          return Promise.resolve(false);
+        };
+        var fallbackCopy = function (text) {
+          try {
+            var ta = document.createElement('textarea');
+            ta.value = text;
+            ta.setAttribute('readonly', '');
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            var ok = typeof document.execCommand === 'function' && document.execCommand('copy');
+            document.body.removeChild(ta);
+            return Boolean(ok);
+          } catch (e) {
+            return false;
+          }
+        };
+        copyBtn.addEventListener('mousedown', function (e) { e.preventDefault(); });
+        copyBtn.addEventListener('click', function () {
+          var sel = window.getSelection ? window.getSelection() : null;
+          var picked = sel && sel.toString ? sel.toString().trim() : '';
+          var payload = picked || copyCurrentText;
+          if (!payload) return;
+          copyToClipboard(payload).then(function (ok) {
+            var done = ok || fallbackCopy(payload);
+            copyBtn.textContent = done ? '已复制 ✓' : '请按 Ctrl+C';
+            if (copyResetTimer) clearTimeout(copyResetTimer);
+            copyResetTimer = setTimeout(function () {
+              copyResetTimer = 0;
+              copyBtn.textContent = '复制文字';
+            }, 1500);
+          });
+        });
+      }
+      if (copyClose) {
+        copyClose.addEventListener('click', hideCopyPopover);
+      }
+      if (copyPopover) {
+        reader.addEventListener('mouseup', function () {
+          var sel = window.getSelection ? window.getSelection() : null;
+          if (!sel || sel.isCollapsed) return;
+          var picked = sel.toString().trim();
+          if (!picked) return;
+          var anchor = sel.anchorNode && (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement);
+          if (!anchor || !anchor.closest || !anchor.closest('.text-layer')) return;
+          var boxEl = anchor.closest('.box');
+          var rangeRect = sel.rangeCount ? sel.getRangeAt(0).getBoundingClientRect() : anchor.getBoundingClientRect();
+          showCopyPopover(picked, rangeRect, boxEl);
+        });
+      }
+      if (stageLeft) {
+        stageLeft.addEventListener('click', function () { goPhysical(-1); });
+      }
+      if (stageRight) {
+        stageRight.addEventListener('click', function () { goPhysical(1); });
+      }
+      modeBtns.forEach(function (item) {
+        if (item.el) item.el.addEventListener('click', function () { setReaderMode(item.mode); });
+      });
+      if (fitBtn) {
+        fitBtn.addEventListener('click', function () { setReaderFit(settings.fit === 'screen' ? 'width' : 'screen'); });
       }
       var tocBtn = document.getElementById('toc-btn');
       var tocClose = document.getElementById('toc-close');
       var settingsBtn = document.getElementById('settings-btn');
       var fsBtn = document.getElementById('fullscreen-btn');
-      if (tocBtn) tocBtn.addEventListener('click', function () { openPanel(toc, toc.hidden); openPanel(settingsPanel, false); });
+      if (bookmarksBtn) {
+        bookmarksBtn.addEventListener('click', function () {
+          var next = !bookmarksPopoverOpen;
+          openPanel(toc, false);
+          openPanel(settingsPanel, false);
+          openPanel(findPopover, false);
+          setBookmarksPopover(next);
+        });
+      }
+      if (bookmarksEl && bookmarksEl.querySelector && typeof MutationObserver === 'function') {
+        var bookmarkToggleEl = bookmarksEl.querySelector('[data-bookmark-toggle]');
+        if (bookmarkToggleEl) {
+          syncBookmarkButtonState();
+          new MutationObserver(syncBookmarkButtonState).observe(bookmarkToggleEl, {
+            attributes: true,
+            attributeFilter: ['aria-pressed'],
+          });
+        }
+      }
+      if (tocBtn) tocBtn.addEventListener('click', function () { openPanel(toc, toc.hidden); openPanel(settingsPanel, false); openPanel(findPopover, false); setBookmarksPopover(false); });
       if (tocClose) tocClose.addEventListener('click', function () { openPanel(toc, false); });
-      if (settingsBtn) settingsBtn.addEventListener('click', function () { openPanel(settingsPanel, settingsPanel.hidden); openPanel(toc, false); });
+      if (settingsBtn) settingsBtn.addEventListener('click', function () { openPanel(settingsPanel, settingsPanel.hidden); openPanel(toc, false); openPanel(findPopover, false); setBookmarksPopover(false); });
       if (fsBtn) {
         fsBtn.addEventListener('click', function () {
           if (document.fullscreenElement) document.exitFullscreen();
@@ -576,19 +1196,18 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
       settingsPanel.addEventListener('change', function (e) {
         var t = e.target;
         if (t.name === 'reader-mode') {
-          updateLongPage();
-          cancelLongRestore();
-          settings.mode = t.value;
-        } else if (t.name === 'reader-dir') settings.dir = t.value;
+          setReaderMode(t.value);
+          return;
+        }
+        if (t.name === 'reader-fit') {
+          setReaderFit(t.value);
+          return;
+        }
+        if (t.name === 'reader-dir') settings.dir = t.value;
         else if (t.id === 'brightness') settings.brightness = Number(t.value);
         else return;
         saveSettings();
         applySettings();
-        if (settings.mode !== 'long') show(cur);
-        if (settings.mode === 'long') {
-          var target = parseHash(location.hash);
-          restoreLongPage(cur, target && target.n === cur ? target.b : null, true);
-        }
       });
       if (brightness) {
         brightness.addEventListener('input', function () {
@@ -598,21 +1217,87 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
       }
       window.addEventListener('hashchange', function () { applyHash(true); });
       window.addEventListener('scroll', onScroll, { passive: true });
-      window.addEventListener('resize', onScroll);
+      window.addEventListener('resize', function () { syncHudMetrics(); onScroll(); });
+      document.addEventListener('fullscreenchange', function () { syncImmersiveState(); syncHudMetrics(); });
+      // 沉浸模式下鼠标靠近窗口上下边缘时即刻展开顶部导航与底部操作栏，展开后保留滞后缓冲防止误收起。
+      var hasPointerMoved = false;
+      var hudReadyAt = Date.now();
+      var handleHudPointer = function (e) {
+        if (!bodyEl || !isImmersiveViewport()) return;
+        if (e.pointerType === 'touch') return;
+        var y = e.clientY;
+        var x = e.clientX;
+        // 仅忽略页面刚加载时浏览器派发的合成 (0, 0) 事件，不阻挡用户从地址栏向下划入。
+        if (!hasPointerMoved && x === 0 && y === 0 && Date.now() - hudReadyAt < 400) return;
+        hasPointerMoved = true;
+        var vh = window.innerHeight || 800;
+        var vw = window.innerWidth || 1280;
+        var topEnter = Math.min(160, Math.max(108, Math.round(vh * 0.14)));
+        var bottomEnter = Math.min(176, Math.max(118, Math.round(vh * 0.16)));
+        var sideEnter = Math.min(200, Math.max(132, Math.round(vw * 0.13)));
+        var topZone = bodyEl.classList.contains('hud-top-open') ? topEnter + 48 : topEnter;
+        var bottomZone = bodyEl.classList.contains('hud-bottom-open') ? bottomEnter + 48 : bottomEnter;
+        var target = e.target;
+        var inTop = y <= topZone || Boolean(target && target.closest && target.closest('.topbar, .chapter-head'));
+        var inBottom = y >= vh - bottomZone || Boolean(target && target.closest && target.closest('.pager, #reader-bookmarks, #toc, #settings, #chapter-find-popover'));
+        if (inTop) setHudTop(true);
+        else scheduleHudTopClose();
+        if (inBottom) setHudBottom(true);
+        else scheduleHudBottomClose();
+        bodyEl.classList.toggle('hud-left-open', x <= sideEnter);
+        bodyEl.classList.toggle('hud-right-open', x >= vw - sideEnter);
+      };
+      if ('onpointermove' in window) {
+        window.addEventListener('pointermove', handleHudPointer, { passive: true });
+      } else {
+        document.addEventListener('mousemove', handleHudPointer, { passive: true });
+      }
+      if (rootEl && typeof rootEl.addEventListener === 'function') {
+        rootEl.addEventListener('pointerenter', handleHudPointer, { passive: true });
+        rootEl.addEventListener('mouseleave', function (e) {
+          if (!bodyEl || !isImmersiveViewport()) return;
+          bodyEl.classList.remove('hud-left-open', 'hud-right-open');
+          var vh = window.innerHeight || 800;
+          var nearTop = typeof e.clientY === 'number' && e.clientY <= 16;
+          var nearBottom = typeof e.clientY === 'number' && e.clientY >= vh - 16;
+          scheduleHudTopClose(nearTop ? 420 : 180);
+          scheduleHudBottomClose(nearBottom ? 420 : 180);
+        });
+      }
+      document.addEventListener('focusin', function (e) {
+        if (!isImmersiveViewport()) return;
+        var target = e.target;
+        if (!target || !target.closest) return;
+        if (target.closest('.topbar, .chapter-head')) setHudTop(true);
+        if (target.closest('.pager, #reader-bookmarks')) setHudBottom(true);
+      });
       // 离开页面时同步保存，避免最后一次滚动还排在下一帧。
-      window.addEventListener('pagehide', updateLongPage);
+      window.addEventListener('pagehide', function () {
+        if (bodyEl) bodyEl.classList.remove('reader-immersive', 'hud-top-open', 'hud-bottom-open', 'hud-left-open', 'hud-right-open', 'hud-bookmarks-open');
+        updateLongPage();
+      });
       document.addEventListener('keydown', function (e) {
         if (enhancement) return;
         if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
-        if (e.key === 'Escape' && (!toc.hidden || !settingsPanel.hidden)) {
-          var returnTo = !toc.hidden ? tocBtn : settingsBtn;
+        if (e.key === 'Escape' && (!toc.hidden || !settingsPanel.hidden || bookmarksPopoverOpen || (findPopover && !findPopover.hidden) || (copyPopover && !copyPopover.hidden))) {
+          var returnTo = !toc.hidden ? tocBtn : (!settingsPanel.hidden ? settingsBtn : ((findPopover && !findPopover.hidden) ? findBtn : (bookmarksPopoverOpen ? bookmarksBtn : null)));
           closeAll();
           if (returnTo) returnTo.focus();
           e.preventDefault();
           return;
         }
         var t = e.target;
-        if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'BUTTON' || t.tagName === 'SELECT' || t.tagName === 'A' || t.isContentEditable || t.closest?.('.toc, .settings, .long-jump'))) return;
+        if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'BUTTON' || t.tagName === 'SELECT' || t.tagName === 'A' || t.isContentEditable || t.closest?.('.toc, .settings, .long-jump, .reader-bookmarks, .chapter-find-popover, .text-copy-popover'))) return;
+        if (e.key === '/' && findPopover && findInput) {
+          openPanel(toc, false);
+          openPanel(settingsPanel, false);
+          setBookmarksPopover(false);
+          openPanel(findPopover, true);
+          findInput.focus();
+          if (typeof findInput.select === 'function') findInput.select();
+          e.preventDefault();
+          return;
+        }
         if (e.key === 'ArrowLeft') goPhysical(-1);
         else if (e.key === 'ArrowRight') goPhysical(1);
         else if (e.key === ' ') go(1);
@@ -622,19 +1307,44 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
         } else if (e.key === 't') {
           openPanel(toc, toc.hidden);
           openPanel(settingsPanel, false);
+          openPanel(findPopover, false);
+          setBookmarksPopover(false);
         } else if (e.key === 'Escape') closeAll();
         else return;
         e.preventDefault();
       });
       reader.addEventListener('click', function (e) {
         if (enhancement) return;
-        if (e.target.closest('.box') || e.target.closest('a') || e.target.closest('button') || e.target.closest('input') || e.target.closest('.toc') || e.target.closest('.settings')) return;
+        if (e.target.closest('a') || e.target.closest('button') || e.target.closest('input') || e.target.closest('.toc') || e.target.closest('.settings') || e.target.closest('.reader-bookmarks') || e.target.closest('.chapter-find-popover') || e.target.closest('.text-copy-popover')) return;
+        var boxEl = e.target.closest('.box');
+        if (boxEl) {
+          var boxSel = window.getSelection ? window.getSelection() : null;
+          var picked = boxSel && boxSel.toString ? boxSel.toString().trim() : '';
+          var text = picked || (boxEl.textContent || '').replace(/\s+/g, ' ').trim();
+          if (text) showCopyPopover(text, boxEl.getBoundingClientRect(), boxEl);
+          return;
+        }
+        if (copyPopover && !copyPopover.hidden) {
+          hideCopyPopover();
+          return;
+        }
         var frame = e.target.closest('.frame');
         if (!frame) return;
         var sel = window.getSelection();
         if (sel && sel.toString()) return;
+        if (isImmersiveViewport() && hasOpenOverlay()) {
+          closeAll();
+          return;
+        }
         var r = frame.getBoundingClientRect();
-        goPhysical(e.clientX - r.left < r.width / 2 ? -1 : 1);
+        var rel = (e.clientX - r.left) / (r.width || 1);
+        if (isImmersiveViewport() && rel >= 0.35 && rel <= 0.65) {
+          hudPinned = !hudPinned;
+          setHudTop(hudPinned);
+          setHudBottom(hudPinned);
+          return;
+        }
+        goPhysical(rel < 0.5 ? -1 : 1);
       });
       var swipeStart = null;
       function canSwipePage() {
@@ -671,14 +1381,18 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
 
 <!-- 样式用 is:global 而不是作用域样式：作用域样式会给每个台词框加 data-astro-cid 属性。 -->
 <style is:global>
-  .chapter-meta { margin: 0 0 8px; }
+  .chapter-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; margin: 0 0 8px; }
+  .chapter-title-wrap { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; min-width: 0; }
+  .chapter-head h1 { margin: 0; font-size: 20px; line-height: 1.3; }
+  .chapter-meta { margin: 0; font-size: 13px; }
+  .chapter-head .chapter-nav { margin: 0; gap: 6px; }
   .chapter-nav { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 12px 0; font-size: 14px; }
   .chapter-nav a {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    min-height: 32px;
-    padding: 5px 12px;
+    min-height: 30px;
+    padding: 4px 10px;
     border-radius: 6px;
     border: 1px solid var(--border-default);
     background: var(--canvas-subtle);
@@ -688,31 +1402,372 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
     transition: color 120ms ease, border-color 120ms ease, background 120ms ease;
   }
   .chapter-nav a:hover { color: var(--accent-fg); border-color: var(--border-default); background: var(--canvas-muted); text-decoration: none; }
-  .reader { margin: 10px 0 16px; }
+  .reader { margin: 6px 0 16px; --reader-stage-h: clamp(280px, calc(100svh - 13.75rem), 100svh); }
+  :fullscreen .reader { --reader-stage-h: clamp(280px, calc(100svh - 5.2rem), 100svh); }
   .reader .progress { position: sticky; top: 0; z-index: 5; height: 3px; background: var(--canvas-muted); border-radius: 9999px; overflow: hidden; }
   .reader .progress span { display: block; height: 100%; width: 0; background: var(--accent-fg); transition: width 0.15s linear; }
   .reader .pager {
     display: none;
-    justify-content: center;
+    justify-content: space-between;
     align-items: center;
     flex-wrap: wrap;
-    gap: 8px;
-    width: fit-content;
-    margin: 10px auto 16px;
+    gap: 8px 12px;
+    width: 100%;
+    max-width: 100%;
+    margin: 8px auto 10px;
     padding: 6px 12px;
     color: var(--fg-muted);
     background: var(--canvas-subtle);
     border: 1px solid var(--border-default);
-    border-radius: 6px;
+    border-radius: 8px;
     box-shadow: none;
   }
-  .reader .pager a { color: var(--accent-fg); font-weight: 500; text-decoration: none; }
-  .reader .page-indicator { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; font-size: 13px; }
-  .reader #page-input { width: 3.4rem; min-height: 32px; padding: 4px; font: 13px/1.4 var(--font-mono); text-align: center; color: var(--fg-default); background: var(--canvas-default); border: 1px solid var(--border-default); border-radius: 6px; font-variant-numeric: tabular-nums; }
-  .reader .icon-btn { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 6px; border: 1px solid var(--border-default); background: var(--canvas-default); color: var(--fg-default); font-size: 14px; cursor: pointer; box-shadow: var(--btn-shadow); transition: border-color 120ms ease, background 120ms ease, color 120ms ease; }
+  .reader .pager-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .reader .pager-sep {
+    width: 1px;
+    height: 18px;
+    margin: 0 2px;
+    background: var(--border-default);
+    flex: none;
+  }
+  .reader .mode-switch {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px;
+    gap: 2px;
+    height: 32px;
+    border-radius: 6px;
+    border: 1px solid var(--border-default);
+    background: var(--canvas-default);
+  }
+  .reader .mode-btn {
+    height: 26px;
+    padding: 0 10px;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--fg-muted);
+    font: 500 12.5px/1 var(--font-sans);
+    cursor: pointer;
+    transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+  }
+  .reader .mode-btn:hover { color: var(--fg-default); background: var(--canvas-subtle); }
+  .reader .mode-btn[aria-pressed="true"] {
+    background: var(--accent-subtle);
+    border-color: var(--accent-muted);
+    color: var(--accent-fg);
+    font-weight: 600;
+  }
+  .reader .toolbar-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 32px;
+    padding: 0 10px;
+    border: 1px solid var(--border-default);
+    border-radius: 6px;
+    background: var(--canvas-default);
+    color: var(--fg-default);
+    font: 500 12.5px/1 var(--font-sans);
+    text-decoration: none;
+    cursor: pointer;
+    user-select: none;
+    box-shadow: var(--btn-shadow);
+    transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+  }
+  .reader .toolbar-btn:hover {
+    color: var(--accent-fg);
+    background: var(--canvas-muted);
+    border-color: var(--border-default);
+    text-decoration: none;
+  }
+  .reader .toolbar-btn[aria-pressed="true"],
+  .reader .toolbar-btn[aria-expanded="true"],
+  .reader .toolbar-btn[data-active="true"] {
+    background: var(--accent-subtle);
+    border-color: var(--accent-muted);
+    color: var(--accent-fg);
+    font-weight: 600;
+  }
+  .reader .toolbar-btn:disabled {
+    opacity: 0.36;
+    color: var(--fg-subtle);
+    background: var(--canvas-subtle);
+    cursor: not-allowed;
+    box-shadow: none;
+  }
+  .reader .toolbar-btn:disabled:hover {
+    color: var(--fg-subtle);
+    background: var(--canvas-subtle);
+    border-color: var(--border-default);
+  }
+  .reader .bookmarks-btn { display: none; }
+  .reader .bookmarks-star { font-size: 13px; line-height: 1; }
+  .reader .page-step-btn {
+    width: 32px;
+    padding: 0;
+    font-size: 18px;
+    line-height: 1;
+    flex: none;
+  }
+  .chapter-find-popover {
+    position: fixed;
+    right: clamp(1rem, 4vw, 2rem);
+    bottom: 1rem;
+    z-index: 36;
+    width: min(24rem, calc(100vw - 2rem));
+    max-height: min(64vh, 28rem);
+    overflow: auto;
+    padding: 12px 14px;
+    background: color-mix(in srgb, var(--canvas-default) 96%, transparent);
+    backdrop-filter: blur(12px);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+  }
+  .chapter-find {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 34px;
+    width: 100%;
+    padding: 0 6px 0 9px;
+    border: 1px solid var(--border-default);
+    border-radius: 6px;
+    background: var(--canvas-default);
+    color: var(--fg-default);
+    transition: border-color 120ms ease, box-shadow 120ms ease;
+  }
+  .chapter-find:focus-within {
+    border-color: var(--accent-fg);
+    box-shadow: 0 0 0 2px var(--accent-subtle);
+  }
+  .chapter-find-icon {
+    color: var(--fg-muted);
+    font-size: 15px;
+    line-height: 1;
+    flex: none;
+    user-select: none;
+  }
+  .chapter-find input[type="search"] {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 100%;
+    padding: 0 2px;
+    border: 0;
+    background: transparent;
+    color: var(--fg-default);
+    font-size: 13px;
+    outline: none;
+  }
+  .chapter-find input[type="search"]::placeholder { color: var(--fg-subtle); }
+  .chapter-find-count {
+    font: 500 11.5px/1 var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    color: var(--fg-muted);
+    padding: 2px 5px;
+    border-radius: 4px;
+    background: var(--canvas-subtle);
+    flex: none;
+  }
+  .chapter-find-step {
+    display: inline-grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--fg-muted);
+    font-size: 15px;
+    line-height: 1;
+    cursor: pointer;
+    flex: none;
+  }
+  .chapter-find-step:hover { color: var(--accent-fg); background: var(--canvas-muted); }
+  .chapter-find-status {
+    margin: 8px 0 4px;
+    padding: 0 2px;
+    font-size: 12px;
+  }
+  .chapter-find-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 2px;
+  }
+  .chapter-find-list:empty { display: none; }
+  .chapter-find-hit {
+    width: 100%;
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 6px 8px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--fg-default);
+    font: 13px/1.4 var(--font-sans);
+    text-align: left;
+    cursor: pointer;
+  }
+  .chapter-find-hit:hover { background: var(--canvas-subtle); }
+  .chapter-find-hit[aria-current="true"] {
+    background: var(--accent-subtle);
+    border-color: var(--accent-muted);
+  }
+  .chapter-find-page {
+    flex: none;
+    font: 600 11.5px/1.2 var(--font-mono);
+    color: var(--accent-fg);
+    background: var(--accent-subtle);
+    padding: 2px 6px;
+    border-radius: 4px;
+  }
+  .chapter-find-snippet {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .chapter-find-snippet mark {
+    background: var(--attention-subtle);
+    color: var(--fg-default);
+    padding: 0 2px;
+    border-radius: 2px;
+  }
+  .chapter-find-more {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 6px 12px;
+    margin-top: 8px;
+    padding: 8px 2px 2px;
+    border-top: 1px solid var(--border-muted);
+    font-size: 12.5px;
+    font-weight: 500;
+  }
+  .text-copy-popover {
+    position: fixed;
+    top: 16px;
+    left: 16px;
+    z-index: 42;
+    max-width: min(24rem, calc(100vw - 24px));
+    padding: 10px 12px;
+    background: color-mix(in srgb, var(--canvas-default) 96%, transparent);
+    backdrop-filter: blur(12px);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18);
+  }
+  .text-copy-body {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+  }
+  .text-copy-preview {
+    margin: 0;
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 13.5px;
+    line-height: 1.5;
+    color: var(--fg-default);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+    -webkit-user-select: text;
+    cursor: text;
+  }
+  .text-copy-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+  }
+  .text-copy-btn {
+    min-height: 28px;
+    padding: 3px 10px;
+    font-size: 12.5px;
+  }
+  .text-copy-close {
+    width: 28px;
+    height: 28px;
+  }
+  .reader .page-indicator {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 4px;
+    font-variant-numeric: tabular-nums;
+    font-size: 13px;
+    color: var(--fg-muted);
+  }
+  .reader .page-slash { color: var(--fg-subtle); }
+  .reader .page-total { font-family: var(--font-mono); font-size: 13px; min-width: 1.2ch; }
+  .reader #page-input {
+    width: 3.1rem;
+    height: 32px;
+    padding: 0 6px;
+    font: 600 13px/1 var(--font-mono);
+    text-align: center;
+    color: var(--fg-default);
+    background: var(--canvas-default);
+    border: 1px solid var(--border-default);
+    border-radius: 6px;
+    font-variant-numeric: tabular-nums;
+    -moz-appearance: textfield;
+  }
+  .reader #page-input::-webkit-inner-spin-button,
+  .reader #page-input::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  .reader .icon-btn {
+    display: inline-grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 6px;
+    border: 1px solid var(--border-default);
+    background: var(--canvas-default);
+    color: var(--fg-default);
+    font-size: 14px;
+    cursor: pointer;
+    box-shadow: var(--btn-shadow);
+    transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
+  }
   .reader .icon-btn:hover { border-color: var(--border-default); color: var(--accent-fg); background: var(--canvas-muted); }
-  .reader .text-toggle { cursor: pointer; user-select: none; font-size: 13px; color: var(--fg-default); display: inline-flex; align-items: center; gap: 6px; }
-  .reader .resume-tip { text-align: center; font-size: 13px; margin: 0 0 10px; }
+  .reader .icon-btn[aria-expanded="true"] {
+    background: var(--accent-subtle);
+    border-color: var(--accent-muted);
+    color: var(--accent-fg);
+  }
+  .reader .text-toggle { position: relative; }
+  .reader .text-toggle input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+  .reader .text-toggle:has(input:checked) {
+    background: var(--accent-subtle);
+    border-color: var(--accent-muted);
+    color: var(--accent-fg);
+    font-weight: 600;
+  }
+  .reader .text-toggle:has(input:focus-visible) {
+    outline: 2px solid var(--accent-fg);
+    outline-offset: 2px;
+  }
+  .reader .resume-tip { text-align: center; font-size: 13px; margin: 0 0 8px; }
   .reader .toc, .reader .settings {
     position: fixed; right: clamp(1rem, 4vw, 3rem); top: 4rem; z-index: 30;
     width: min(22rem, calc(100% - 2rem)); max-height: 70vh; overflow: auto;
@@ -740,15 +1795,18 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
   }
   .reader .page-num { font-size: 12px; font-family: var(--font-mono); margin: 0 0 6px 4px; }
   .reader .frame { position: relative; container-type: inline-size; background: #010409; border-radius: 4px; border: 1px solid var(--border-muted); overflow: hidden; aspect-ratio: 1; }
-  .reader .frame img { display: block; width: 100%; height: auto; }
-  .reader .image-feedback { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: 3.5rem; padding: 0.35rem; color: var(--text-dim); }
+  .reader .frame img { display: block; width: 100%; height: 100%; user-select: none; -webkit-user-select: none; -webkit-user-drag: none; }
+  .reader .image-feedback { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: 2.5rem; padding: 0.25rem 0.35rem; color: var(--text-dim); }
   .reader .image-feedback[hidden], .reader .image-retry[hidden] { display: none; }
+  .reader.js .page[data-image-state="loaded"] .image-feedback { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; pointer-events: none; }
   .reader .image-message { margin: 0; font-size: 14px; }
   .reader .image-retry { flex-shrink: 0; padding: 0.4rem 0.7rem; font-size: 14px; }
 
   .reader .text-layer { position: absolute; inset: 0; }
   .reader .box {
     position: absolute;
+    box-sizing: border-box;
+    padding: 0.2em 0.3em;
     overflow: hidden;
     background: transparent;
     color: transparent;
@@ -760,8 +1818,15 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
     cursor: text;
     user-select: text;
     -webkit-user-select: text;
+    border-radius: 3px;
+    transition: outline-color 120ms ease, background-color 120ms ease;
   }
   .reader .box::selection { background: var(--accent-strong); color: var(--surface); text-shadow: none; }
+  .reader.js .box:not(.dot):hover,
+  .reader.js .box:not(.dot).copy-active {
+    outline: 1.5px solid color-mix(in srgb, var(--accent) 72%, transparent);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+  }
   .reader .box.dot { overflow: visible; white-space: nowrap; }
   .reader .box.dot::before {
     content: '';
@@ -776,19 +1841,54 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
   }
   .reader .box.hl, .reader:not(.js) .box:target {
     outline: 2px solid var(--accent);
-    background: var(--selection);
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
     border-radius: 2px;
   }
   .reader.show-text .box { color: var(--text-overlay-foreground); background: var(--text-overlay); text-shadow: 0 0 2px var(--reader-bg); border-radius: 2px; }
 
-  /* JS 接管后：单页 / 双页 / 长条 */
+  /* JS 接管后：单页 / 双页 / 长条 + 左右翻页按钮 + 适应屏幕 */
+  .reader .stage-nav { display: none; }
   .reader.js .pager { display: flex; }
   .reader.js .page { display: none; }
-  .reader.js .page.current { display: block; }
+  .reader.js .page.current { display: block; margin: 0; }
   .reader.js .page-num { display: none; }
   .reader.js .frame { cursor: pointer; }
-  .reader.js.mode-long .page { display: block; }
-  .reader.js.mode-long #page-prev, .reader.js.mode-long #page-next, .reader.js.mode-long .page-indicator { display: none; }
+  .reader.js .reader-stage { display: block; }
+  .reader.js .reader-pages { container-type: inline-size; }
+  .reader.js:not(.mode-long):not(.enhanced-active) .reader-stage {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) 44px;
+    align-items: center;
+    gap: 10px;
+  }
+  .reader.js:not(.mode-long):not(.enhanced-active) .stage-nav {
+    display: inline-grid;
+    place-items: center;
+    width: 44px;
+    min-height: 88px;
+    padding: 0;
+    border-radius: 8px;
+    border: 1px solid var(--border-default);
+    background: var(--canvas-subtle);
+    color: var(--fg-default);
+    font-size: 28px;
+    line-height: 1;
+    cursor: pointer;
+    box-shadow: var(--btn-shadow);
+    transition: background 120ms ease, border-color 120ms ease, color 120ms ease, opacity 120ms ease;
+  }
+  .reader.js:not(.mode-long):not(.enhanced-active) .stage-nav:hover:not(:disabled) {
+    background: var(--accent-subtle);
+    border-color: var(--accent-muted);
+    color: var(--accent-fg);
+  }
+  .reader.js:not(.mode-long):not(.enhanced-active) .stage-nav:disabled {
+    opacity: 0.32;
+    cursor: not-allowed;
+  }
+  .reader.js.mode-long .reader-pages { max-width: min(100%, 56rem); margin: 0 auto; }
+  .reader.js.mode-long .page { display: block; margin: 0 0 16px; }
+  .reader.js.mode-long .pager-center, .reader.js.mode-long .fit-btn { display: none; }
   .reader .long-jump { display: none; }
   .reader.js.mode-long .long-jump {
     display: block; position: sticky; bottom: max(.5rem, env(safe-area-inset-bottom)); z-index: 6;
@@ -809,24 +1909,75 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
     color: var(--fg-default); background: var(--canvas-default); border: 1px solid var(--border-default); border-radius: 6px;
   }
   .reader .long-jump button { min-height: 2.5rem; }
-  .reader.js.mode-double .page.current { display: block; }
-  .reader.js.mode-double {
+  .reader.js.mode-double .reader-pages {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.8rem;
+    gap: 8px;
     align-items: start;
   }
-  .reader.js.mode-double .pager, .reader.js.mode-double .toc, .reader.js.mode-double .settings, .reader.js.mode-double .progress { grid-column: 1 / -1; }
-  .reader.js.mode-double .page { margin: 0; }
-  .reader.js.mode-double.rtl { direction: rtl; }
-  .reader.js.mode-double > * { direction: ltr; }
-  @media (max-width: 48rem) {
-    .reader.js.mode-double { grid-template-columns: minmax(0, 1fr); }
+  .reader.js.mode-double.rtl .reader-pages { direction: rtl; }
+  .reader.js.mode-double .reader-pages > * { direction: ltr; }
+  /* 常规高度视口与全屏下，适应屏幕按视口高度缩放并保持精确 aspect-ratio 以对齐台词文字层 */
+  @media (min-height: 500px) {
+    .reader.js.fit-screen.mode-single .reader-pages { display: flex; justify-content: center; }
+    .reader.js.fit-screen.mode-single .page.current { width: fit-content; max-width: 100%; }
+    .reader.js.fit-screen.mode-single .frame {
+      width: min(calc(100cqi - 18px), calc(var(--reader-stage-h) * var(--page-ratio, 1)));
+    }
+    .reader.js.fit-screen.mode-double .reader-pages {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 6px;
+      direction: ltr;
+    }
+    .reader.js.fit-screen.mode-double.rtl .reader-pages { flex-direction: row-reverse; }
+    .reader.js.fit-screen.mode-double .page.current { width: fit-content; max-width: calc(50cqi - 3px); }
+    .reader.js.fit-screen.mode-double .frame {
+      width: min(calc(50cqi - 22px), calc(var(--reader-stage-h) * var(--page-ratio, 1)));
+    }
+  }
+  :fullscreen .reader.js.fit-screen.mode-single .reader-pages { display: flex; justify-content: center; }
+  :fullscreen .reader.js.fit-screen.mode-single .page.current { width: fit-content; max-width: 100%; }
+  :fullscreen .reader.js.fit-screen.mode-single .frame {
+    width: min(calc(100cqi - 18px), calc(var(--reader-stage-h) * var(--page-ratio, 1)));
+  }
+  @media (max-width: 47.99rem) {
+    .reader .pager {
+      justify-content: space-between;
+      gap: 6px 8px;
+      padding: 6px 8px;
+    }
+    .reader .pager-left {
+      flex: 1 1 100%;
+      justify-content: space-between;
+    }
+    .reader .pager-center { gap: 4px; }
+    .reader .pager-right { gap: 4px; margin-left: auto; }
+    .reader .pager-sep { display: none; }
+    .reader .toolbar-btn { padding: 0 7px; }
+    .reader .toolbar-btn .btn-label { display: none; }
+    .reader #page-input { width: 2.5rem; }
+    .reader.js:not(.mode-long):not(.enhanced-active) .reader-stage {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .reader.js:not(.mode-long):not(.enhanced-active) .reader-pages { grid-column: 1 / -1; grid-row: 1; }
+    .reader.js:not(.mode-long):not(.enhanced-active) .stage-nav { width: 100%; min-height: 40px; font-size: 22px; }
+    .reader.js:not(.mode-long):not(.enhanced-active) .stage-nav-left { grid-column: 1; grid-row: 2; }
+    .reader.js:not(.mode-long):not(.enhanced-active) .stage-nav-right { grid-column: 2; grid-row: 2; }
+    .reader.js.mode-double .reader-pages {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      flex-direction: column;
+    }
+    .reader.js.fit-screen.mode-double .page.current { width: 100%; max-width: 100%; }
+    .reader.js.fit-screen.mode-double .frame { width: 100%; }
   }
   .reader .frame, .reader .enhanced-stage { filter: brightness(var(--reader-brightness, 1)); }
   .reader { position: relative; }
   .reader:not(.js) #enhanced-option { display: none; }
-  .reader .enhanced-stage { grid-column: 1 / -1; width: 100%; height: min(80svh, 64rem); min-height: 20rem; }
+  .reader .enhanced-stage { width: 100%; height: min(80svh, 64rem); min-height: 20rem; }
   .reader .enhanced-stage .comimi-root { width: 100%; max-width: none; height: 100%; aspect-ratio: auto; margin: 0; direction: ltr; }
   .reader .enhanced-stage .reader-about { color: var(--comimi-fg); line-height: 1.6; padding: 1rem; }
   .reader .enhanced-stage .reader-about h3, .reader .enhanced-stage .reader-about p { margin: 0; }
@@ -835,7 +1986,301 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
   .reader .enhanced-stage .reader-about a { color: inherit; text-decoration: underline; font-size: 14px; }
   .reader .enhanced-stage[hidden], .reader .enhanced-status[hidden] { display: none; }
   .reader .enhanced-stage[data-loading] { position: absolute; left: 0; right: 0; visibility: hidden; pointer-events: none; }
-  .reader .enhanced-status { grid-column: 1 / -1; }
-  .reader.js.enhanced-active { display: block; }
+  .reader.js.enhanced-active .reader-stage { display: none; }
   .reader.js.enhanced-active .page, .reader.js.enhanced-active .page.current { display: none; }
+  .hud-hint { display: none; }
+
+  /* 桌面沉浸阅读：单页/双页「适应屏幕」下漫画顶满整个浏览器视口，上下操作栏伸缩式悬停展开 */
+  @media (min-height: 500px) and (hover: hover) and (pointer: fine) {
+    html:has(body.reader-immersive) {
+      scrollbar-gutter: auto;
+      overflow: hidden;
+    }
+    body.reader-immersive {
+      overflow: hidden;
+      background: var(--canvas-inset);
+    }
+    body.reader-immersive main {
+      max-width: none;
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100svh;
+    }
+    body.reader-immersive footer,
+    body.reader-immersive .chapter-nav-bottom {
+      display: none;
+    }
+    body.reader-immersive #reader {
+      margin: 0;
+      width: 100%;
+      height: 100svh;
+      position: relative;
+      --reader-stage-h: 100svh;
+    }
+    body.reader-immersive .topbar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 30;
+      min-height: 52px;
+      padding: 8px 20px;
+      background: color-mix(in srgb, var(--canvas-default) 95%, transparent);
+      backdrop-filter: blur(8px);
+      box-shadow: 0 4px 18px rgba(0, 0, 0, 0.08);
+      transform: translateY(-108%);
+      opacity: 0;
+      pointer-events: none;
+      will-change: transform, opacity;
+      transition: transform 150ms cubic-bezier(0.4, 0, 1, 1), opacity 130ms ease-in;
+    }
+    body.reader-immersive .topbar nav {
+      max-width: none;
+      margin: 0;
+    }
+    body.reader-immersive .chapter-head:not(.has-adjacent) {
+      display: none;
+    }
+    body.reader-immersive .chapter-head.has-adjacent {
+      position: fixed;
+      top: calc(var(--reader-topbar-h, 52px) + 8px);
+      left: 50%;
+      right: auto;
+      z-index: 29;
+      margin: 0;
+      padding: 4px 8px;
+      border-radius: 9999px;
+      background: color-mix(in srgb, var(--canvas-default) 94%, transparent);
+      backdrop-filter: blur(8px);
+      border: 1px solid var(--border-default);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+      transform: translate(-50%, calc(-140% - var(--reader-topbar-h, 52px)));
+      opacity: 0;
+      pointer-events: none;
+      will-change: transform, opacity;
+      transition: transform 150ms cubic-bezier(0.4, 0, 1, 1), opacity 130ms ease-in;
+    }
+    body.reader-immersive .chapter-head.has-adjacent .chapter-title-wrap,
+    body.reader-immersive .chapter-head.has-adjacent .chapter-nav-index,
+    body.reader-immersive .chapter-head.has-adjacent .chapter-nav-empty {
+      display: none;
+    }
+    body.reader-immersive .chapter-head.has-adjacent .chapter-nav a {
+      min-height: 28px;
+      padding: 3px 12px;
+      border-radius: 9999px;
+      font-size: 12.5px;
+    }
+    body.reader-immersive.hud-top-open .topbar,
+    body.reader-immersive .topbar:has(:focus-visible) {
+      transform: translateY(0);
+      opacity: 1;
+      pointer-events: auto;
+      transition: transform 95ms cubic-bezier(0.16, 1, 0.3, 1), opacity 80ms ease-out;
+    }
+    body.reader-immersive.hud-top-open .chapter-head.has-adjacent,
+    body.reader-immersive .chapter-head.has-adjacent:has(:focus-visible) {
+      transform: translate(-50%, 0);
+      opacity: 1;
+      pointer-events: auto;
+      transition: transform 95ms cubic-bezier(0.16, 1, 0.3, 1), opacity 80ms ease-out;
+    }
+    body.reader-immersive .reader .progress {
+      position: fixed;
+      top: auto;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      z-index: 31;
+      height: 3px;
+      border-radius: 0;
+      background: color-mix(in srgb, var(--border-default) 50%, transparent);
+      will-change: transform;
+      transition: transform 150ms cubic-bezier(0.4, 0, 1, 1);
+    }
+    body.reader-immersive.hud-bottom-open .reader .progress,
+    body.reader-immersive:has(.pager:focus-visible) .reader .progress {
+      transform: translateY(calc(-1 * var(--reader-pager-h, 52px)));
+      transition: transform 95ms cubic-bezier(0.16, 1, 0.3, 1);
+    }
+    body.reader-immersive .reader .pager {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      z-index: 30;
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: 12px;
+      width: 100%;
+      max-width: none;
+      min-height: 52px;
+      margin: 0;
+      padding: 10px 20px;
+      border-radius: 0;
+      border-inline: 0;
+      border-bottom: 0;
+      background: color-mix(in srgb, var(--canvas-default) 95%, transparent);
+      backdrop-filter: blur(8px);
+      box-shadow: 0 -4px 18px rgba(0, 0, 0, 0.08);
+      transform: translateY(108%);
+      opacity: 0;
+      pointer-events: none;
+      will-change: transform, opacity;
+      transition: transform 150ms cubic-bezier(0.4, 0, 1, 1), opacity 130ms ease-in;
+    }
+    body.reader-immersive .reader .pager-left { justify-self: start; }
+    body.reader-immersive .reader .pager-center { justify-self: center; }
+    body.reader-immersive .reader .pager-right { justify-self: end; }
+    body.reader-immersive .reader .bookmarks-btn { display: inline-flex; }
+    body.reader-immersive #reader-bookmarks {
+      position: fixed;
+      top: auto;
+      bottom: calc(var(--reader-pager-h, 52px) + 12px);
+      right: 20px;
+      left: auto;
+      z-index: 35;
+      width: min(26rem, calc(100vw - 2rem));
+      margin: 0;
+      background: color-mix(in srgb, var(--canvas-default) 96%, transparent);
+      backdrop-filter: blur(8px);
+      border-radius: 8px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.16);
+      transform: translateY(14px);
+      opacity: 0;
+      pointer-events: none;
+      transition: transform 140ms cubic-bezier(0.4, 0, 1, 1), opacity 120ms ease;
+    }
+    body.reader-immersive.hud-bottom-open .reader .pager,
+    body.reader-immersive .reader .pager:has(:focus-visible) {
+      transform: translateY(0);
+      opacity: 1;
+      pointer-events: auto;
+      transition: transform 95ms cubic-bezier(0.16, 1, 0.3, 1), opacity 80ms ease-out;
+    }
+    body.reader-immersive.hud-bookmarks-open #reader-bookmarks,
+    body.reader-immersive #reader-bookmarks:has(:focus-visible) {
+      transform: translateY(0);
+      opacity: 1;
+      pointer-events: auto;
+      transition: transform 105ms cubic-bezier(0.16, 1, 0.3, 1), opacity 90ms ease-out;
+    }
+    body.reader-immersive .hud-hint {
+      display: block;
+      position: fixed;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 56px;
+      height: 4px;
+      border-radius: 9999px;
+      background: color-mix(in srgb, var(--fg-muted) 45%, transparent);
+      z-index: 26;
+      pointer-events: none;
+      transition: opacity 120ms ease;
+    }
+    body.reader-immersive .hud-hint-top { top: 5px; }
+    body.reader-immersive .hud-hint-bottom { bottom: 6px; }
+    body.reader-immersive.hud-top-open .hud-hint-top { opacity: 0; }
+    body.reader-immersive.hud-bottom-open .hud-hint-bottom { opacity: 0; }
+    body.reader-immersive .reader .toc,
+    body.reader-immersive .reader .settings,
+    body.reader-immersive .reader .chapter-find-popover {
+      top: auto;
+      bottom: calc(var(--reader-pager-h, 52px) + 12px);
+      right: 20px;
+      max-height: min(68vh, calc(100svh - 140px));
+      z-index: 35;
+      border-radius: 8px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18);
+    }
+    @media (max-width: 60rem) {
+      body.reader-immersive .reader .toolbar-btn .btn-label { display: none; }
+      body.reader-immersive .reader .toolbar-btn { padding: 0 8px; }
+    }
+    @media (max-width: 47.99rem) {
+      body.reader-immersive .reader .pager {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        padding: 8px 12px;
+      }
+    }
+    body.reader-immersive .reader.js:not(.mode-long):not(.enhanced-active) .reader-stage {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100vw;
+      height: 100svh;
+      padding: 0;
+      gap: 0;
+      z-index: 1;
+    }
+    body.reader-immersive .reader.js:not(.mode-long):not(.enhanced-active) .reader-pages {
+      width: 100vw;
+      height: 100svh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+    }
+    body.reader-immersive .reader.js.mode-double.rtl .reader-pages {
+      flex-direction: row-reverse;
+    }
+    body.reader-immersive .reader.js .page.current {
+      position: relative;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+      max-width: none;
+      height: 100svh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+    body.reader-immersive .reader.js.fit-screen.mode-single .frame {
+      border: 0;
+      border-radius: 0;
+      width: min(100vw, calc(100svh * var(--page-ratio, 1)));
+      max-height: 100svh;
+    }
+    body.reader-immersive .reader.js.fit-screen.mode-double .frame {
+      border: 0;
+      border-radius: 0;
+      width: min(calc(50vw - 1px), calc(100svh * var(--page-ratio, 1)));
+      max-height: 100svh;
+    }
+    body.reader-immersive .reader.js:not(.mode-long):not(.enhanced-active) .stage-nav {
+      position: fixed;
+      top: 50%;
+      transform: translateY(-50%);
+      z-index: 22;
+      width: 48px;
+      min-height: 96px;
+      border-radius: 9999px;
+      background: color-mix(in srgb, var(--canvas-default) 84%, transparent);
+      backdrop-filter: blur(8px);
+      opacity: 0.28;
+    }
+    body.reader-immersive .reader.js:not(.mode-long):not(.enhanced-active) .stage-nav-left { left: 16px; }
+    body.reader-immersive .reader.js:not(.mode-long):not(.enhanced-active) .stage-nav-right { right: 16px; }
+    body.reader-immersive.hud-left-open .reader.js:not(.mode-long):not(.enhanced-active) .stage-nav-left:not(:disabled),
+    body.reader-immersive.hud-right-open .reader.js:not(.mode-long):not(.enhanced-active) .stage-nav-right:not(:disabled),
+    body.reader-immersive.hud-top-open .reader.js:not(.mode-long):not(.enhanced-active) .stage-nav:not(:disabled),
+    body.reader-immersive.hud-bottom-open .reader.js:not(.mode-long):not(.enhanced-active) .stage-nav:not(:disabled),
+    body.reader-immersive .reader.js:not(.mode-long):not(.enhanced-active) .stage-nav:hover:not(:disabled),
+    body.reader-immersive .reader.js:not(.mode-long):not(.enhanced-active) .stage-nav:focus-visible {
+      opacity: 0.96;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
+    }
+    body.reader-immersive .reader.js:not(.mode-long):not(.enhanced-active) .stage-nav:disabled {
+      opacity: 0.12;
+    }
+  }
 </style>

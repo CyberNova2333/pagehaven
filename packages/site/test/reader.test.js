@@ -25,9 +25,12 @@ function readerFixture({
   function element(id, tagName = 'DIV') {
     const classes = new Set();
     const listeners = new Map();
+    const attrs = new Map();
     const el = {
       id, tagName, dataset: {}, value: '', hidden: false,
       style: { setProperty(name, value) { this[name] = value; } },
+      setAttribute(name, value) { attrs.set(name, String(value)); },
+      getAttribute(name) { return attrs.get(name) ?? null; },
       classList: {
         add: (...names) => names.forEach((name) => classes.add(name)),
         remove: (...names) => names.forEach((name) => classes.delete(name)),
@@ -79,7 +82,7 @@ function readerFixture({
     return page;
   });
   reader.querySelectorAll = () => pages;
-  for (const id of ['page-input', 'page-prev', 'page-next', 'progress-fill', 'text-toggle', 'toc', 'settings', 'brightness', 'toc-btn', 'toc-close', 'settings-btn', 'fullscreen-btn']) element(id);
+  for (const id of ['page-input', 'page-prev', 'page-next', 'stage-left', 'stage-right', 'mode-single', 'mode-double', 'mode-long', 'fit-btn', 'progress-fill', 'text-toggle', 'toc', 'settings', 'brightness', 'toc-btn', 'toc-close', 'settings-btn', 'fullscreen-btn']) element(id);
   const settings = nodes.get('settings');
   settings.querySelector = () => element('', 'INPUT');
   nodes.get('toc').hidden = true;
@@ -286,14 +289,42 @@ for (const dir of ['ltr', 'rtl']) {
   test(`阅读器 ${dir}：双页按跨页前进，奇数末页与上一跨页正确`, () => {
     const r = readerFixture({ dir, mode: 'double', total: 5 });
     assert.deepEqual(r.visible(), ['p1', 'p2']);
+    assert.equal(r.nodes.get('page-prev').disabled, true);
+    assert.equal(r.nodes.get('page-next').disabled, false);
     r.click('page-next');
     assert.deepEqual(r.visible(), ['p3', 'p4']);
+    assert.equal(r.nodes.get('page-prev').disabled, false);
     r.click('page-next');
     assert.deepEqual(r.visible(), ['p5']);
-    assert.equal(r.nodes.get('page-next').hidden, true);
+    assert.equal(r.nodes.get('page-next').disabled, true);
     r.click('page-prev');
     assert.deepEqual(r.visible(), ['p3', 'p4']);
+    assert.equal(r.nodes.get('page-next').disabled, false);
     assert.equal(r.reader.classList.contains('rtl'), dir === 'rtl');
+  });
+
+  test(`阅读器 ${dir}：工具栏模式/缩放按钮与左右翻页按钮同步状态`, () => {
+    const r = readerFixture({ dir, total: 4 });
+    assert.equal(r.reader.classList.contains('fit-screen'), true);
+    assert.equal(r.nodes.get('fit-btn').textContent, '适应屏幕');
+    assert.equal(r.nodes.get('stage-left').disabled, dir === 'ltr');
+    assert.equal(r.nodes.get('stage-right').disabled, dir === 'rtl');
+
+    r.click(dir === 'ltr' ? 'stage-right' : 'stage-left');
+    assert.equal(r.current(), 2);
+    assert.equal(r.nodes.get('stage-left').disabled, false);
+    assert.equal(r.nodes.get('stage-right').disabled, false);
+
+    r.click('mode-double');
+    assert.equal(r.reader.galleryReader.getState().mode, 'double');
+    assert.deepEqual(r.visible(), ['p1', 'p2']);
+    assert.equal(r.nodes.get('mode-double').getAttribute('aria-pressed'), 'true');
+    assert.equal(r.nodes.get('mode-single').getAttribute('aria-pressed'), 'false');
+
+    r.click('fit-btn');
+    assert.equal(r.reader.galleryReader.getState().fit, 'width');
+    assert.equal(r.reader.classList.contains('fit-width'), true);
+    assert.equal(r.nodes.get('fit-btn').textContent, '适应宽度');
   });
 }
 
@@ -419,7 +450,7 @@ test('阅读器桥接：增强阅读器接管双页导航，偶数页不再归�
   assert.equal(api.getState().mode, 'double');
 
   api.showPage(3);
-  assert.equal(r.nodes.get('page-next').hidden, false, '窄屏原生单页必须仍能进入第4页');
+  assert.equal(r.nodes.get('page-next').disabled, false, '窄屏原生单页必须仍能进入第4页');
   r.click('page-next');
   r.click('page-prev');
   assert.deepEqual(navigations, [1, -1]);

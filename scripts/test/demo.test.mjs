@@ -336,3 +336,104 @@ test('入场浮现动画：动画结束后清除内联样式并保持完全可�
     assert.equal(s.opacity, '1');
   }
 });
+
+test('桌面沉浸阅读器：图片默认顶满视口高度，上下操作栏悬停展开/移开收起，支持双页与适应宽度切换', { timeout: 120_000 }, async (t) => {
+  const demo = await startDemo({ port: 0 });
+  t.after(demo.close);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+  await page.goto('http://127.0.0.1:' + demo.port + '/beacon/v1/signal/', { waitUntil: 'networkidle' });
+  await page.locator('#p1[data-image-state="loaded"]').waitFor();
+
+  const frameBox = await page.locator('#p1 .frame').boundingBox();
+  assert.ok(frameBox.y <= 2 && frameBox.height >= 796, `单页沉浸模式应顶满 800px 视口高度，实际 y=${frameBox.y}, h=${frameBox.height}`);
+  const initialTop = await page.locator('.topbar').boundingBox();
+  const initialPager = await page.locator('.pager').boundingBox();
+  assert.ok(initialTop.y + initialTop.height <= 2, '默认阅读时顶部导航应自动收起');
+  assert.ok(initialPager.y >= 798, '默认阅读时底部操作栏应自动收起');
+
+  await page.mouse.move(640, 100);
+  await page.waitForFunction(() => globalThis.document.body.classList.contains('hud-top-open'));
+  await page.waitForFunction(() => {
+    const r = globalThis.document.querySelector('.topbar').getBoundingClientRect();
+    return r.top >= -1 && r.top <= 2;
+  });
+
+  await page.mouse.move(640, 685);
+  await page.waitForFunction(() => globalThis.document.body.classList.contains('hud-bottom-open'));
+  await page.waitForFunction(() => {
+    const r = globalThis.document.querySelector('.pager').getBoundingClientRect();
+    return r.bottom <= 801 && r.top >= 700;
+  });
+  assert.equal(await page.locator('#page-prev').isVisible(), true, '第一页时底栏上一页按钮应常驻显示');
+  assert.equal(await page.locator('#page-prev').isDisabled(), true, '第一页时底栏上一页按钮应处于禁用态');
+  assert.equal(await page.locator('#page-next').isVisible(), true, '第一页时底栏下一页按钮应常驻显示');
+  assert.equal(await page.locator('#page-next').isDisabled(), false, '第一页时底栏下一页按钮应可用');
+  const bookmarksRestOpacity = await page.locator('#reader-bookmarks').evaluate((el) => Number(globalThis.getComputedStyle(el).opacity));
+  assert.equal(bookmarksRestOpacity, 0, '悬停底栏时书签浮层应默认收起，不遮挡漫画');
+  await page.locator('#bookmarks-btn').click();
+  await page.waitForFunction(() => globalThis.document.body.classList.contains('hud-bookmarks-open'));
+  await page.locator('#bookmarks-btn').click();
+  await page.waitForFunction(() => !globalThis.document.body.classList.contains('hud-bookmarks-open'));
+
+  assert.equal(await page.locator('#stage-left').isDisabled(), true);
+  assert.equal(await page.locator('#stage-right').isDisabled(), false);
+  await page.mouse.move(1240, 400);
+  await page.waitForFunction(() => Number(globalThis.getComputedStyle(globalThis.document.querySelector('#stage-right')).opacity) >= 0.9);
+  await page.locator('#stage-right').click();
+  await page.locator('#p2.current').waitFor();
+  assert.equal(await page.locator('#stage-left').isDisabled(), false);
+  assert.equal(await page.locator('#stage-right').isDisabled(), true);
+  await page.mouse.move(640, 790);
+  await page.waitForFunction(() => globalThis.document.body.classList.contains('hud-bottom-open'));
+  assert.equal(await page.locator('#page-prev').isDisabled(), false, '末页时底栏上一页按钮应可用');
+  assert.equal(await page.locator('#page-next').isVisible(), true, '末页时底栏下一页按钮应仍显示');
+  assert.equal(await page.locator('#page-next').isDisabled(), true, '末页时底栏下一页按钮应处于禁用态');
+
+  await page.locator('#chapter-find-btn').click();
+  await page.locator('#chapter-find-popover').waitFor({ state: 'visible' });
+  await page.locator('#chapter-find-input').fill('灯塔');
+  await page.locator('#chapter-find-list button').first().waitFor();
+  assert.equal(await page.locator('#chapter-find-count').innerText(), '0/1');
+  await page.locator('#chapter-find-list button').first().click();
+  await page.locator('#p1.current').waitFor();
+  await page.locator('#p1b0.hl').waitFor();
+  assert.equal(await page.locator('#chapter-find-count').innerText(), '1/1');
+  assert.equal(
+    await page.locator('#chapter-find-series').getAttribute('href'),
+    '/search/?q=%E7%81%AF%E5%A1%94&series=beacon',
+  );
+  await page.locator('#chapter-find-close').click();
+  await page.locator('#chapter-find-popover').waitFor({ state: 'hidden' });
+
+  await page.locator('#p1b0').hover();
+  await page.locator('#p1b0').click();
+  await page.locator('#text-copy-popover').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#text-copy-preview').innerText(), '今晚，灯塔会亮吗？');
+  await page.locator('#text-copy-btn').click();
+  await page.waitForFunction(() => /已复制|Ctrl\+C/.test(globalThis.document.querySelector('#text-copy-btn').textContent));
+  await page.locator('#text-copy-close').click();
+  await page.locator('#text-copy-popover').waitFor({ state: 'hidden' });
+
+  await page.mouse.move(640, 790);
+  await page.locator('#mode-double').click();
+  await page.locator('#p1.current').waitFor();
+  await page.locator('#p2.current').waitFor();
+  const spread1 = await page.locator('#p1 .frame').boundingBox();
+  const spread2 = await page.locator('#p2 .frame').boundingBox();
+  assert.ok(spread1.x + spread1.width <= spread2.x, '双页应左右并排显示');
+  assert.ok(spread1.height >= 796 && spread2.height >= 796, '双页沉浸模式两页均应顶满 800px 视口高度');
+
+  await page.mouse.move(640, 400);
+  await page.waitForFunction(() => !globalThis.document.body.classList.contains('hud-bottom-open'));
+
+  await page.mouse.move(640, 790);
+  await page.waitForFunction(() => globalThis.document.body.classList.contains('hud-bottom-open'));
+  await page.locator('#mode-single').click();
+  await page.locator('#fit-btn').click();
+  assert.equal(await page.locator('#fit-btn').innerText(), '适应宽度');
+  await page.waitForFunction(() => !globalThis.document.body.classList.contains('reader-immersive'));
+  const fitWidthWidth = (await page.locator('#p1 .frame').boundingBox()).width;
+  assert.ok(fitWidthWidth > frameBox.width + 200, '切换到适应宽度后应退出沉浸模式并按主栏宽展开');
+});
