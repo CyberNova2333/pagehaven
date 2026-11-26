@@ -550,6 +550,8 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
         }
       }
       function applySettings() {
+        // 长条模式自行恢复图内位置，避免浏览器在 pageshow 后又滚到旧布局的像素坐标。
+        if ('scrollRestoration' in history) history.scrollRestoration = settings.mode === 'long' ? 'manual' : 'auto';
         reader.classList.remove('mode-single', 'mode-long', 'mode-double', 'fit-screen', 'fit-width');
         reader.classList.add('mode-' + settings.mode);
         reader.classList.add('fit-' + settings.fit);

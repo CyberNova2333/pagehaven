@@ -14,6 +14,7 @@ const seriesCount = gallery.series.length;
 const issueCount = gallery.series.reduce((n, s) => n + s.issues.length, 0);
 const chapterTotal = gallery.series.reduce((n, s) => n + chapterCount(s), 0);
 const featured = gallery.series[0] ?? null;
+const firstChapter = featured?.issues.find((issue) => issue.chapters.length)?.chapters[0];
 const allChapters = gallery.series.flatMap((s) => s.issues.flatMap((iss) => iss.chapters.map((c) => ({
   url: c.url, title: c.title, series: s.title, issue: iss.title, pages: c.pages.length,
 }))));
@@ -48,7 +49,9 @@ const latest = gallery.series
             {featured.tags?.map((t) => <span class="tag">{t}</span>)}
           </div>
           <div class="hero-actions">
-            <a class="btn btn-primary" href={featured.url}>开始阅读 →</a>
+            {firstChapter
+              ? <a class="btn btn-primary" id="start-reading" data-series-url={featured.url} href={firstChapter.url}>开始阅读 →</a>
+              : <a class="btn btn-primary" href={featured.url}>查看作品 →</a>}
             {siteConfig.appearance?.show_search !== false && <a class="btn" href="/search/">搜索台词</a>}
             <button class="btn" id="random-btn" type="button">随机一话</button>
           </div>
@@ -193,6 +196,7 @@ const latest = gallery.series
     margin: 8px 0 12px;
   }
   .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0 20px; }
+  #start-reading { overflow-wrap: anywhere; }
   .tag-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 0; }
   .stats {
     display: flex;

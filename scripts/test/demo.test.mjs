@@ -56,6 +56,35 @@ test('本地样本站：手机视口从台词跳到气泡，翻页后由首页�
   assert.deepEqual(failures, []);
 });
 
+test('首页精选作品：首次一键开读，从另一标签翻页后可直接续读，无脚本也能打开第一话', { timeout: 120_000 }, async (t) => {
+  const demo = await startDemo({ port: 0 });
+  t.after(demo.close);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const origin = 'http://127.0.0.1:' + demo.port;
+  const chapter = origin + '/beacon/v1/signal/';
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const home = await context.newPage();
+  await home.goto(origin);
+  const readerTab = await context.newPage();
+  await readerTab.goto(origin);
+  await readerTab.getByRole('link', { name: '开始阅读' }).tap();
+  await readerTab.waitForURL(chapter);
+  await readerTab.locator('#page-next').tap();
+  await readerTab.locator('#p2.current').waitFor();
+  const resume = home.getByRole('link', { name: '继续阅读：晚潮' });
+  await resume.waitFor();
+  await resume.tap();
+  await home.waitForURL(chapter + '#p2');
+  await home.locator('#p2.current').waitFor();
+
+  const staticPage = await browser.newPage({ javaScriptEnabled: false });
+  await staticPage.goto(origin);
+  await staticPage.getByRole('link', { name: '开始阅读' }).press('Enter');
+  await staticPage.waitForURL(chapter);
+  assert.equal(await staticPage.getByRole('img', { name: '晚潮 第 1 页' }).isVisible(), true);
+});
+
 test('手机单页：当前图片响应未到时，下一页不会抢先请求', { timeout: 120_000 }, async (t) => {
   const demo = await startDemo({ port: 0 });
   t.after(demo.close);
@@ -563,11 +592,18 @@ test('手机长条高图：刷新、后退和换宽度续读都回到图内停�
       return rect && Math.abs(doc.querySelector('.topbar').getBoundingClientRect().bottom - rect.top - rect.height * ratio) < 2;
     }, fraction);
   }
+  // 首次加载失败的图片带有重试提示，刷新成功后同一格的文档坐标会改变。
+  const secondImage = '**/2-*.webp';
+  await page.route(secondImage, (route) => route.abort());
   await page.goto(origin + chapter + '#p2');
+  await page.locator('#p2[data-image-state="failed"]').waitFor();
   await page.waitForFunction(() => Math.abs(globalThis.document.getElementById('p2').getBoundingClientRect().top -
     globalThis.document.querySelector('.topbar').getBoundingClientRect().bottom) <= 1);
   await scrollToArt(0.57);
+  await page.unroute(secondImage);
   await page.reload();
+  await page.locator('#p2[data-image-state="loaded"]').waitFor();
+  assert.equal(await page.evaluate(() => globalThis.history.scrollRestoration), 'manual');
   await waitForArt(0.57);
   await page.goto(origin);
   const resume = page.locator('#continue-list a');
@@ -580,7 +616,9 @@ test('手机长条高图：刷新、后退和换宽度续读都回到图内停�
   await waitForArt(0.57);
   await page.goto(origin);
   await page.setViewportSize({ width: 430, height: 780 });
-  await resume.tap();
+  const featured = page.getByRole('link', { name: '继续阅读：晚潮' });
+  assert.equal(await featured.getAttribute('href'), chapter + '?resume#p2');
+  await featured.tap();
   await waitForArt(0.57);
   assert.equal(page.url(), origin + chapter + '#p2');
   await page.goto(origin + '/beacon/');

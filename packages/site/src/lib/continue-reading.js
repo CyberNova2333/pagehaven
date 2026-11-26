@@ -40,9 +40,23 @@ function watchProgress(win, chapters, controls, render) {
   });
   win.addEventListener('pageshow', (event) => { if (event.persisted) refresh(); });
   // 同一窗口内也可能在合并刷新完成前点链接。让浏览器按最新 href 执行原生导航。
-  controls.addEventListener('click', refresh, true);
-  controls.addEventListener('auxclick', refresh, true);
+  for (const control of controls) {
+    control.addEventListener('click', refresh, true);
+    control.addEventListener('auxclick', refresh, true);
+  }
   refresh();
+}
+
+// 保存静态首话入口，进度被清空时恢复其地址和文案。
+function readingLinkUpdater(link) {
+  const first = link.getAttribute('href');
+  const label = link.textContent;
+  return (entry) => {
+    const href = entry?.href ?? first;
+    const text = entry ? '继续阅读：' + entry.chapter.title + ' →' : label;
+    if (link.getAttribute('href') !== href) link.href = href;
+    if (link.textContent !== text) link.textContent = text;
+  };
 }
 
 export function mountSeriesReading(win) {
@@ -50,15 +64,11 @@ export function mountSeriesReading(win) {
   const link = doc.getElementById('start-reading');
   if (!link) return;
   const chapters = JSON.parse(doc.getElementById('series-chapters').textContent);
-  const first = link.getAttribute('href');
-  const label = link.textContent;
-  watchProgress(win, chapters, link, (records) => {
+  const updateLink = readingLinkUpdater(link);
+  watchProgress(win, chapters, [link], (records) => {
     let best = null;
     for (const entry of records) if (!best || entry.ts > best.ts) best = entry;
-    const href = best ? best.href : first;
-    const text = best ? '继续阅读：' + best.chapter.title + ' →' : label;
-    if (link.getAttribute('href') !== href) link.href = href;
-    if (link.textContent !== text) link.textContent = text;
+    updateLink(best);
   });
 }
 
@@ -71,8 +81,10 @@ export function mountHomeReading(win) {
 
   const list = doc.getElementById('continue-list');
   const section = doc.getElementById('continue');
+  const featured = doc.getElementById('start-reading');
+  const updateFeatured = featured && readingLinkUpdater(featured);
   let rows = new Map();
-  watchProgress(win, chapters, list, (records) => {
+  watchProgress(win, chapters, featured ? [list, featured] : [list], (records) => {
     const latest = new Map();
     for (const entry of records) {
       const prev = latest.get(entry.chapter.url);
@@ -85,9 +97,13 @@ export function mountHomeReading(win) {
       if (row.firstElementChild.getAttribute('href') !== href) row.firstElementChild.href = href;
     }
 
-    const recent = [...latest.values()].sort((a, b) => b.ts - a.ts).slice(0, 3);
+    const recent = [...latest.values()].sort((a, b) => b.ts - a.ts);
+    if (updateFeatured) {
+      // 使用目录中的作品路径（带末尾 /），同名作品和相似 ID 各自续读。
+      updateFeatured(recent.find(({ chapter }) => chapter.url.startsWith(featured.dataset.seriesUrl)));
+    }
     const next = new Map();
-    for (const { chapter, href } of recent) {
+    for (const { chapter, href } of recent.slice(0, 3)) {
       let row = rows.get(chapter.url);
       if (!row) {
         row = doc.createElement('li');

@@ -8,7 +8,7 @@ import { mountHomeReading } from '../src/lib/continue-reading.js';
 
 const source = readFileSync(new URL('../src/pages/index.astro', import.meta.url), 'utf8');
 
-function home({ urls = [], chapters = urls.map((url, i) => ({ url, title: `第 ${i + 1} 话`, series: '示例作品', issue: '第一卷', pages: 4 })), records = [], denied = '' } = {}) {
+function home({ urls = [], chapters = urls.map((url, i) => ({ url, title: `第 ${i + 1} 话`, series: '示例作品', issue: '第一卷', pages: 4 })), records = [], denied = '', featuredUrl } = {}) {
   const node = () => ({
     children: [], hidden: true, textContent: '', listeners: new Map(),
     get firstElementChild() { return this.children[0]; },
@@ -20,6 +20,11 @@ function home({ urls = [], chapters = urls.map((url, i) => ({ url, title: `第 $
   });
   const nodes = new Map(['random-pool', 'random-btn', 'continue', 'continue-list'].map((id) => [id, node()]));
   nodes.get('random-pool').textContent = JSON.stringify(chapters);
+  if (featuredUrl) {
+    nodes.set('start-reading', Object.assign(node(), {
+      href: chapters[0].url, textContent: '开始阅读 →', dataset: { seriesUrl: featuredUrl },
+    }));
+  }
   const stored = new Map(records.map((value, index) => [`gallery:progress:sample/v/c${index}`, typeof value === 'string' ? value : JSON.stringify(value)]));
   stored.set('unrelated-preference', JSON.stringify({ url: urls[0], title: '不是阅读进度' }));
   const before = [...stored];
@@ -63,6 +68,26 @@ test('首页续读只为当前目录中的原页和有效图内位置生成续�
     const h = home({ urls: [url], records: [{ url, n, longOffset }] });
     assert.equal(h.nodes.get('continue-list').firstElementChild.firstElementChild.href, url + expected);
   }
+});
+
+test('首页精选作品按自己的最近进度续读，即使该话已排在全站前三之外', () => {
+  const urls = ['/sample/v/one/', '/sample/v/two/', '/sample-extra/v/a/', '/sample-extra/v/b/', '/sample-extra/v/c/'];
+  const records = urls.map((url, i) => ({ url, ts: i, n: 2 }));
+  records[1].longOffset = 5700;
+  records.push({ url: '/sample/v/removed/', ts: 100 });
+  const { nodes, stored } = home({ urls, records, featuredUrl: '/sample/' });
+  const link = nodes.get('start-reading');
+  assert.deepEqual(nodes.get('continue-list').children.map((row) => row.firstElementChild.href),
+    urls.slice(2).reverse().map((url) => url + '#p2'));
+  assert.equal(link.href, urls[1] + '?resume#p2');
+  assert.equal(link.textContent, '继续阅读：第 2 话 →');
+  stored.set('gallery:progress:old-key', JSON.stringify({ url: urls[0], n: 3, ts: 50 }));
+  link.listeners.get('auxclick')();
+  assert.equal(link.href, urls[0] + '#p3');
+  stored.clear();
+  link.listeners.get('click')();
+  assert.equal(link.href, urls[0]);
+  assert.equal(link.textContent, '开始阅读 →');
 });
 
 test('首页跟随跨标签进度，同一话保留链接节点，清空后收起继续阅读', () => {
