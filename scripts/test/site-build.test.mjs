@@ -240,8 +240,7 @@ test('站点构建：样本数据 → 每话一 HTML + 索引分片 + sitemap，
     assert.match(html, /width="1200" height="1700"/);
     assert.ok(html.includes('aspect-ratio:2400/1700'), '宽页的纵横比');
     // 上一话 / 下一话：c001 是第一话，只有下一话
-    assert.ok(html.includes('href="/sample/vol01/c002/"'), '下一话链接');
-    assert.ok(html.includes('rel="next"'));
+    assert.ok(html.includes('rel="next" href="/sample/vol01/c002/#p1"'), '下一话从第一页开始');
     assert.ok(!html.includes('rel="prev"'), '第一话不该有上一话');
     // 翻页脚本：#p<n> 与 #p<n>b<i> 解析、replaceState、键盘
     assert.ok(html.includes('#p(\\d+)(?:b(\\d+))?'), 'hash 解析正则');

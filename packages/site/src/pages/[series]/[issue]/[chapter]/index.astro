@@ -40,6 +40,7 @@ export function getStaticPaths() {
 const textModules = import.meta.glob('/src/generated/text/**/*.json', { import: 'default' });
 
 const { series, issue, chapter, prev, next } = Astro.props;
+const nextChapterUrl = next ? urlForKey(next.key) + '#p1' : null;
 const { images, features } = siteConfig;
 const showSearch = siteConfig.appearance?.show_search !== false;
 const hosts = images.hosts;
@@ -71,7 +72,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
     <nav class="chapter-nav" aria-label="上一话 / 下一话">
       {prev ? <a rel="prev" href={urlForKey(prev.key)}>← 上一话：{prev.title}</a> : <span class="chapter-nav-empty"></span>}
       <a class="chapter-nav-index" href={issue.url}>目录</a>
-      {next ? <a rel="next" href={urlForKey(next.key)}>下一话：{next.title} →</a> : <span class="chapter-nav-empty"></span>}
+      {next ? <a rel="next" href={nextChapterUrl}>下一话：{next.title} →</a> : <span class="chapter-nav-empty"></span>}
     </nav>
   </header>
 
@@ -110,6 +111,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
           <span class="page-total">{total}</span>
         </span>
         <button id="page-next" type="button" class="toolbar-btn page-step-btn" disabled={total <= 1} aria-label="下一页" title={total <= 1 ? '已是最后一页' : '下一页'}>›</button>
+        {next && <a class="toolbar-btn next-chapter" rel="next" href={nextChapterUrl} aria-label={`下一话：${next.title}`} title={next.title}>下一话</a>}
       </div>
 
       <div class="pager-group pager-right">
@@ -288,7 +290,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
   <nav class="chapter-nav chapter-nav-bottom" aria-label="上一话 / 下一话">
     {prev ? <a rel="prev" href={urlForKey(prev.key)}>← 上一话：{prev.title}</a> : <span></span>}
     <a href={issue.url}>目录</a>
-    {next ? <a rel="next" href={urlForKey(next.key)}>下一话：{next.title} →</a> : <span></span>}
+    {next ? <a rel="next" href={nextChapterUrl}>下一话：{next.title} →</a> : <span></span>}
   </nav>
 
   <script>
@@ -480,9 +482,8 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
           setHudTop(false);
           setHudBottom(false);
           bodyEl.classList.remove('hud-left-open', 'hud-right-open');
-        } else {
-          syncHudMetrics();
         }
+        syncHudMetrics();
       }
 
       function readerState() {
@@ -1191,7 +1192,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
       window.addEventListener('hashchange', function () { applyHash(true); });
       window.addEventListener('scroll', onScroll, { passive: true });
       window.addEventListener('resize', function () { syncHudMetrics(); onScroll(); });
-      document.addEventListener('fullscreenchange', function () { syncImmersiveState(); syncHudMetrics(); });
+      document.addEventListener('fullscreenchange', syncImmersiveState);
       // 沉浸模式下鼠标靠近窗口上下边缘时即刻展开顶部导航与底部操作栏，展开后保留滞后缓冲防止误收起。
       var hasPointerMoved = false;
       var hudReadyAt = Date.now();
@@ -1484,6 +1485,11 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
     border-color: var(--border-default);
   }
   .reader .bookmarks-btn { display: none; }
+  .reader #page-next:enabled + .next-chapter { display: none; }
+  .reader .next-chapter {
+    white-space: nowrap;
+    scroll-margin-top: calc(var(--reader-topbar-h, 4rem) + 4px);
+  }
   .reader .bookmarks-star { font-size: 13px; line-height: 1; }
   .reader .page-step-btn {
     width: 32px;
@@ -1785,7 +1791,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
   .reader .settings-row label { display: inline-flex; align-items: center; gap: 4px; color: var(--fg-default); cursor: pointer; }
   .reader .settings-note { color: var(--fg-muted); font-size: 12px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border-muted); }
   .reader .page {
-    scroll-margin-top: var(--reader-header-height, 4rem);
+    scroll-margin-top: var(--reader-header-height, var(--reader-topbar-h, 4rem));
     margin: 0 0 16px;
     padding: 8px;
     background: var(--canvas-subtle);
@@ -1793,6 +1799,8 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
     border-radius: 6px;
     box-shadow: none;
   }
+  /* 无脚本时从话首开始，也能看见话名和第一页开头。 */
+  .reader:not(.js) #p1 { scroll-margin-top: 100vh; }
   .reader .page-num { font-size: 12px; font-family: var(--font-mono); margin: 0 0 6px 4px; }
   .reader .frame { position: relative; container-type: inline-size; background: #010409; border-radius: 4px; border: 1px solid var(--border-muted); overflow: hidden; aspect-ratio: 1; }
   .reader .frame img { display: block; width: 100%; height: 100%; user-select: none; -webkit-user-select: none; -webkit-user-drag: none; }

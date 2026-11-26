@@ -143,6 +143,77 @@ test('本期目录：按话显示阅读页码，从本期最近一话续读，�
   assert.equal(await staticPage.getByRole('img', { name: '归航 第 1 页' }).isVisible(), true);
 });
 
+test('顺序阅读：末页和末组可跨期进入下一话第一页，即使搜索曾定位到后面的气泡', { timeout: 120_000 }, async (t) => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'pagehaven-next-chapter-'));
+  t.after(() => rm(dataDir, { recursive: true, force: true }));
+  await cp(new URL('../demo/data/', import.meta.url), dataDir, { recursive: true });
+  const meta = join(dataDir, 'meta/beacon.yaml');
+  const series = parse(await readFile(meta, 'utf8'));
+  const issue = series.issues[0];
+  issue.number = 2;
+  series.issues.unshift({ id: 'prologue', number: 1, title: '序卷', chapters: [
+    { ...issue.chapters[0], id: 'departure', title: '启航' },
+  ] });
+  await writeFile(meta, stringify(series, { aliasDuplicateObjects: false }));
+  const demo = await startDemo({ port: 0, dataDir });
+  t.after(demo.close);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const origin = 'http://127.0.0.1:' + demo.port;
+  const previous = origin + '/beacon/prologue/departure/';
+  const opening = origin + '/beacon/v1/signal/#p1';
+  const page = await browser.newPage({ viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true });
+  await page.goto(origin + '/search/?q=回港');
+  await page.getByRole('link', { name: '看，回港的信号！' }).tap();
+  await page.locator('#p2b0.hl').waitFor();
+  await page.goto(previous);
+  const next = page.getByRole('toolbar').getByRole('link', { name: '下一话：晚潮' });
+  assert.equal(await next.isVisible(), false);
+  await page.locator('#page-next').tap();
+  await next.waitFor();
+  await page.locator('#page-prev').tap();
+  assert.equal(await next.isVisible(), false);
+  await page.locator('#page-next').tap();
+  // 翻页后画面可以占满视口。键盘焦点回到页码旁时，链接要露出吸顶导航。
+  await page.locator('#page-input').focus();
+  await next.evaluate((link) => globalThis.scrollBy(0, link.getBoundingClientRect().top - 20));
+  await page.keyboard.press('Tab');
+  assert.equal(await next.evaluate((link) => {
+    const rect = link.getBoundingClientRect();
+    return link === globalThis.document.activeElement && globalThis.document.elementFromPoint(
+      rect.left + rect.width / 2, rect.top + rect.height / 2) === link;
+  }), true);
+  await page.keyboard.press('Enter');
+  await page.waitForURL(opening);
+  await page.locator('#p1.current').waitFor();
+  function openingInView() {
+    const image = globalThis.document.querySelector('#p1 img').getBoundingClientRect();
+    const header = globalThis.document.querySelector('.topbar').getBoundingClientRect();
+    return image.top >= header.bottom && image.top < globalThis.innerHeight;
+  }
+  await page.waitForFunction(openingInView);
+  assert.equal(await page.locator('#page-input').inputValue(), '1');
+  assert.equal(await page.locator('.box.hl').count(), 0);
+  assert.equal(await page.locator('a[rel="next"]').count(), 0);
+
+  await page.goto(previous + '#p1');
+  await page.locator('#mode-double').tap();
+  assert.equal(await page.locator('#page-input').inputValue(), '1');
+  await next.tap();
+  await page.waitForURL(opening);
+  assert.equal(await page.locator('#page-input').inputValue(), '1');
+
+  const staticPage = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 320, height: 640 } });
+  await staticPage.goto(previous);
+  const links = staticPage.getByRole('link', { name: /下一话/ });
+  assert.equal(await links.count(), 2);
+  for (const link of await links.all()) assert.equal(await link.getAttribute('href'), '/beacon/v1/signal/#p1');
+  await links.last().press('Enter');
+  await staticPage.waitForURL(opening);
+  assert.equal(await staticPage.locator('#p1:target').isVisible(), true);
+  assert.equal(await staticPage.evaluate(openingInView), true);
+});
+
 test('手机单页：当前图片响应未到时，下一页不会抢先请求', { timeout: 120_000 }, async (t) => {
   const demo = await startDemo({ port: 0 });
   t.after(demo.close);
