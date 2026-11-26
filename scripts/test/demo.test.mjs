@@ -224,20 +224,25 @@ test('手机搜索：后退和前进恢复关键词、作品范围与结果，�
   await check('回港', 'beacon', signal);
 });
 
-test('手机搜索：打开第二批台词后返回，恢复已展开的批次并定位原结果', { timeout: 120_000 }, async (t) => {
+async function startDemoWithRepeatedLines(t, count) {
   const dataDir = await mkdtemp(join(tmpdir(), 'pagehaven-search-data-'));
   t.after(() => rm(dataDir, { recursive: true, force: true }));
   await cp(new URL('../demo/data/', import.meta.url), dataDir, { recursive: true });
   const script = join(dataDir, 'text/beacon/v1/signal.json');
   const chapter = JSON.parse(await readFile(script, 'utf8'));
   const box = chapter.pages[1].boxes[0];
-  chapter.pages[1].boxes = Array.from({ length: 122 }, (_, i) => {
+  chapter.pages[1].boxes = Array.from({ length: count }, (_, i) => {
     const text = '灯塔来信' + (i + 1);
     return { ...box, i, t: text, tn: text };
   });
   await writeFile(script, JSON.stringify(chapter));
   const demo = await startDemo({ port: 0, dataDir });
   t.after(demo.close);
+  return demo;
+}
+
+test('手机搜索：打开第二批台词后返回，恢复已展开的批次并定位原结果', { timeout: 120_000 }, async (t) => {
+  const demo = await startDemoWithRepeatedLines(t, 122);
   // 模拟手机已释放上一个文档的情形，后退时必须从静态 HTML 重新挂载。
   const browser = await chromium.launch({ args: ['--disable-features=BackForwardCache'] });
   t.after(() => browser.close());
@@ -905,6 +910,11 @@ test('手机话内查找：选中结果后可直接阅读气泡，保留逐处�
   await page.getByRole('button', { name: '上一处匹配' }).tap();
   await page.locator('#p2b43.hl').waitFor();
   assert.equal(await count.innerText(), '44/44');
+  await expand.tap();
+  assert.equal(await results.count(), 4);
+  assert.equal(await results.last().getAttribute('aria-current'), 'true');
+  assert.equal(await results.last().evaluate((el) => el === el.ownerDocument.activeElement), true);
+  await results.last().tap();
   await next.tap();
   await page.locator('#p1b0.hl').waitFor();
   await expand.tap();
@@ -925,4 +935,64 @@ test('手机话内查找：选中结果后可直接阅读气泡，保留逐处�
   await open.tap();
   assert.equal(await input.inputValue(), '回港');
   assert.equal(await results.first().isVisible(), true);
+});
+
+test('话内搜索：分组查看全部匹配，选中结果后可逐处跨组定位', { timeout: 120_000 }, async (t) => {
+  const demo = await startDemoWithRepeatedLines(t, 85);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.addInitScript(() => globalThis.localStorage.setItem('gallery:reader:settings', JSON.stringify({ mode: 'long' })));
+  await page.goto('http://127.0.0.1:' + demo.port + '/beacon/v1/signal/#p1b0');
+  await page.locator('#p1b0.hl').waitFor();
+  await page.keyboard.press('/');
+  const input = page.locator('#chapter-find-input');
+  const list = page.locator('#chapter-find-list');
+  const groups = page.getByRole('group', { name: '匹配结果分组' });
+  const nextGroup = groups.getByRole('button', { name: '下一组' });
+  const prevGroup = groups.getByRole('button', { name: '上一组' });
+  async function checkGroup(start, end) {
+    await page.getByText(`第 ${start}–${end} 处，共 85 处匹配`, { exact: true }).waitFor();
+    assert.deepEqual(await list.locator('.chapter-find-snippet').allTextContents(),
+      Array.from({ length: end - start + 1 }, (_, i) => '灯塔来信' + (start + i)));
+    assert.equal(await list.evaluate((el) => el.start), start);
+  }
+  await input.fill('燈塔來信');
+  await checkGroup(1, 40);
+  assert.equal(await prevGroup.isDisabled(), true);
+  const readingY = await page.evaluate(() => globalThis.scrollY);
+  await nextGroup.press('Enter');
+  await checkGroup(41, 80);
+  assert.equal(await list.locator('button:focus').innerText(), '第 2 页\n灯塔来信41');
+  await page.keyboard.press('Tab');
+  assert.equal(await list.locator('button:focus').getAttribute('data-hit-index'), '41');
+  await nextGroup.click();
+  await checkGroup(81, 85);
+  assert.equal(await nextGroup.isDisabled(), true);
+  await prevGroup.click();
+  await checkGroup(41, 80);
+  assert.equal(new URL(page.url()).hash, '#p1b0');
+  assert.equal(await page.evaluate(() => globalThis.scrollY), readingY);
+  assert.equal(await page.locator('#chapter-find-count').innerText(), '0/85');
+  await list.getByRole('button').last().press('Enter');
+  await page.locator('#p2b79.hl').waitFor();
+  await page.getByRole('button', { name: '下一处匹配' }).click();
+  await checkGroup(81, 85);
+  await page.locator('#p2b80.hl').waitFor();
+  assert.equal(await list.locator('[aria-current="true"] .chapter-find-snippet').innerText(), '灯塔来信81');
+  await page.setViewportSize({ width: 520, height: 700 });
+  await page.getByRole('button', { name: '上一处匹配' }).click();
+  await page.locator('#p2b79.hl').waitFor();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.waitForFunction(() => {
+    const hit = globalThis.document.querySelector('#chapter-find-list [aria-current="true"]');
+    const rect = hit.getBoundingClientRect();
+    return hit.dataset.hitIndex === '79' && hit.contains(globalThis.document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+  });
+  await input.fill('今晚燈塔');
+  await page.getByText('本话找到 1 处匹配', { exact: true }).waitFor();
+  assert.equal(await groups.isVisible(), false);
+  await input.fill('燈塔來信');
+  await checkGroup(1, 40);
+  assert.equal(await list.locator('[aria-current="true"]').count(), 0);
 });

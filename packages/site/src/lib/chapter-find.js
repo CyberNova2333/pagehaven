@@ -2,7 +2,7 @@
 // This file is part of Pagehaven · 页间 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 import { foldText, isSearchableQuery } from '@gallery/core/fold-text';
 
-const DISPLAY_LIMIT = 40;
+const GROUP_SIZE = 40;
 
 /** 面板显隐和气泡定位由阅读器管理；此模块只负责当前章的查找、结果和导航。 */
 export function mountChapterFind(reader) {
@@ -17,6 +17,9 @@ export function mountChapterFind(reader) {
   const prev = form.querySelector('#chapter-find-prev');
   const next = form.querySelector('#chapter-find-next');
   const list = reader.querySelector('#chapter-find-list');
+  const groups = reader.querySelector('#chapter-find-groups');
+  const prevGroup = reader.querySelector('#chapter-find-group-prev');
+  const nextGroup = reader.querySelector('#chapter-find-group-next');
   const status = reader.querySelector('#chapter-find-status');
   const prompt = status.textContent;
   const more = reader.querySelector('#chapter-find-more');
@@ -27,6 +30,8 @@ export function mountChapterFind(reader) {
   let entries;
   let hits = [];
   let cursor = -1;
+  let groupStart = 0;
+  let needle;
   let revision = 0;
   let pending;
   let normalizeText;
@@ -37,22 +42,33 @@ export function mountChapterFind(reader) {
     prev.hidden = next.hidden = hits.length <= 1;
   }
 
+  function markCurrent() {
+    for (const button of list.querySelectorAll('button[data-hit-index]')) {
+      button.setAttribute('aria-current', String(Number(button.dataset.hitIndex) === cursor));
+    }
+  }
+
+  function revealCurrent() {
+    list.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
+  }
+
   function jump(index) {
     if (!hits.length) return;
     cursor = (index + hits.length) % hits.length;
     updateCount();
-    for (const button of list.querySelectorAll('button[data-hit-index]')) {
-      button.setAttribute('aria-current', String(Number(button.dataset.hitIndex) === cursor));
-    }
+    const start = cursor - cursor % GROUP_SIZE;
+    if (start !== groupStart) renderGroup(start);
+    else markCurrent();
     if (compactView.matches && !panel.classList.contains('browsing-hits')) {
       panel.classList.add('browsing-hits');
       // 收起软键盘，并把焦点留在仍可操作的控件上，再定位漫画气泡。
       (next.hidden ? expand : next).focus({ preventScroll: true });
     }
     reader.galleryReader.showBubble(hits[cursor].hash);
+    if (!compactView.matches) revealCurrent();
   }
 
-  function appendResult(hit, index, needle, query) {
+  function appendResult(hit, index, query) {
     const li = doc.createElement('li');
     const button = doc.createElement('button');
     button.type = 'button';
@@ -85,11 +101,35 @@ export function mountChapterFind(reader) {
     list.append(li);
   }
 
+  function renderGroup(start) {
+    groupStart = start;
+    const end = Math.min(start + GROUP_SIZE, hits.length);
+    groups.hidden = hits.length <= GROUP_SIZE;
+    prevGroup.disabled = start === 0;
+    nextGroup.disabled = end === hits.length;
+    status.textContent = groups.hidden ? '本话找到 ' + hits.length + ' 处匹配'
+      : '第 ' + (start + 1) + '–' + end + ' 处，共 ' + hits.length + ' 处匹配';
+    list.replaceChildren();
+    list.start = start + 1;
+    const query = input.value.trim();
+    for (let i = start; i < end; i++) appendResult(hits[i], i, query);
+    markCurrent();
+    list.scrollTop = 0;
+  }
+
+  function browseGroup(start) {
+    if (start < 0 || start >= hits.length) return;
+    renderGroup(start);
+    list.querySelector('button').focus();
+  }
+
   async function search() {
     const current = ++revision;
     const query = input.value.trim();
     hits = [];
     cursor = -1;
+    groupStart = 0;
+    groups.hidden = true;
     list.replaceChildren();
     updateCount();
     const valid = isSearchableQuery(query);
@@ -124,13 +164,11 @@ export function mountChapterFind(reader) {
         return { raw, indexText: box.dataset.tn ?? foldText(raw), hash: '#' + box.id, page: box.closest('.page').dataset.n };
       });
     }
-    const needle = normalizeText(query);
+    needle = normalizeText(query);
     hits = entries.filter((entry) => entry.indexText.includes(needle));
     updateCount();
     if (hits.length) {
-      const limitNote = hits.length > DISPLAY_LIMIT ? '（显示前 ' + DISPLAY_LIMIT + ' 处）' : '';
-      status.textContent = '本话找到 ' + hits.length + ' 处匹配' + limitNote;
-      hits.slice(0, DISPLAY_LIMIT).forEach((hit, index) => appendResult(hit, index, needle, query));
+      renderGroup(0);
     } else {
       status.textContent = more ? '本话未找到匹配，回车可在全作中搜索。' : '本话未找到匹配的台词。';
     }
@@ -153,6 +191,8 @@ export function mountChapterFind(reader) {
     const button = event.target.closest('button[data-hit-index]');
     if (button) jump(Number(button.dataset.hitIndex));
   });
+  prevGroup.addEventListener('click', () => browseGroup(groupStart - GROUP_SIZE));
+  nextGroup.addEventListener('click', () => browseGroup(groupStart + GROUP_SIZE));
   expand.addEventListener('click', () => {
     panel.classList.remove('browsing-hits');
     (list.querySelector('[aria-current="true"]') ?? input).focus();
@@ -162,6 +202,7 @@ export function mountChapterFind(reader) {
       const restoreInputFocus = doc.activeElement === expand;
       panel.classList.remove('browsing-hits');
       if (restoreInputFocus) input.focus({ preventScroll: true });
+      revealCurrent();
     }
   });
   input.addEventListener('input', refresh);

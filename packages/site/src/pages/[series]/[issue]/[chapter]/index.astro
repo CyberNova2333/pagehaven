@@ -168,9 +168,15 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
           <button id="chapter-find-prev" type="button" class="chapter-find-step" hidden aria-label="上一处匹配" title="上一处匹配（Shift+Enter）">‹</button>
           <button id="chapter-find-next" type="button" class="chapter-find-step" hidden aria-label="下一处匹配" title="下一处匹配（Enter）">›</button>
         </form>
-        <p id="chapter-find-status" class="chapter-find-status muted" role="status" aria-live="polite">
-          {boxCount > 0 ? '输入关键词即时定位本话台词，也可跳转全作检索。' : '输入关键词并回车在全作中搜索。'}
-        </p>
+        <div class="chapter-find-summary">
+          <p id="chapter-find-status" class="chapter-find-status muted" role="status" aria-live="polite">
+            {boxCount > 0 ? '输入关键词即时定位本话台词，也可跳转全作检索。' : '输入关键词并回车在全作中搜索。'}
+          </p>
+          <div id="chapter-find-groups" class="chapter-find-groups" role="group" aria-label="匹配结果分组" hidden>
+            <button class="btn" type="button" id="chapter-find-group-prev" aria-controls="chapter-find-list">上一组</button>
+            <button class="btn" type="button" id="chapter-find-group-next" aria-controls="chapter-find-list">下一组</button>
+          </div>
+        </div>
         <ol id="chapter-find-list" class="chapter-find-list"></ol>
         {showSearch && (
           <div id="chapter-find-more" class="chapter-find-more" hidden>
@@ -1460,6 +1466,8 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
     backdrop-filter: blur(12px);
     box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
   }
+  .chapter-find-popover:not(.browsing-hits) { display: flex; flex-direction: column; }
+  .chapter-find-popover > :not(.chapter-find-list) { flex-shrink: 0; }
   .chapter-find {
     position: relative;
     display: flex;
@@ -1530,13 +1538,19 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
   }
   .reader .browsing-hits .toc-head { margin: 0; padding: 0; border: 0; }
   .browsing-hits .toc-head strong, .browsing-hits .chapter-find-icon,
-  .browsing-hits #chapter-find-input, .browsing-hits .chapter-find-status,
+  .browsing-hits #chapter-find-input, .browsing-hits .chapter-find-summary,
   .browsing-hits .chapter-find-list, .browsing-hits .chapter-find-more { display: none; }
   .browsing-hits .chapter-find { width: auto; height: auto; padding: 0; border: 0; background: transparent; box-shadow: none; }
   .browsing-hits #chapter-find-expand { display: inline-flex; min-height: 40px; }
   .reader .browsing-hits .icon-btn, .browsing-hits .chapter-find-step { min-width: 40px; min-height: 40px; }
-  .chapter-find-status {
+  .chapter-find-summary {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px;
     margin: 8px 0 4px;
+  }
+  .chapter-find-groups { display: flex; gap: 4px; }
+  .chapter-find-groups .btn { padding-inline: 8px; }
+  .chapter-find-status {
+    margin: 0;
     padding: 0 2px;
     font-size: 12px;
   }
@@ -1546,6 +1560,9 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
     padding: 0;
     display: grid;
     gap: 2px;
+    min-height: 2.5rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
   .chapter-find-list:empty { display: none; }
   .chapter-find-hit {
