@@ -66,11 +66,11 @@ export function parseByteRange(header, total) {
   return { start, end };
 }
 
-export async function startDemo({ host = '127.0.0.1', port = 4321, rangeSearch = false } = {}) {
+export async function startDemo({ host = '127.0.0.1', port = 4321, rangeSearch = false, dataDir = join(sample, 'data') } = {}) {
   const work = await mkdtemp(join(tmpdir(), 'pagehaven-demo-'));
   const dist = join(work, 'dist');
   const out = join(work, 'out');
-  const env = { ...process.env, BUILD_WORK_DIR: work, DATA_DIR: join(sample, 'data'), DIST_DIR: dist,
+  const env = { ...process.env, BUILD_WORK_DIR: work, DATA_DIR: dataDir, DIST_DIR: dist,
     OUT_DIR: out, CONFIG_FILE: join(work, 'demo.yaml'), DEPLOY_ENV: 'preview', RELEASE_VERSION: 'local-demo' };
   for (const name of R2_ENV_KEYS) delete env[name];
   try {

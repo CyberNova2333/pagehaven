@@ -184,12 +184,24 @@ export function mountSearch({
     }
   }
 
-  async function searchPage(append) {
+  const release = config.db?.release?.sha256;
+  function rememberResult(event) {
+    if (!release || event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const link = event.target.closest('a');
+    if (!link) return;
+    const index = Array.prototype.indexOf.call(list.children, link.parentElement);
+    if (index < 0) return;
+    try {
+      const point = { search: location.search, release, shown, index, href: link.getAttribute('href') };
+      history.replaceState({ ...history.state, pagehavenLineResult: point }, '');
+    } catch { /* 浏览器限制历史写入时仍可打开台词。 */ }
+  }
+
+  async function searchPage(append, returnPoint) {
     if (destroyed) return [];
     const seq = ++sequence;
     const query = activeQuery;
     const seriesId = activeSeries;
-    const offset = append ? shown : 0;
     if (!append) {
       clear();
       shown = 0;
@@ -210,29 +222,54 @@ export function mountSearch({
     }
     if (more) more.disabled = true;
     setStatus(hasReadyDb ? '正在检索……' : '正在加载台词检索……');
+    const focusGuard = returnPoint && new AbortController();
+    if (focusGuard) {
+      // 恢复期间读者已经滚动、点按或开始输入时，只补齐列表，保留新的阅读位置。
+      const stopFocusing = () => focusGuard.abort();
+      for (const type of ['wheel', 'pointerdown', 'keydown']) {
+        doc.addEventListener(type, stopFocusing, { capture: true, passive: true, signal: focusGuard.signal });
+      }
+    }
     try {
-      const result = await runQuery({ query, seriesId, offset });
-      if (seq !== sequence || destroyed) return [];
-      hasReadyDb = true;
+      let result;
+      do {
+        if (returnPoint && shown) {
+          setStatus(`正在恢复已展开的台词（${shown} / ${returnPoint.shown}）……`);
+          // 整库查询可能在主线程连续完成，让浏览器先绘制上一批并处理新的输入。
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          if (seq !== sequence || destroyed) return [];
+        }
+        result = await runQuery({ query, seriesId, offset: shown });
+        if (seq !== sequence || destroyed) return [];
+        hasReadyDb = true;
+        render(result.rows);
+        shown += result.rows.length;
+        if (more) more.hidden = !result.hasMore;
+      } while (returnPoint && result.hasMore && result.rows.length && shown < returnPoint.shown);
       const { rows, hasMore } = result;
-      render(rows);
-      shown += rows.length;
-      if (more) more.hidden = !hasMore;
       setStatus(hasMore ? `已显示 ${shown} 条台词，还有更多结果。` : shown ? `找到 ${shown} 条台词` : '已收录的台词中没有匹配结果。');
+      if (focusGuard && !focusGuard.signal.aborted && doc.activeElement === doc.body && !list.closest('[hidden]')) {
+        const link = list.children[returnPoint.index]?.firstElementChild;
+        if (link?.getAttribute('href') === returnPoint.href) {
+          link.focus({ preventScroll: true });
+          link.scrollIntoView({ block: 'center', behavior: 'instant' });
+        }
+      }
       return rows;
     } catch (e) {
       if (seq !== sequence || destroyed) return [];
       setStatus(`检索暂不可用：${e.message}。`);
       return [];
     } finally {
+      focusGuard?.abort();
       if (seq === sequence && more) more.disabled = false;
     }
   }
 
-  function run(rawQuery) {
+  function run(rawQuery, returnPoint) {
     activeQuery = String(rawQuery ?? '');
     activeSeries = series?.value ?? '';
-    return searchPage(false);
+    return searchPage(false, returnPoint);
   }
 
   let lastSearch;
@@ -249,6 +286,8 @@ export function mountSearch({
         if (scope) url.searchParams.set('series', scope);
         else url.searchParams.delete('series');
         history.pushState(null, '', url);
+      } else if (history.state?.pagehavenLineResult) {
+        history.replaceState({ ...history.state, pagehavenLineResult: null }, '');
       }
       lastSearch = url.search;
     } catch {
@@ -265,6 +304,7 @@ export function mountSearch({
   form.addEventListener('submit', submit);
   more?.addEventListener('click', loadMore);
   series?.addEventListener('change', submit);
+  list.addEventListener('click', rememberResult);
   function restoreFromUrl() {
     const search = location?.search ?? '';
     if (search === lastSearch) return;
@@ -272,7 +312,12 @@ export function mountSearch({
     const params = new URLSearchParams(search);
     input.value = params.get('q') ?? '';
     if (series) series.value = params.get('series') ?? '';
-    return run(input.value);
+    const point = history?.state?.pagehavenLineResult;
+    const canRestore = release && point?.release === release && point.search === search
+      && Number.isSafeInteger(point.shown) && point.shown <= coverage?.boxes
+      && Number.isSafeInteger(point.index) && point.index >= 0 && point.index < point.shown
+      && typeof point.href === 'string';
+    return run(input.value, canRestore ? point : undefined);
   }
   restoreFromUrl();
 
@@ -286,6 +331,7 @@ export function mountSearch({
       form.removeEventListener('submit', submit);
       more?.removeEventListener('click', loadMore);
       series?.removeEventListener('change', submit);
+      list.removeEventListener('click', rememberResult);
       workerClient?.destroy();
       workerClient = null;
       loadedDb?.close();

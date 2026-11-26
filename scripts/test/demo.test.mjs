@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // This file is part of Pagehaven · 页间 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 import assert from 'node:assert/strict';
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { chromium } from 'playwright';
 import { parseByteRange, parseDemoArgs, startDemo } from '../demo.mjs';
@@ -219,6 +222,72 @@ test('手机搜索：后退和前进恢复关键词、作品范围与结果，�
   await page.locator('#p2b0.hl').waitFor();
   await page.goBack();
   await check('回港', 'beacon', signal);
+});
+
+test('手机搜索：打开第二批台词后返回，恢复已展开的批次并定位原结果', { timeout: 120_000 }, async (t) => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'pagehaven-search-data-'));
+  t.after(() => rm(dataDir, { recursive: true, force: true }));
+  await cp(new URL('../demo/data/', import.meta.url), dataDir, { recursive: true });
+  const script = join(dataDir, 'text/beacon/v1/signal.json');
+  const chapter = JSON.parse(await readFile(script, 'utf8'));
+  const box = chapter.pages[1].boxes[0];
+  chapter.pages[1].boxes = Array.from({ length: 122 }, (_, i) => {
+    const text = '灯塔来信' + (i + 1);
+    return { ...box, i, t: text, tn: text };
+  });
+  await writeFile(script, JSON.stringify(chapter));
+  const demo = await startDemo({ port: 0, dataDir });
+  t.after(demo.close);
+  // 模拟手机已释放上一个文档的情形，后退时必须从静态 HTML 重新挂载。
+  const browser = await chromium.launch({ args: ['--disable-features=BackForwardCache'] });
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  const searchUrl = 'http://127.0.0.1:' + demo.port + '/search/?q=灯塔&series=beacon';
+  await page.goto(searchUrl);
+  const links = page.locator('#search-results a');
+  const more = page.getByRole('button', { name: '加载更多台词' });
+  await more.tap();
+  const selected = links.nth(54);
+  await selected.tap();
+  await page.locator('#p2b53.hl').waitFor();
+  await page.goBack();
+  await page.getByText('已显示 100 条台词，还有更多结果。').waitFor();
+  assert.equal(await links.count(), 100);
+  assert.equal(await page.locator(':focus').getAttribute('href'), '/beacon/v1/signal/#p2b53');
+  assert.ok(await selected.evaluate((link) => {
+    const rect = link.getBoundingClientRect();
+    return link.contains(link.ownerDocument.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+  }), '返回后原结果可直接点到');
+  await page.keyboard.press('Tab');
+  assert.equal(await page.locator(':focus').textContent(), '灯塔来信55');
+  await more.tap();
+  await links.nth(122).waitFor();
+  assert.equal(new Set(await links.evaluateAll((items) => items.map((link) => link.href))).size, 123);
+
+  const fresh = await context.newPage();
+  await fresh.goto(searchUrl);
+  await fresh.locator('#search-results a').nth(49).waitFor();
+  assert.equal(await fresh.locator('#search-results a').count(), 50);
+
+  await selected.tap();
+  await page.locator('#p2b53.hl').waitFor();
+  const gate = Promise.withResolvers();
+  await page.route('**/*.sqlite', async (route) => {
+    await gate.promise;
+    await route.continue();
+  }, { times: 1 });
+  const input = page.getByRole('searchbox', { name: '台词片段' });
+  try {
+    await Promise.all([page.waitForRequest('**/*.sqlite'), page.goBack({ waitUntil: 'domcontentloaded' })]);
+    await input.fill('今晚');
+    await input.press('Enter');
+  } finally {
+    gate.resolve();
+  }
+  await page.getByText('找到 1 条台词').waitFor();
+  assert.deepEqual(await links.allTextContents(), ['今晚，灯塔会亮吗？']);
+  assert.equal(await input.evaluate((el) => el === el.ownerDocument.activeElement), true);
 });
 
 test('手机横屏读高图：从页中点到下一页能看见开头，开头已可见时保持位置', { timeout: 120_000 }, async (t) => {
