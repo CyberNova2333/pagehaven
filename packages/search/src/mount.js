@@ -239,13 +239,17 @@ export function mountSearch({
   function submit(event) {
     event?.preventDefault?.();
     const q = input.value;
+    const scope = series?.value ?? '';
     try {
       const url = new URL(location.href);
-      if (q) url.searchParams.set('q', q);
-      else url.searchParams.delete('q');
-      if (series?.value) url.searchParams.set('series', series.value);
-      else url.searchParams.delete('series');
-      history.replaceState(null, '', url);
+      // 比较解码后的条件，重复提交（包括从分享链接进入时）仍可重试，但不增加历史项。
+      if ((url.searchParams.get('q') ?? '') !== q || (url.searchParams.get('series') ?? '') !== scope) {
+        if (q) url.searchParams.set('q', q);
+        else url.searchParams.delete('q');
+        if (scope) url.searchParams.set('series', scope);
+        else url.searchParams.delete('series');
+        history.pushState(null, '', url);
+      }
       lastSearch = url.search;
     } catch {
       // 没有 history / location 的环境忽略。

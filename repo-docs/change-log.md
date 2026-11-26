@@ -512,3 +512,13 @@ Synced through c7a2b87f692bb24e459077ca3cbfa76707faee2e（本地复验含该提�
 `pnpm test` 共 825 项通过，0 失败，0 跳过。样本数据的 `pnpm run build` 完成，产物共 49 个静态文件，同一产物的 `DEPLOY_TARGET=all pnpm run check` 通过。
 
 Synced through 6ec99f44792877bfffb5f02b02377611f8ca63db（验收包含当前未提交改动）。
+
+## 2026-11-26 · 后退到上一次台词搜索
+
+从首页先搜「灯塔」、再搜「回港」，此前按浏览器后退会直接回首页。现在后退可再次看到「今晚，灯塔会亮吗？」，前进可回到「看，回港的信号！」。切换作品范围也可逐步回退，重复提交相同条件只占一项浏览历史。
+
+手机 Chromium 回归覆盖关键词、作品范围、空表单，以及打开气泡后返回搜索页。同一搜索页面往返期间只下载一次整库。另在本地样本站延迟 Worker 的 HTTP 206 数据响应，实测请求未完成时后退、随后前进，输入框与最终结果仍一致。
+
+`pnpm test` 共 826 项通过，0 失败，0 跳过。样本数据的 `pnpm run build` 完成，生成 49 个静态文件，`DEPLOY_TARGET=all pnpm run check` 对同一产物通过。
+
+Synced through 50761dbdb974a6a7fa3e22969372b1c83c1a8bcc（验收包含本次未提交的搜索历史改动）。

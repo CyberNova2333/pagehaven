@@ -113,11 +113,75 @@ test('大书库手机搜索：首屏可搜台词，按需找作品，两处结�
   await page.locator('#search-form button').click();
   await page.getByRole('link', { name: '看，回港的信号！' }).waitFor();
   await page.goBack();
+  await page.getByRole('link', { name: '今晚，灯塔会亮吗？' }).waitFor();
+  assert.equal(await input.inputValue(), '灯塔');
+  await page.goBack();
   await page.locator('#meta-q').waitFor();
   await page.goBack();
   await page.getByRole('link', { name: '今晚，灯塔会亮吗？' }).waitFor();
   assert.equal(await input.inputValue(), '灯塔');
   assert.equal(requests.db, 1);
+});
+
+test('手机搜索：后退和前进恢复关键词、作品范围与结果，重复提交只占一项历史', { timeout: 120_000 }, async (t) => {
+  const demo = await startDemo({ port: 0 });
+  t.after(demo.close);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true });
+  let databases = 0;
+  page.on('request', (request) => { if (request.url().endsWith('.sqlite')) databases++; });
+  await page.goto('http://127.0.0.1:' + demo.port);
+  await page.getByRole('link', { name: '搜索台词' }).first().click();
+  const input = page.getByRole('searchbox', { name: '台词片段' });
+  const scope = page.getByRole('combobox', { name: '限定作品' });
+  const result = page.locator('#search-results a');
+  const entries = () => page.evaluate(() => globalThis.history.length);
+  const check = async (q, series, text) => {
+    await page.getByRole('link', { name: text, exact: true }).waitFor();
+    const params = new URL(page.url()).searchParams;
+    assert.equal(params.get('q'), q);
+    assert.equal(params.get('series') ?? '', series);
+    assert.equal(await input.inputValue(), q);
+    assert.equal(await scope.inputValue(), series);
+    assert.deepEqual(await result.allTextContents(), [text]);
+  };
+  const lamp = '今晚，灯塔会亮吗？';
+  const signal = '看，回港的信号！';
+  const emptyUrl = page.url();
+  const initialEntries = await entries();
+  await input.fill('灯塔');
+  assert.equal(page.url(), emptyUrl);
+  await input.press('Enter');
+  await check('灯塔', '', lamp);
+  await scope.selectOption('beacon');
+  await check('灯塔', 'beacon', lamp);
+  await input.fill('回港');
+  await input.press('Enter');
+  await check('回港', 'beacon', signal);
+  await input.press('Enter');
+  await check('回港', 'beacon', signal);
+  assert.equal(await entries(), initialEntries + 3);
+
+  await page.goBack();
+  await check('灯塔', 'beacon', lamp);
+  await page.goBack();
+  await check('灯塔', '', lamp);
+  await page.goBack();
+  assert.equal(page.url(), emptyUrl);
+  assert.equal(await input.inputValue(), '');
+  assert.equal(await result.count(), 0);
+  await page.goForward();
+  await check('灯塔', '', lamp);
+  await page.goForward();
+  await check('灯塔', 'beacon', lamp);
+  await page.goForward();
+  await check('回港', 'beacon', signal);
+  assert.equal(databases, 1);
+  await result.click();
+  await page.locator('#p2b0.hl').waitFor();
+  await page.goBack();
+  await check('回港', 'beacon', signal);
 });
 
 test('手机横屏读高图：从页中点到下一页能看见开头，开头已可见时保持位置', { timeout: 120_000 }, async (t) => {
