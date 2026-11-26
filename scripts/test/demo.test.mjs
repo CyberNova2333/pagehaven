@@ -332,6 +332,51 @@ test('手机横屏读高图：从页中点到下一页能看见开头，开头�
   assert.equal(saved.n, 2);
 });
 
+test('手机双页：搜索命中的第二页在切换模式、收藏和续读时仍是同一页', { timeout: 120_000 }, async (t) => {
+  const demo = await startDemo({ port: 0 });
+  t.after(demo.close);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await page.addInitScript(() => {
+    if (!globalThis.localStorage.getItem('gallery:reader:settings')) {
+      globalThis.localStorage.setItem('gallery:reader:settings', JSON.stringify({ mode: 'double', dir: 'rtl' }));
+    }
+  });
+  const origin = 'http://127.0.0.1:' + demo.port;
+  const chapter = '/beacon/v1/signal/';
+  await page.goto(origin + '/search/?q=回港');
+  await page.getByRole('link', { name: '看，回港的信号！' }).tap();
+  async function checkBubble(mode) {
+    assert.equal(await page.locator('#mode-' + mode).getAttribute('aria-pressed'), 'true');
+    await page.waitForFunction(() => {
+      const box = globalThis.document.querySelector('#p2b0.hl')?.getBoundingClientRect();
+      const header = globalThis.document.querySelector('.topbar').getBoundingClientRect();
+      return box?.height > 0 && box.top >= header.bottom && box.bottom <= globalThis.innerHeight;
+    });
+    assert.equal(await page.locator('#page-input').inputValue(), '2');
+    assert.equal(new URL(page.url()).hash, '#p2b0');
+    assert.equal(await page.locator('#p1').isVisible(), mode !== 'single');
+  }
+  await checkBubble('double');
+  await page.getByRole('button', { name: '收藏当前页' }).tap();
+  assert.equal(await page.locator('[data-bookmark-message]').innerText(), '已收藏第 2 页。');
+  for (const mode of ['single', 'double', 'long']) {
+    await page.locator('#mode-' + mode).tap();
+    await checkBubble(mode);
+  }
+  await page.goto(origin);
+  const resume = page.locator('#continue-list a');
+  assert.equal(await resume.getAttribute('href'), chapter + '#p2');
+  await resume.tap();
+  await page.locator('#long-jump summary').tap();
+  await page.getByRole('link', { name: '查看全部书签' }).tap();
+  const saved = page.locator('[data-bookmark-id] a');
+  assert.equal(await saved.getAttribute('href'), chapter + '#p2');
+  await saved.tap();
+  assert.equal(await page.locator('#page-input').inputValue(), '2');
+});
+
 test('手机长条阅读：途中查看页码、保留跳页草稿，并从气泡精确跳到目标页', { timeout: 120_000 }, async (t) => {
   const demo = await startDemo({ port: 0 });
   t.after(demo.close);

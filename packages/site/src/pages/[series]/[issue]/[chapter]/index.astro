@@ -331,7 +331,6 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
       var markedPages = [];
       var activeImages = [];
       var lookaheadImages = [];
-      var requestedPage = 1;
       var hl = null;
       var scrollFrame = 0;
       var restoringLong = false;
@@ -476,7 +475,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
       }
 
       function readerState() {
-        return { page: cur, requestedPage: requestedPage, mode: settings.mode, dir: settings.dir, fit: settings.fit };
+        return { page: cur, requestedPage: cur, mode: settings.mode, dir: settings.dir, fit: settings.fit };
       }
       function notify() {
         subscribers.slice().forEach(function (fn) { fn(readerState()); });
@@ -520,8 +519,9 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
         }
       }
       function updateStageNav() {
-        var atStart = cur <= 1;
-        var atEnd = cur + (!enhancement && settings.mode === 'double' ? 1 : 0) >= total;
+        var first = spreadStart(cur);
+        var atStart = first === 1;
+        var atEnd = first + step() - 1 >= total;
         var isRtl = settings.dir === 'rtl';
         if (stageLeft) {
           var leftDisabled = isRtl ? atEnd : atStart;
@@ -575,15 +575,12 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
         if (nextMode !== 'single' && nextMode !== 'double' && nextMode !== 'long') return;
         if (nextMode === settings.mode) return;
         updateLongPage();
-        cancelLongRestore();
+        var target = parseHash(location.hash);
+        if (!target || target.n !== cur) history.replaceState(null, '', '#p' + cur);
         settings.mode = nextMode;
         saveSettings();
         applySettings();
-        if (settings.mode !== 'long') show(cur);
-        else {
-          var target = parseHash(location.hash);
-          restoreLongPage(cur, target && target.n === cur ? target.b : null, true);
-        }
+        applyHash(false);
       }
       function setReaderFit(nextFit) {
         if (nextFit !== 'screen' && nextFit !== 'width') return;
@@ -602,6 +599,10 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
       }
       function step() {
         return !enhancement && settings.mode === 'double' ? 2 : 1;
+      }
+      // 页码、书签和进度跟随精确目标。只有排列图片和整组翻页时才取跨页起点。
+      function spreadStart(n) {
+        return step() === 2 && n % 2 === 0 ? n - 1 : n;
       }
       function updateProgress() {
         if (!fill) return;
@@ -637,7 +638,6 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
           }
         }
         if (window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 1) n = total;
-        requestedPage = n;
         if (n === cur) return;
         setCurrentPage(n);
         saveProgress(n);
@@ -667,7 +667,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
         var visible = settings.mode === 'long' || enhancement ? [] : markedPages.map(pageImage);
         var ahead = [];
         if (visible.length && visible.every(function (img) { return img.complete && img.naturalWidth > 0; })) {
-          var start = cur - 1 + visible.length;
+          var start = spreadStart(cur) - 1 + visible.length;
           ahead = pages.slice(start, start + visible.length).map(pageImage);
         }
         // 只检查旧、新的两个跨页。跳页或切换模式后释放已离开范围的图片优先级。
@@ -709,10 +709,8 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
       function show(n, opts) {
         opts = opts || {};
         n = clamp(n);
-        // 增强阅读器可能在窄屏改成单页，接管时仍需知道跨页归并前的目标。
-        requestedPage = n;
-        if (!enhancement && settings.mode === 'double' && n % 2 === 0) n -= 1;
-        var nextPages = pages.slice(n - 1, settings.mode === 'double' ? n + 1 : n);
+        var first = spreadStart(n);
+        var nextPages = pages.slice(first - 1, first - 1 + step());
         markedPages.forEach(function (page) {
           if (!nextPages.includes(page)) page.classList.remove('current');
         });
@@ -722,8 +720,8 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
         markedPages = nextPages;
         setCurrentPage(n);
         hideCopyPopover();
-        var atStart = n <= 1;
-        var atEnd = n + (!enhancement && settings.mode === 'double' ? 1 : 0) >= total;
+        var atStart = first === 1;
+        var atEnd = first + step() - 1 >= total;
         if (prevLink) {
           prevLink.disabled = atStart;
           prevLink.setAttribute('aria-disabled', String(atStart));
@@ -735,7 +733,10 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
           nextLink.title = atEnd ? '已是最后一页' : '下一页';
         }
         updateStageNav();
-        if (!opts.keepHash) history.replaceState(null, '', '#p' + n);
+        if (!opts.keepHash) {
+          highlight(n, null);
+          history.replaceState(null, '', '#p' + n);
+        }
         saveProgress(n);
         updateProgress();
         updatePageImages();
@@ -799,6 +800,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
           else {
             show(t.n, { keepHash: true, scroll: scroll });
             highlight(t.n, t.b);
+            if (!hl && spreadStart(cur) !== cur) revealPageStart(cur, true);
           }
           return;
         }
@@ -821,20 +823,24 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
             reader.parentNode.insertBefore(tip, reader);
           }
           tip.textContent = '已恢复到第 ' + resumed + ' 页';
+          if (spreadStart(resumed) !== resumed) revealPageStart(resumed, true);
         }
       }
       function turnToPage(n) {
         var previous = cur;
         show(n);
         if (cur === previous || enhancement || settings.mode === 'long') return;
-        // 翻到高图时从开头读；画面顶部已经可见时保留读者的视线位置。
-        var page = pages[cur - 1];
-        var imageTop = page.querySelector('img').getBoundingClientRect().top;
+        revealPageStart(cur, spreadStart(previous) === spreadStart(cur));
+      }
+      function revealPageStart(n, onlyIfOutside) {
+        var page = pages[n - 1];
+        var image = page.querySelector('img').getBoundingClientRect();
         var viewport = window.visualViewport;
         var viewportTop = viewport?.offsetTop ?? 0;
         var visibleTop = Math.max(viewportTop, topbar?.getBoundingClientRect().bottom ?? 0);
         var visibleBottom = viewportTop + (viewport?.height ?? window.innerHeight);
-        if (imageTop < visibleTop || imageTop >= visibleBottom) {
+        // 换跨页从新页开头读。同组内选页时，只有目标图已离开视口才移动。
+        if ((onlyIfOutside ? image.bottom <= visibleTop : image.top < visibleTop) || image.top >= visibleBottom) {
           // 将页首（包括加载状态和重试按钮）放在吸顶导航下方。
           window.scrollBy({ top: page.getBoundingClientRect().top - visibleTop, behavior: 'instant' });
         }
@@ -849,9 +855,8 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
           return;
         }
         // delta 永远表示章节顺序；按钮与空格不会因阅读方向而倒退。
-        var n = cur + delta * step();
+        var n = spreadStart(cur) + delta * step();
         if (n < 1 || n > total) return;
-        highlight(n, null);
         turnToPage(n);
       }
       function goPhysical(delta) {

@@ -182,7 +182,7 @@ test('双页翻面和跳页从新跨页开头读，同一跨页和已可见的�
   for (const page of r.pages) {
     // 并排的两页共享页首高度，换跨页后仍在同一位置。
     page.getBoundingClientRect = () => ({ top: 160 - r.window.scrollY });
-    page.img.getBoundingClientRect = () => ({ top: 220 - r.window.scrollY });
+    page.img.getBoundingClientRect = () => ({ top: 220 - r.window.scrollY, bottom: 1220 - r.window.scrollY });
   }
   r.scrollTo(500);
   r.swipe(-100);
@@ -196,7 +196,9 @@ test('双页翻面和跳页从新跨页开头读，同一跨页和已可见的�
   input.value = '6';
   input.fire('change');
   assert.deepEqual(r.visible(), ['p5', 'p6']);
-  assert.equal(r.progress().n, 5);
+  assert.equal(r.current(), 6);
+  assert.equal(r.progress().n, 6);
+  assert.equal(r.location.hash, '#p6');
   assert.equal(r.window.scrollY, 128);
   r.scrollTo(110);
   r.key('ArrowLeft');
@@ -207,6 +209,50 @@ test('双页翻面和跳页从新跨页开头读，同一跨页和已可见的�
   r.click('page-prev');
   assert.equal(r.current(), 1);
   assert.equal(r.window.scrollY, 128, '画面开头低于可见视口时也要带入');
+});
+
+for (const dir of ['ltr', 'rtl']) {
+  test(`双页 ${dir}：切换模式保留偶数页气泡，前后翻动仍按整组`, () => {
+    const r = readerFixture({ mode: 'double', dir, hash: '#p4b0', total: 5 });
+    const bubble = r.nodes.get('p4b0');
+    for (const mode of ['double', 'single', 'long', 'double']) {
+      r.changeMode(mode);
+      r.flush();
+      assert.equal(r.current(), 4);
+      assert.equal(r.progress().n, 4);
+      assert.equal(r.location.hash, '#p4b0');
+      assert.equal(bubble.classList.contains('hl'), true);
+      if (mode === 'double') assert.deepEqual(r.visible(), ['p3', 'p4']);
+      if (mode === 'single') assert.deepEqual(r.visible(), ['p4']);
+    }
+    r.key(dir === 'rtl' ? 'ArrowLeft' : 'ArrowRight');
+    assert.deepEqual(r.visible(), ['p5']);
+    assert.equal(r.current(), 5);
+    assert.equal(r.location.hash, '#p5');
+    assert.equal(r.nodes.get('page-next').disabled, true);
+    assert.equal(bubble.classList.contains('hl'), false);
+    r.click('page-prev');
+    assert.equal(r.current(), 3);
+    r.click('page-prev');
+    assert.equal(r.current(), 1);
+    assert.equal(r.nodes.get('page-prev').disabled, true);
+  });
+}
+
+test('显式输入同组另一页后，切换模式不会再显示旧气泡', () => {
+  const r = readerFixture({ mode: 'double', hash: '#p2b0' });
+  const input = r.nodes.get('page-input');
+  input.value = '1';
+  input.fire('change');
+  assert.deepEqual(r.visible(), ['p1', 'p2']);
+  assert.equal(r.location.hash, '#p1');
+  assert.equal(r.nodes.get('p2b0').classList.contains('hl'), false);
+  r.changeMode('long');
+  r.changeMode('single');
+  r.flush();
+  assert.deepEqual(r.visible(), ['p1']);
+  assert.equal(r.progress().n, 1);
+  assert.equal(r.location.hash, '#p1');
 });
 
 test('损坏或遗留的非整数进度回到第一页，不生成空白页或继续保存非法值', () => {
@@ -351,7 +397,7 @@ test('1000 页章节翻页只访问进出当前视图的页，重复定位不触
   r.changeMode('long');
   r.flush();
   r.scrollToPage(999);
-  checkTurn(() => r.changeMode('single'), ['p999'], ['p901', 'p999']);
+  checkTurn(() => r.changeMode('single'), ['p999'], ['p902', 'p999']);
 });
 
 test('阅读器：按钮上的空格保留原生操作，不劫持成翻页', () => {
@@ -481,9 +527,10 @@ for (const initial of [{ saved: 4 }, { saved: 1, hash: '#p4' }]) {
   test(`阅读器桥接：双页启动保留${initial.hash ? '深链' : '旧进度'}请求的偶数页供增强接管`, () => {
     const r = readerFixture({ mode: 'double', total: 4, ...initial });
     const api = r.reader.galleryReader;
-    assert.equal(api.getState().page, 3);
+    assert.deepEqual(r.visible(), ['p3', 'p4']);
+    assert.equal(api.getState().page, 4);
     assert.equal(api.getState().requestedPage, 4);
-    assert.equal(r.progress().n, 3, '旧阅读器仍按既有双页起点保存');
+    assert.equal(r.progress().n, 4);
     api.setEnhancement({ navigate() {} });
     api.showPage(api.getState().requestedPage);
     assert.equal(api.getState().page, 4);
