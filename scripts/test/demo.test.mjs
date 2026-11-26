@@ -286,3 +286,53 @@ test('本地样本站 --range：Worker 通过 HTTP 206 分块检索台词并定�
   assert.deepEqual(external, []);
   assert.deepEqual(failures, []);
 });
+
+test('入场浮现动画：动画结束后清除内联样式并保持完全可见，减弱动效模式直接可见', { timeout: 120_000 }, async (t) => {
+  const demo = await startDemo({ port: 0 });
+  t.after(demo.close);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const origin = 'http://127.0.0.1:' + demo.port;
+  const selector = 'main > h1, main > p.eyebrow, .hero-body, .series-grid > li';
+
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: 'no-preference' });
+  for (const path of ['/', '/search/']) {
+    await page.goto(origin + path, { waitUntil: 'networkidle' });
+    await page.waitForFunction(
+      (sel) => {
+        const els = [...globalThis.document.querySelectorAll(sel)];
+        return els.length > 0 && els.every((el) => el.getAttribute('style') === null && !el.hasAttribute('data-page-motion-animating'));
+      },
+      selector,
+      { timeout: 5_000 },
+    );
+    const states = await page.evaluate((sel) =>
+      [...globalThis.document.querySelectorAll(sel)].map((el) => ({
+        tag: el.tagName,
+        style: el.getAttribute('style'),
+        opacity: globalThis.getComputedStyle(el).opacity,
+        transform: globalThis.getComputedStyle(el).transform,
+      })),
+    selector);
+    assert.ok(states.length > 0, `${path} 应存在入场动画目标`);
+    for (const s of states) {
+      assert.equal(s.style, null, `${path} ${s.tag} 动画完成后不应残留内联样式`);
+      assert.equal(s.opacity, '1', `${path} ${s.tag} 动画完成后必须保持完全可见`);
+      assert.equal(s.transform, 'none', `${path} ${s.tag} 动画完成后不应残留位移`);
+    }
+  }
+
+  const reduced = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+  await reduced.goto(origin + '/', { waitUntil: 'networkidle' });
+  const reducedStates = await reduced.evaluate((sel) =>
+    [...globalThis.document.querySelectorAll(sel)].map((el) => ({
+      style: el.getAttribute('style'),
+      opacity: globalThis.getComputedStyle(el).opacity,
+    })),
+  selector);
+  assert.ok(reducedStates.length > 0);
+  for (const s of reducedStates) {
+    assert.equal(s.style, null);
+    assert.equal(s.opacity, '1');
+  }
+});

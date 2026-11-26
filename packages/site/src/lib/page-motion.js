@@ -5,7 +5,20 @@ import { animate, createScope, stagger, utils } from "animejs";
 // 只增强目录和标题；漫画坐标、文字层和分页插件不参与动画。
 export function mountPageMotion() {
   let motion;
+  let activeTargets = [];
+  let clearFrame = 0;
+
+  const clearFlags = () => {
+    if (clearFrame) {
+      cancelAnimationFrame(clearFrame);
+      clearFrame = 0;
+    }
+    for (const el of activeTargets) el.removeAttribute("data-page-motion-animating");
+    activeTargets = [];
+  };
+
   const reveal = () => {
+    clearFlags();
     motion?.revert();
     motion = createScope({
       mediaQueries: { reduced: "(prefers-reduced-motion: reduce)" },
@@ -17,23 +30,29 @@ export function mountPageMotion() {
         ),
       ).slice(0, 16);
       if (targets.length) {
-        for (const el of targets) {
-          el.style.opacity = "0";
-          el.style.transform = "translateY(12px)";
-        }
+        // 动画期间禁用目标上的 CSS transition，避免卡片 hover 的 transform 过渡与逐帧动画互相拉扯；
+        // 且绝不在 animate() 前手动写入 opacity/transform 内联样式，以免 cleanInlineStyles/revert 还原成透明。
+        activeTargets = targets;
+        for (const el of targets) el.setAttribute("data-page-motion-animating", "");
         animate(targets, {
           opacity: [0, 1],
           y: [12, 0],
           duration: 1100,
           delay: stagger(90),
           ease: "out(2)",
-          onComplete: utils.cleanInlineStyles,
+          onComplete: (anim) => {
+            utils.cleanInlineStyles(anim);
+            clearFrame = requestAnimationFrame(clearFlags);
+          },
         });
       }
     });
   };
   reveal();
-  window.addEventListener("pagehide", () => motion?.revert());
+  window.addEventListener("pagehide", () => {
+    clearFlags();
+    motion?.revert();
+  });
   window.addEventListener("pageshow", (event) => {
     if (event.persisted) reveal();
   });
