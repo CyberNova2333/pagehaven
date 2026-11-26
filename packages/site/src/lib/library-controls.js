@@ -81,8 +81,11 @@ export function readLibraryCatalog(node) {
       || !series.authors.every((author) => typeof author === 'string') || !Array.isArray(series.issues)) throw new Error('作品目录格式错误');
     seen.add(series.id);
     if (series.coverUrl !== null) {
-      const cover = new URL(series.coverUrl);
-      if (cover.protocol !== 'https:' || cover.username || cover.password) throw new Error('封面地址格式错误');
+      // 同源样站生成根路径，常规构建生成绝对 HTTPS 地址。
+      const localPath = typeof series.coverUrl === 'string' && /^\/(?![\\/])/.test(series.coverUrl);
+      const origin = localPath ? node.ownerDocument.location.origin : undefined;
+      const cover = new URL(series.coverUrl, origin);
+      if (cover.username || cover.password || (localPath ? cover.origin !== origin : cover.protocol !== 'https:')) throw new Error('封面地址格式错误');
     }
     const chapters = new Set();
     for (const issue of series.issues) {

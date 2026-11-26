@@ -316,6 +316,49 @@ test('手机长条阅读：途中查看页码、保留跳页草稿，并从气�
   assert.match(await summary.innerText(), /第 2 \/ 2 页/);
 });
 
+test('手机长条书签：在当前画面收藏，滚动后仍将备注保存到开始编辑的页', { timeout: 120_000 }, async (t) => {
+  const demo = await startDemo({ port: 0 });
+  t.after(demo.close);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 390, height: 640 }, isMobile: true, hasTouch: true });
+  await page.addInitScript(() => globalThis.localStorage.setItem('gallery:reader:settings', JSON.stringify({ mode: 'long' })));
+  const chapter = '/beacon/v1/signal/';
+  await page.goto('http://127.0.0.1:' + demo.port + chapter + '#p1b0');
+  await page.locator('#p1b0.hl').waitFor();
+  const readingY = await page.evaluate(() => globalThis.scrollY);
+  const summary = page.locator('#long-jump summary');
+  await summary.tap();
+  const toggle = page.getByRole('button', { name: '收藏当前页' });
+  assert.ok(await toggle.evaluate((el) => {
+    const rect = el.getBoundingClientRect();
+    return el.contains(el.ownerDocument.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+  }), '可以直接点到当前页的收藏按钮');
+  await toggle.tap();
+  assert.equal(await page.locator('[data-bookmark-message]').innerText(), '已收藏第 1 页。');
+  assert.equal(new URL(page.url()).hash, '#p1b0');
+  assert.equal(await page.evaluate(() => globalThis.scrollY), readingY);
+
+  await page.getByRole('button', { name: '添加备注' }).tap();
+  const note = page.locator('#reader-bookmark-note');
+  await note.fill('回来看这一格');
+  await summary.tap();
+  await page.locator('#p2').evaluate((p) => p.scrollIntoView());
+  await page.waitForFunction(() => globalThis.document.getElementById('long-page-number').textContent === '2');
+  await summary.tap();
+  assert.equal(await note.inputValue(), '回来看这一格');
+  assert.equal(await page.locator('[data-bookmark-editing-page]').innerText(), '第 1 页');
+  await page.getByRole('button', { name: '保存书签和备注' }).tap();
+  assert.equal(await page.locator('[data-bookmark-message]').innerText(), '已保存第 1 页书签和备注。');
+  await page.getByRole('link', { name: '查看全部书签' }).tap();
+  const saved = page.locator('[data-bookmark-id]').filter({ hasText: '回来看这一格' });
+  assert.equal(await saved.locator('a').getAttribute('href'), chapter + '#p1');
+  await saved.locator('a').tap();
+  await page.locator('#long-jump summary').tap();
+  assert.equal(await page.locator('[data-bookmark-current-note]').innerText(), '回来看这一格');
+  assert.equal(await page.locator('[data-bookmark-toggle]').getAttribute('aria-pressed'), 'true');
+});
+
 test('parseByteRange：解析标准单段字节区间并拒绝越界与非法头', () => {
   assert.deepEqual(parseByteRange('bytes=0-0', 100), { start: 0, end: 0 });
   assert.deepEqual(parseByteRange('bytes=10-500', 100), { start: 10, end: 99 });

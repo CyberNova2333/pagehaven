@@ -410,11 +410,14 @@ test('书架区分空库与未收藏，坏目录不生成可操作的错误链�
   unsaved.controller.destroy();
   const external = catalog();
   external[0].url = 'https://example.invalid/sample/';
-  const cover = catalog();
-  cover[0].coverUrl = 'javascript:alert(1)';
+  const invalidCovers = ['javascript:alert(1)', 'http://example.invalid/cover.webp', '//example.invalid/cover.webp', '/\\example.invalid/cover.webp'].map((url) => {
+    const data = catalog();
+    data[0].coverUrl = url;
+    return data;
+  });
   const mismatch = catalog();
   mismatch[0].issues[0].chapters[0].key = 'other/v/c1';
-  for (const data of ['{not-json', {}, external, cover, mismatch]) {
+  for (const data of ['{not-json', {}, external, ...invalidCovers, mismatch]) {
     const invalid = libraryFixture({ data });
     assert.deepEqual(invalid.summaries, [], '目录不可读时不发布假零值概览');
     assert.equal(invalid.controller, undefined);

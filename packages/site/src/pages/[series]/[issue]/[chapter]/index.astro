@@ -267,11 +267,13 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
     <ReaderBookmarks />
 
     <details class="long-jump" id="long-jump">
-      <summary>第 <span id="long-page-number">1</span> / {total} 页 · 跳页</summary>
-      <form>
-        <label>目标页码 <input type="number" min="1" max={total} step="1" required inputmode="numeric" enterkeyhint="go" /></label>
-        <button class="btn" type="submit">跳转</button>
-      </form>
+      <summary>第 <span id="long-page-number">1</span> / {total} 页 · 跳页与书签</summary>
+      <div class="long-jump-panel" id="long-jump-panel">
+        <form>
+          <label>目标页码 <input type="number" min="1" max={total} step="1" required inputmode="numeric" enterkeyhint="go" /></label>
+          <button class="btn" type="submit">跳转</button>
+        </form>
+      </div>
     </details>
   </div>
 
@@ -307,6 +309,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
       var settingsKey = 'gallery:reader:settings';
       var curEl = document.getElementById('page-input');
       var longJump = document.getElementById('long-jump');
+      var longPanel = document.getElementById('long-jump-panel');
       var longNumber = document.getElementById('long-page-number');
       var prevLink = document.getElementById('page-prev');
       var nextLink = document.getElementById('page-next');
@@ -540,6 +543,11 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
         reader.classList.add('mode-' + settings.mode);
         reader.classList.add('fit-' + settings.fit);
         if (settings.mode !== 'long' && longJump) longJump.open = false;
+        // 共用同一个书签编辑器，切换模式时保留事件监听、备注草稿和目标页。
+        if (bookmarksEl && longPanel) {
+          if (settings.mode === 'long' && bookmarksEl.parentNode !== longPanel) longPanel.appendChild(bookmarksEl);
+          else if (settings.mode !== 'long' && bookmarksEl.parentNode === longPanel) reader.insertBefore(bookmarksEl, longJump);
+        }
         reader.classList.toggle('rtl', settings.dir === 'rtl');
         reader.style.setProperty('--reader-brightness', String(settings.brightness / 100));
         if (brightness) brightness.value = String(settings.brightness);
@@ -1760,6 +1768,8 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
   }
   .reader.js.mode-long .reader-pages { max-width: min(100%, 56rem); margin: 0 auto; }
   .reader.js.mode-long .page { display: block; margin: 0 0 16px; }
+  /* 短末页也留得出定位空间，不依赖页尾书签或站点页脚的高度。 */
+  .reader.js.mode-long .page:last-child { min-height: calc(100svh - var(--reader-header-height, 4rem)); }
   .reader.js.mode-long .pager-center, .reader.js.mode-long .fit-btn { display: none; }
   .reader .long-jump { display: none; }
   .reader.js.mode-long .long-jump {
@@ -1767,14 +1777,20 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
     width: max-content; max-width: 100%; margin-inline-start: auto;
     font-size: 14px; font-variant-numeric: tabular-nums;
   }
-  .reader .long-jump summary, .reader .long-jump form {
+  .reader .long-jump summary, .reader .long-jump-panel {
     background: var(--canvas-default); border: 1px solid var(--border-default); border-radius: 6px;
     box-shadow: var(--btn-shadow);
   }
   .reader .long-jump summary { cursor: pointer; padding: .65rem .75rem; }
-  .reader .long-jump form {
+  .reader .long-jump-panel {
     position: absolute; right: 0; bottom: calc(100% + .25rem);
-    display: flex; gap: .5rem; align-items: center; padding: .5rem; white-space: nowrap;
+    width: min(23rem, calc(100vw - 2rem)); padding: .75rem;
+    max-height: calc(100dvh - var(--reader-header-height, 4rem) - 4.5rem); overflow: auto; overscroll-behavior: contain;
+  }
+  .reader .long-jump form { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+  .reader .long-jump .reader-bookmarks {
+    margin: .75rem 0 0; padding: .75rem 0 0;
+    border: 0; border-top: 1px solid var(--border-muted); border-radius: 0; background: transparent;
   }
   .reader .long-jump input {
     width: 4rem; min-height: 2.5rem; font: 16px var(--font-mono); text-align: center;
