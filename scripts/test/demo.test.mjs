@@ -620,7 +620,7 @@ test('手机长条书签：在当前画面收藏，滚动后仍将备注保存�
   assert.equal(await page.locator('[data-bookmark-toggle]').getAttribute('aria-pressed'), 'true');
 });
 
-test('手机长条高图：刷新、后退和换宽度续读都回到图内停留处，页码深链仍到页首', { timeout: 120_000 }, async (t) => {
+async function tallChapterFixture(t) {
   const dataDir = await mkdtemp(join(tmpdir(), 'pagehaven-tall-pages-'));
   t.after(() => rm(dataDir, { recursive: true, force: true }));
   await cp(new URL('../demo/data/', import.meta.url), dataDir, { recursive: true });
@@ -650,6 +650,11 @@ test('手机长条高图：刷新、后退和换宽度续读都回到图内停�
       return rect && Math.abs(doc.querySelector('.topbar').getBoundingClientRect().bottom - rect.top - rect.height * ratio) < 2;
     }, fraction);
   }
+  return { context, page, origin, chapter, scrollToArt, waitForArt };
+}
+
+test('手机长条高图：刷新、后退和换宽度续读都回到图内停留处，页码深链仍到页首', { timeout: 120_000 }, async (t) => {
+  const { context, page, origin, chapter, scrollToArt, waitForArt } = await tallChapterFixture(t);
   // 首次加载失败的图片带有重试提示，刷新成功后同一格的文档坐标会改变。
   const secondImage = '**/2-*.webp';
   await page.route(secondImage, (route) => route.abort());
@@ -692,6 +697,61 @@ test('手机长条高图：刷新、后退和换宽度续读都回到图内停�
   await page.goto(origin + chapter + '#p2');
   await page.waitForFunction(() => Math.abs(globalThis.document.getElementById('p2').getBoundingClientRect().top -
     globalThis.document.querySelector('.topbar').getBoundingClientRect().bottom) <= 1);
+});
+
+test('从台词接着读长图：刷新和前进后退恢复各次停留处，重新打开台词链接仍定位气泡', { timeout: 120_000 }, async (t) => {
+  const { page, origin, chapter, scrollToArt, waitForArt } = await tallChapterFixture(t);
+  const target = origin + chapter + '#p2b0';
+  const bubble = page.locator('#p2b0.hl');
+  async function atBubble() {
+    await bubble.waitFor();
+    await page.waitForFunction(() => {
+      const rect = globalThis.document.getElementById('p2b0').getBoundingClientRect();
+      return Math.abs((rect.top + rect.bottom) / 2 - globalThis.innerHeight / 2) < 2;
+    });
+  }
+  async function atPosition(fraction) {
+    await bubble.waitFor();
+    await waitForArt(fraction);
+    assert.equal(page.url(), target);
+  }
+  await page.goto(origin + '/search/?q=回港');
+  await page.getByRole('link', { name: '看，回港的信号！' }).tap();
+  await atBubble();
+  await scrollToArt(0.65);
+  await page.reload();
+  await atPosition(0.65);
+
+  await page.goto(origin);
+  await page.goto(target);
+  await atBubble();
+  await scrollToArt(0.42);
+  await page.goBack();
+  await page.goBack();
+  await atPosition(0.65);
+  await page.goForward();
+  await page.goForward();
+  await atPosition(0.42);
+
+  // 再次选中同一句台词时，回到气泡。下次刷新也要尊重这次选择。
+  await page.locator('#chapter-find-btn').tap();
+  await page.locator('#chapter-find-input').fill('回港');
+  await page.locator('#chapter-find-list button').tap();
+  await atBubble();
+  await page.reload();
+  await atBubble();
+
+  // 新访问尚未画出气泡就刷新时，上一条历史记录中的 65% 仍不属于它。
+  await scrollToArt(0.65);
+  await page.goto(origin);
+  await page.addInitScript(() => {
+    if (globalThis.location.hash === '#p2b0' && globalThis.performance.getEntriesByType('navigation')[0]?.type === 'navigate') {
+      globalThis.document.addEventListener('DOMContentLoaded', () => globalThis.location.reload(), { once: true });
+    }
+  });
+  await page.goto(target, { waitUntil: 'commit' });
+  await page.waitForFunction(() => globalThis.performance.getEntriesByType('navigation')[0]?.type === 'reload');
+  await atBubble();
 });
 
 test('parseByteRange：解析标准单段字节区间并拒绝越界与非法头', () => {
