@@ -471,6 +471,20 @@ Synced through 5782cf777b99796f1a0e28d48a81af927553f81a；结果对应本次未�
 
 Synced through 5782cf777b99796f1a0e28d48a81af927553f81a；本节连同以上 2026-11-21 各批改动按主题分批提交。
 
+## 2026-11-21 · 运维工具补全（ESA 清缓存、样本站 Range 模式与配置开关）
+
+- **阿里云 ESA 零 SDK 清缓存**：新增 [acs3-sign.mjs](../scripts/lib/acs3-sign.mjs) 实现 OpenAPI V3 `ACS3-HMAC-SHA256` 签名；[purge.mjs](../scripts/purge.mjs) 接入 ESA `PurgeCaches`（`2024-09-10`，支持默认精确 URL `Type=file` 与 `--prefix` 目录 `Type=directory`、`PURGE_DRY_RUN=1`、30 s 超时与响应摘录脱敏），与 EdgeOne 相互独立执行以免单边故障阻断备份 CDN 刷新。
+- **本地样本站 HTTP 206 与 `--range`**：[demo.mjs](../scripts/demo.mjs) 新增 `parseByteRange` 与 RFC 9110 单段 Range 响应（`Accept-Ranges: bytes` / `206` / `416`）及 `--range` 启动参数，可在本地零 CDN 端到端体验并回归 Worker 按块检索。
+- **配置工具暴露 `features.range_search`**：[init-site.mjs](../scripts/init-site.mjs)（`--range-search` 参数与交互提示）与 [customize.mjs](../scripts/customize.mjs)（网页开关与预览标签）支持安全切换按块检索；同时修复 `demo`、`init`、`customize`、`purge` 对 `pnpm run <script> -- ...` 透传前导 `--` 报错的问题。
+- **修复入场浮现动画结束后元素消失**：[page-motion.js](../packages/site/src/lib/page-motion.js) 移除在 `animate()` 前预写 `opacity: 0` / `transform: translateY(12px)` 内联样式的做法（避免 Anime.js v4 `utils.cleanInlineStyles` 与 `scope.revert()` 把元素还原成透明），并借助 [Base.astro](../packages/site/src/layouts/Base.astro) 的 `[data-page-motion-animating]` 在动画期间临时屏蔽卡片 hover 的 CSS `transform` 过渡拉扯，补齐 Chromium 回归断言。
+- **桌面全视口沉浸阅读器、悬浮内容搜索与悬停选字复制**：[章节阅读页](../packages/site/src/pages/[series]/[issue]/[chapter]/index.astro) 与 [Base.astro](../packages/site/src/layouts/Base.astro) 在常规高度桌面指针视口下，单页与双页「适应屏幕」默认进入 `100svh` 顶满窗口沉浸模式（保持精确 `aspect-ratio` 以对齐文字层）；顶栏收束为单层导航（仅在存在上下话时浮出紧凑胶囊，并修正面包屑末尾多余分隔符）；底栏重构为左（模式/缩放）、中（始终显示、按首末页边界禁用态切换的左右步进与页码输入）、右（悬浮内容搜索、书签、台词层、目录、设置、全屏）三段式布局，搜索/书签/目录/设置面板统一自右下角就近弹出且互斥；搜索悬浮窗支持 `/` 快捷键、本话台词即时匹配高亮 `#p<n>b<i>`（修复浅色高亮半透明显示）与一键转全作/全站检索；新增漫画识别文本悬停选字与一键复制浮窗（图片禁用原生拖拽，平时不常驻选字框，仅在鼠标悬停对应气泡时显示选字框，拖选或点击即可就近复制）。
+- 同步更新 `README.md`、`README.en.md`、`packages/site/README.md`、`docs/ARCHITECTURE.md`、`docs-site/` 中英文文档与 `repo-docs/`。
+
+验证：
+- 定向与新增回归（`acs3-sign`、`tc3-sign`、`init-site`、`customize`、`packages/site/test/reader.test.js` 34/34、`scripts/test/demo.test.mjs` 9/9，含 `pnpm --` 兼容、入场动画与桌面沉浸阅读器 Chromium 回归）：全部通过，`pnpm run lint` 通过；稍后提交前将复跑完整 `pnpm run build`、`DEPLOY_TARGET=all pnpm run check` 与 `pnpm test`。真实阿里云 ESA / EdgeOne 云端接口与 CDN 预览待具备凭据后验收。
+
+Synced through c7a2b87f692bb24e459077ca3cbfa76707faee2e；本节对应当前未提交的工作树改动。
+
 ## 长条阅读途中查看页码和跳页（2026-11-21）
 
 手机读到第 2 页时，原工具栏已滚出视口，页码只剩「第 / 2 页」。现在右下角显示当前页和总页数。读者可输入目标页码并确认，跳转后地址和续读进度一同指向目标页。浏览器回归覆盖从台词气泡跳页、越界输入、滚动时保留草稿、Esc 取消和重新打开章节续读。
@@ -480,3 +494,11 @@ Synced through 5782cf777b99796f1a0e28d48a81af927553f81a；本节连同以上 202
 `pnpm test` 共 806 项通过，0 跳过。`pnpm run build` 完成，样本站生成 46 个静态文件，`DEPLOY_TARGET=all pnpm run check` 通过。本次验收使用本地资源。
 
 Synced through 5782cf777b99796f1a0e28d48a81af927553f81a（本次未提交的工作树）。
+
+## 2026-11-26 · 阅读器和运维工具全量复验
+
+上次的长条跳页已进入 GitHub `main`，提交 `c7a2b87` 的推送检查通过。[查看 GitHub Actions 记录](https://github.com/CyberNova2333/pagehaven/actions/runs/44918961527)
+
+本次在包含未提交改动及新增签名模块的隔离副本中运行 `pnpm test`，824 项通过，0 失败，0 跳过。覆盖桌面沉浸阅读、话内台词定位与复制、本地样本站 HTTP 206 按块检索，以及使用测试服务的缓存刷新流程。用样本数据运行 `pnpm run build`，生成 46 个静态文件。对同一产物运行 `DEPLOY_TARGET=all pnpm run check` 通过。真实 CDN 预览和云端缓存刷新仍待验收。
+
+Synced through c7a2b87f692bb24e459077ca3cbfa76707faee2e（本地复验含该提交之后的工作树改动）。

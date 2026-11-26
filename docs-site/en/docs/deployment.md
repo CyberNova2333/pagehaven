@@ -6,10 +6,12 @@ Pagehaven decouples static site hosting from large binary storage: **one shared 
 
 | Mode | Command | Purpose | Output / Port |
 | --- | --- | --- | --- |
+| Local sample demo | `pnpm run demo` (or `pnpm run demo -- --range`) | Serves the sample manga, reader, and SQLite (whole or HTTP 206 Range) locally without a CDN | `http://localhost:4321` |
 | Full pipeline build | `pnpm run build` | Runs `build:config` → `build:manifest` → `build:db` → `build:site` → `build:index` → `build:sitemap` | `dist/` & `out/` |
-| Fixture dry build | `DATA_DIR=packages/core/test/fixtures/data DIST_DIR=... OUT_DIR=... pnpm run build` | Tests complete pipeline using sample comic fixtures | Custom output dirs (`src/generated/` updated) |
+| Fixture dry build | `DATA_DIR=packages/core/test/fixtures/data BUILD_WORK_DIR=/tmp/ph-smoke pnpm run build` | Tests complete pipeline in an isolated work directory without touching repo generated files | `$BUILD_WORK_DIR/{dist,out}` |
 | Static Astro preview | `pnpm --filter @gallery/site run preview` | Verifies static HTML chapters, text overlays, search, and `404.html` | `http://localhost:4321` |
-| Local config UI | `pnpm run customize` | Edits `site.config.yaml` appearance and feature flags with YAML backups | `http://127.0.0.1:4318/#token=...` |
+| Local config UI | `pnpm run customize` | Edits `site.config.yaml` appearance and feature flags (including `range_search`) with YAML backups | `http://127.0.0.1:4318/#token=...` |
+| Emergency cache purge | `pnpm run purge -- [--prefix] [<url> …]` | Zero-SDK EdgeOne `CreatePurgeTask` & Aliyun ESA `PurgeCaches` purge (`PURGE_DRY_RUN=1` supported) | Task IDs on stdout |
 | Standalone docs dev | `pnpm --dir docs-site install --frozen-lockfile && pnpm --dir docs-site run docs:dev` | Live-edits `docs-site/` with cache-busted bilingual search reload | Managed dev port (`scripts/docs-dev.mjs`) |
 
 ## Multi-Target Hosting Matrix
@@ -40,6 +42,7 @@ Pagehaven decouples static site hosting from large binary storage: **one shared 
 
 | Variable | Default / Allowed | Purpose |
 | --- | --- | --- |
+| `BUILD_WORK_DIR` | Unset (defaults to repo root) | Isolates site-generated data, Astro cache, platform templates, and default `dist/` / `out/` per build |
 | `CONFIG_FILE` / `DATA_DIR` / `DIST_DIR` / `OUT_DIR` | Repo root `site.config.yaml`, `data`, `dist`, `out` | Redirect config, input catalog, static site output, and build artifacts |
 | `DEPLOY_TARGET` | Optional target ID or `all` | Enables target-specific budget checks in `pnpm run check` |
 | `DEPLOY_ENV` | `production` \| `preview` | Selects production vs preview target configurations |
@@ -55,6 +58,7 @@ Pagehaven decouples static site hosting from large binary storage: **one shared 
 | Cloudflare Workers / Pages | `CLOUDFLARE_API_TOKEN` | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_WORKER_NAME`, `WORKERS_DEPLOY_URL` (`CLOUDFLARE_PREVIEW_WORKER_NAME`, `WORKERS_PREVIEW_DEPLOY_URL` for preview) | Injected only into `deploy:workers` / `deploy:cloudflare` and preflight steps |
 | EdgeOne Pages | `EDGEONE_API_TOKEN` | `EDGEONE_PROJECT_ID`, `EDGEONE_PROJECT_NAME`, `EDGEONE_API_REGION` (optional, default `china`) | Project name verified against ID before CLI runs with `EDGEONE_PAGES_API_TOKEN` |
 | Aliyun ESA Pages | `ESA_ACCESS_KEY_ID`, `ESA_ACCESS_KEY_SECRET` | `ESA_PROJECT_NAME`, `ESA_DEPLOY_URL` (`ESA_PREVIEW_IP` for preview) | `esa-cli@1.0.13 --no-preview` |
+| Emergency CDN Purge (`purge`) | `EDGEONE_SECRET_ID`, `EDGEONE_SECRET_KEY`, `ESA_ACCESS_KEY_ID`, `ESA_ACCESS_KEY_SECRET` | `EDGEONE_ZONE_ID`, `ESA_SITE_ID` (optional `EDGEONE_API_ENDPOINT`, `ESA_API_ENDPOINT`, `PURGE_DRY_RUN=1`) | Manual rescue invocation only (`pnpm run purge`); skips missing provider credentials and runs both CDNs independently |
 | GitHub Pages & Signed Writeback | `RELEASE_SIGNING_KEY`, `GITHUB_PAGES_TOKEN` (optional for same-repo pushes; falls back to `github.token`) | `GITHUB_PAGES_REPO` (optional; defaults to `github.repository`) | Baseline checked before SSH-signed commit push to `gh-pages` and signed `STATUS.md` / `data/text` writeback |
 
 > The GitHub Actions release workflow (`.github/workflows/release.yml`) binds `environment` (via `inputs.deploy_env`: `production` / `preview`) and injects per-key Secrets and Variables at step scope only—leaving `build`, `check`, and `ingest` steps isolated without deploy credentials. **Never commit, log, or print real credentials.**

@@ -147,7 +147,7 @@ Comimi 原生仅支持单页与双页；条漫、文字层和 bbox 高亮继续�
 `-n` 参数）、`EDGEONE_API_REGION`（token 签发区域：`china` | `global`）。EdgeOne 允许多个同名项目，
 所以 `deploy:edgeone` 先用 Pages API 按 ID 核对名字、按名字核对同名唯一性，不一致就拒绝部署；可选
 `EDGEONE_SECRET_ID` `EDGEONE_SECRET_KEY` `EDGEONE_ZONE_ID`（云 API 密钥对 + 站点 ID，
-只给 `purge` 用，与 Makers 的 token 不是一回事）、`ESA_*`（清缓存，未实现）。
+只给 `purge` 用，与 Makers 的 token 不是一回事）、`ESA_ACCESS_KEY_ID` `ESA_ACCESS_KEY_SECRET` `ESA_SITE_ID`（阿里云 ESA `PurgeCaches` 清缓存，可选 `ESA_API_ENDPOINT`）。
 SEO 只走 IndexNow：key 按协议公开在 `site.config.yaml` 的 `seo.indexnow_key`，不是凭据，
 不需要密钥文件；百度链路已废弃。CDN 的回源凭据是一对**只读**的
 R2 API token，与 CI 的写凭据分开签发，泄露时各自轮换。
@@ -370,7 +370,7 @@ deploy:cloudflare  deploy:edgeone  deploy:github  deploy:workers  deploy:esa（D
                    核对本地 dist/release.json；Workers/ESA 另上传并读取本次随机验证文件
                    确认目标、随机值、版本、指纹与环境后保存本目标的部署记录
 release:activate   所选生产目标全部成功，且版本化清单一致后，用条件写入启用 db/manifest.json
-purge              可选救火：EdgeOne CreatePurgeTask（任一目标被拒即失败）；ESA 未实现
+purge              可选救火：EdgeOne CreatePurgeTask（任一目标被拒即失败）与阿里云 ESA PurgeCaches（缺凭据跳过，双端独立执行）
 push:search        部署之后（发布流水线写 STATUS 的那一步之后）主动把本次新增的页面推给搜索引擎：
                    IndexNow（seo.indexnow_key，Bing / Yandex / Naver / Seznam 共用）；不走百度。
                    Google 没有普通页面的推送接口，靠 robots.txt 的 Sitemap 声明。
@@ -646,4 +646,5 @@ OCR 草稿通过工作流工件保留，可在浏览器下载校对；发布不�
   - **首屏与构建体验**：抽取共享 `@gallery/core/fold-text` 使搜索页首屏仅保留轻量页面脚本，首次有效台词查询再加载 SQLite Wasm 与 OpenCC，
     首次打开「找作品」再按需拉取 `/index/series.json`；新增 `BUILD_WORK_DIR`（`scripts/lib/astro-build.mjs`）隔离站点生成目录、
     Astro 缓存与平台模板以支持无污染并行构建；提供零 CDN 依赖的同源本地样本站 `pnpm run demo`（`scripts/demo.mjs`）。
+  - **运维工具补全**：`scripts/purge.mjs` 补齐阿里云 ESA `PurgeCaches`（`2024-09-10`，`scripts/lib/acs3-sign.mjs` 纯 `node:crypto` 实现 `ACS3-HMAC-SHA256` 签名，零外部 SDK，统一 30 s 超时与凭据脱敏，与 EdgeOne 相互独立执行以免单边故障阻断备份 CDN 刷新）；`scripts/demo.mjs` 支持 RFC 9110 单段 HTTP `Range` / `206` 与 `--range` 启动参数，本地零 CDN 即可端到端验证按块检索；`scripts/init-site.mjs` 与 `scripts/customize.mjs` 同步暴露 `features.range_search` 开关。
   - 真实 CDN（EdgeOne / ESA）私有回源 + CORS/206 Range 预览验收仍待具备云端凭据后执行并续记于此。

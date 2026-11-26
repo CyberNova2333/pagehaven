@@ -6,10 +6,12 @@ Pagehaven 把“业务站点静态输出”与“大体积媒体/检索库”彻
 
 | 模式 | 命令 | 适用阶段 | 默认输出/端口 |
 | --- | --- | --- | --- |
+| 本地样本站 | `pnpm run demo`（或 `pnpm run demo -- --range`） | 零 CDN 同源体验《潮汐手记》阅读、整库或 HTTP 206 按块检索 | `http://localhost:4321` |
 | 全量构建 | `pnpm run build` | 依次执行 `build:config` → `build:manifest` → `build:db` → `build:site` → `build:index` → `build:sitemap` | `dist/` 与 `out/` |
-| 夹具冒烟构建 | `DATA_DIR=packages/core/test/fixtures/data DIST_DIR=... OUT_DIR=... pnpm run build` | 本地在不污染正式内容下验证构建链路 | 自定义临时目录（仍会更新 `packages/site/src/generated/`） |
+| 夹具冒烟构建 | `DATA_DIR=packages/core/test/fixtures/data BUILD_WORK_DIR=/tmp/ph-smoke pnpm run build` | 在隔离工作目录中验证构建链路，不污染仓库共享生成物 | `$BUILD_WORK_DIR/{dist,out}` |
 | 静态构建预览 | `pnpm --filter @gallery/site run preview` | 验收最终静态 HTML、文字层、`404.html` 与检索页面 | `http://localhost:4321` |
-| 可视化配置工具 | `pnpm run customize` | 安全调整 `site.config.yaml` 中的外观、Logo 与功能开关 | `http://127.0.0.1:4318/#token=...` |
+| 可视化配置工具 | `pnpm run customize` | 安全调整 `site.config.yaml` 中的外观、Logo 与功能开关（含 `range_search`） | `http://127.0.0.1:4318/#token=...` |
+| 应急清缓存 | `pnpm run purge -- [--prefix] [<url> …]` | 零 SDK 同时支持 EdgeOne `CreatePurgeTask` 与阿里云 ESA `PurgeCaches`（支持 `PURGE_DRY_RUN=1`） | 标准输出任务 ID |
 | 独立文档站开发 | `pnpm --dir docs-site install --frozen-lockfile && pnpm --dir docs-site run docs:dev` | 编辑文档站与观察双语搜索刷新 | `scripts/docs-dev.mjs` 固定开发端口（默认 `4173` 等以启动日志为准） |
 
 ## 多平台静态托管矩阵
@@ -42,6 +44,7 @@ Pagehaven 把“业务站点静态输出”与“大体积媒体/检索库”彻
 
 | 变量名 | 默认值 / 可选值 | 用途 |
 | --- | --- | --- |
+| `BUILD_WORK_DIR` | 无（不设则使用仓库根） | 隔离单次构建的生成目录、Astro 缓存、平台模板与默认 `dist/` / `out/` |
 | `CONFIG_FILE` | 仓库根 `site.config.yaml` | 覆盖配置文件路径 |
 | `DATA_DIR` | 仓库根 `data` | 覆盖漫画元数据与台词目录 |
 | `DIST_DIR` | 仓库根 `dist` | 覆盖静态站点输出目录 |
@@ -60,6 +63,7 @@ Pagehaven 把“业务站点静态输出”与“大体积媒体/检索库”彻
 | Cloudflare Workers / Pages | `CLOUDFLARE_API_TOKEN` | `CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_WORKER_NAME`、`WORKERS_DEPLOY_URL`（`workers` 预览另需 `CLOUDFLARE_PREVIEW_WORKER_NAME`、`WORKERS_PREVIEW_DEPLOY_URL`） | 仅注入 `deploy:workers` / `deploy:cloudflare` 及 preflight 步骤 |
 | EdgeOne Pages | `EDGEONE_API_TOKEN` | `EDGEONE_PROJECT_ID`、`EDGEONE_PROJECT_NAME`、`EDGEONE_API_REGION`（可选，默认 `china`） | `deploy.mjs` 先按项目 ID 核对唯一项目名，CLI 令牌经 `EDGEONE_PAGES_API_TOKEN` 环境变量传入（不走命令行明文） |
 | 阿里云 ESA Pages | `ESA_ACCESS_KEY_ID`、`ESA_ACCESS_KEY_SECRET` | `ESA_PROJECT_NAME`、`ESA_DEPLOY_URL`（预览另需 `ESA_PREVIEW_IP`） | `esa-cli@1.0.13` 搭配 `--no-preview`，预览通过 `deploy-ready` 指定测试 IP 连接校验 |
+| 应急 CDN 清缓存（`purge`） | `EDGEONE_SECRET_ID`、`EDGEONE_SECRET_KEY`、`ESA_ACCESS_KEY_ID`、`ESA_ACCESS_KEY_SECRET` | `EDGEONE_ZONE_ID`、`ESA_SITE_ID`（可选 `EDGEONE_API_ENDPOINT`、`ESA_API_ENDPOINT`、`PURGE_DRY_RUN=1`） | 仅手动运行 `pnpm run purge` 时按需提供，缺凭据自动跳过，双端互不阻断 |
 | GitHub Pages 与写回签名 | `RELEASE_SIGNING_KEY`、`GITHUB_PAGES_TOKEN`（同仓库可省略，自动回退 `github.token`） | `GITHUB_PAGES_REPO`（可选，默认 `github.repository`） | 校验 `.nojekyll`、`404.html`、`index.html` 后以 SSH 签名提交推至 `gh-pages`，并在发布末签名写回 `STATUS.md` / `data/text` |
 
 > GitHub Actions 发布入口配置在 `.github/workflows/release.yml`，作业原生绑定 `environment`（与 `inputs.deploy_env` 联动：`production` / `preview`），按步骤粒度最小授权注入上述独立 Secrets 与 Variables，构建与检查步骤均不接触发布凭据。**绝不可在任何配置文件、日志或文档中打印或保存真实凭据。**
