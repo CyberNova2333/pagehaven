@@ -251,6 +251,79 @@ test('手机单页：当前图片响应未到时，下一页不会抢先请求',
   assert.equal(await first.getAttribute('loading'), 'lazy');
 });
 
+test('手机找作品：从详情后退恢复筛选、展开数量与原作品焦点', { timeout: 120_000 }, async (t) => {
+  const demo = await startDemo({ port: 0 });
+  t.after(demo.close);
+  const browser = await chromium.launch({ args: ['--disable-features=BackForwardCache'] });
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const origin = 'http://127.0.0.1:' + demo.port;
+  const url = origin + '/search/?q=回港#titles';
+  const catalog = Array.from({ length: 122 }, (_, i) => ({
+    title: '作品 ' + i, url: '/sample-' + i + '/', tags: ['海岸'], chapters: 1,
+  }));
+  const beacon = { title: '潮汐手记', url: '/beacon/', tags: ['海岸'], chapters: 1 };
+  catalog.splice(68, 0, beacon);
+  catalog.unshift({ title: '山间', url: '/hill/', chapters: 1 });
+  await context.route('**/index/series.json', (route) => route.fulfill({ json: catalog }));
+  const page = await context.newPage();
+  let dbRequests = 0;
+  page.on('request', (request) => { if (request.url().endsWith('.sqlite')) dbRequests++; });
+  await page.goto(url);
+  const input = page.locator('#meta-q');
+  const rows = page.locator('#meta-results a');
+  const selected = page.getByRole('link', { name: '潮汐手记', exact: true });
+  const more = page.getByRole('button', { name: '加载更多作品' });
+  await input.fill('海岸');
+  await more.tap();
+  await selected.tap();
+  await page.waitForURL(origin + '/beacon/');
+  await page.goBack();
+  await page.getByText('已显示 100 / 123 部作品').waitFor();
+  assert.equal(await input.inputValue(), '海岸');
+  assert.equal(await rows.count(), 100);
+  assert.equal(await page.locator(':focus').getAttribute('href'), '/beacon/');
+  assert.equal(await selected.evaluate((link) => {
+    const rect = link.getBoundingClientRect();
+    return link === link.ownerDocument.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+  }), true);
+  await page.keyboard.press('Tab');
+  assert.equal(await page.locator(':focus').textContent(), '作品 68');
+
+  // 发布后目录排序改变，返回时还是定位同一部作品。
+  await selected.press('Enter');
+  await page.waitForURL(origin + '/beacon/');
+  catalog.splice(catalog.indexOf(beacon), 1);
+  catalog.push(beacon);
+  await page.goBack();
+  await page.getByText('已显示 123 / 123 部作品').waitFor();
+  assert.equal(await page.locator(':focus').getAttribute('href'), '/beacon/');
+  assert.equal(await more.isVisible(), false);
+
+  // 返回时目录若还在路上，刚输入的新条件与焦点应当优先。
+  await selected.tap();
+  await page.waitForURL(origin + '/beacon/');
+  const gate = Promise.withResolvers();
+  await page.route('**/index/series.json', async (route) => {
+    await gate.promise;
+    await route.fulfill({ json: catalog });
+  }, { times: 1 });
+  try {
+    await Promise.all([page.waitForRequest('**/index/series.json'), page.goBack({ waitUntil: 'domcontentloaded' })]);
+    await input.fill('山间');
+  } finally { gate.resolve(); }
+  await page.getByRole('link', { name: '山间', exact: true }).waitFor();
+  assert.equal(await rows.count(), 1);
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'meta-q');
+  assert.equal(dbRequests, 0);
+
+  const fresh = await context.newPage();
+  await fresh.goto(url);
+  await fresh.locator('#meta-results li').nth(49).waitFor();
+  assert.equal(await fresh.locator('#meta-q').inputValue(), '');
+  assert.equal(await fresh.locator('#meta-results li').count(), 50);
+});
+
 test('大书库手机搜索：首屏可搜台词，按需找作品，两处结果可用浏览器前进后退恢复', { timeout: 120_000 }, async (t) => {
   const demo = await startDemo({ port: 0 });
   t.after(demo.close);

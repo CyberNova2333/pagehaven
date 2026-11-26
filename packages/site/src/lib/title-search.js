@@ -8,6 +8,7 @@ export function mountTitleSearch(doc, fetchCatalog = fetch) {
   const list = doc.getElementById('meta-results');
   const status = doc.getElementById('meta-status');
   const more = doc.getElementById('meta-more');
+  const history = doc.defaultView?.history;
   let cache;
   let sequence = 0;
   let matches = [];
@@ -28,10 +29,9 @@ export function mountTitleSearch(doc, fetchCatalog = fetch) {
     return cache;
   }
 
-  function showMore(event) {
+  function appendResults(end, moveFocus = false) {
     const firstNew = shown;
-    const moveFocus = event && doc.activeElement === more;
-    const batch = matches.slice(shown, shown + PAGE_SIZE);
+    const batch = matches.slice(shown, end);
     for (const series of batch) {
       const row = doc.createElement('li');
       const link = doc.createElement('a');
@@ -49,9 +49,26 @@ export function mountTitleSearch(doc, fetchCatalog = fetch) {
     status.textContent = matches.length > PAGE_SIZE ? `已显示 ${shown} / ${matches.length} 部作品` : '';
   }
 
-  async function filter() {
+  function saveReturnPoint(point) {
+    try { history.replaceState({ ...history.state, pagehavenTitleResult: point }, ''); }
+    catch { /* 浏览器限制历史写入时仍可打开作品。 */ }
+  }
+
+  function readReturnPoint() {
+    const point = history?.state?.pagehavenTitleResult;
+    return typeof point?.query === 'string' && typeof point.href === 'string'
+      && Number.isSafeInteger(point.shown) && point.shown > 0 ? point : null;
+  }
+
+  async function filter(point) {
     const request = ++sequence;
     const keyword = input.value.trim().toLowerCase();
+    const focusGuard = point && new AbortController();
+    if (focusGuard) {
+      for (const type of ['keydown', 'pointerdown', 'wheel']) {
+        doc.addEventListener(type, () => focusGuard.abort(), { capture: true, passive: true, signal: focusGuard.signal });
+      }
+    }
     more.hidden = true;
     status.textContent = '正在加载作品目录……';
     try {
@@ -62,17 +79,43 @@ export function mountTitleSearch(doc, fetchCatalog = fetch) {
       ).join(' ').toLowerCase().includes(keyword)) : items;
       shown = 0;
       list.textContent = '';
-      if (matches.length) showMore();
-      else status.textContent = items.length ? '没有匹配的作品' : '当前还没有作品，内容发布后即可检索。';
+      if (!matches.length) {
+        status.textContent = items.length ? '没有匹配的作品' : '当前还没有作品，内容发布后即可检索。';
+        return;
+      }
+      // 目录可能在离开期间更新，按作品地址找到原行，再展开到包含它的那一批。
+      const index = point ? matches.findIndex((series) => series.url === point.href) : -1;
+      const batchEnd = (Math.floor(index / PAGE_SIZE) + 1) * PAGE_SIZE;
+      appendResults(Math.max(PAGE_SIZE, point?.shown ?? 0, batchEnd));
+      if (index >= 0 && !focusGuard.signal.aborted && !list.closest('[hidden]')
+        && (doc.activeElement === doc.body || doc.activeElement === doc.getElementById('titles'))) {
+        const link = list.children[index].firstElementChild;
+        link.focus({ preventScroll: true });
+        link.scrollIntoView({ block: 'center', behavior: 'instant' });
+      }
     } catch {
       if (request !== sequence) return;
       list.textContent = '';
       status.textContent = '作品目录加载失败，请点击“过滤”重试。';
+    } finally {
+      focusGuard?.abort();
     }
   }
 
-  form.addEventListener('submit', (event) => { event.preventDefault(); filter(); });
-  input.addEventListener('input', filter);
-  more.addEventListener('click', showMore);
-  filter();
+  function refilter() {
+    const point = readReturnPoint();
+    if (point && point.query !== input.value) saveReturnPoint(null);
+    filter(point?.query === input.value ? point : null);
+  }
+  form.addEventListener('submit', (event) => { event.preventDefault(); refilter(); });
+  input.addEventListener('input', refilter);
+  more.addEventListener('click', (event) => appendResults(shown + PAGE_SIZE, event && doc.activeElement === more));
+  list.addEventListener('click', (event) => {
+    if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const link = event.target.closest('a');
+    if (link) saveReturnPoint({ query: input.value, shown, href: link.getAttribute('href') });
+  });
+  const point = readReturnPoint();
+  if (point) input.value = point.query;
+  filter(point);
 }

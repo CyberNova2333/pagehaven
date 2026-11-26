@@ -14,6 +14,7 @@
 [检索加载器](../../packages/search/src/load.js)、[查询调度](../../packages/search/src/query.js) 与 [页面挂载](../../packages/search/src/mount.js) 在 `/search/` 页协同执行：
 
 1. **判断是否需要台词检索**。搜索页默认显示台词输入框。首次进入「找作品」（`/search/#titles`）才读取作品目录，按正题、别名、作者等过滤全部作品。结果每次追加 50 部。切回台词后仍可返回先前的作品筛选结果。台词表单先检查 `coverage`，再用 `foldText` 折叠输入、转小写并按 Unicode 码位计数。无台词或不足两字时就地提示。首次有效查询才加载 SQLite 运行时和 OpenCC 词典，带 `?q=` 的直达链接也走同一路径。提交不同关键词或切换作品范围后，`q` 和 `series` 记入当前标签页的浏览历史。后退或前进会从 URL 恢复表单并重新检索，重复提交相同条件仍可重试。
+   - 在「找作品」点开详情后，当前历史条目记住筛选词、已展开数量和作品地址。后退重建页面时，按最新目录找到这部作品并恢复焦点。新标签打开相同地址时从首批浏览。[作品筛选实现](../../packages/site/src/lib/title-search.js)
 2. **读取固定发布版本**。搜索页绑定 `config.db.release`。默认从 CDN 下载整库，读取响应流时执行 `db.whole_download_max_bytes` 上限，默认 30 MiB，整库 SHA-256 匹配后再打开。开启 `features.range_search` 后，首次有效查询创建 Worker。Worker 先验证页面固定的 `chunksSha256`，再用清单中的摘要逐块校验。旧数据库指针缺少清单摘要时沿用整库路径。
 3. **混合查询调度 (`queryLines`)**：
    - 归一化长度 **`>= 3`**：对引号转义为 FTS5 短语 `ftsPhrase(normalized)`，查询 `lines_fts MATCH ?`；
