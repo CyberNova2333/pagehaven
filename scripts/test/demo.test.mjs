@@ -557,3 +557,64 @@ test('「今晚燈塔」在话内和全站定位同一原文气泡，短词和�
   await page.locator('#p1b0.hl').waitFor();
   assert.equal(page.url(), target);
 });
+
+test('手机话内查找：选中结果后可直接阅读气泡，保留逐处翻阅和返回列表', { timeout: 120_000 }, async (t) => {
+  const demo = await startDemo({ port: 0 });
+  t.after(demo.close);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await page.goto('http://127.0.0.1:' + demo.port + '/beacon/v1/signal/#p2');
+  // 为同一张样页补入重复出现的台词，让结果列表足以遮住屏幕中央。
+  await page.locator('#p2 .text-layer').evaluate((layer) => {
+    for (let i = 1; i <= 43; i++) {
+      const box = layer.firstElementChild.cloneNode(false);
+      box.id = 'p2b' + i;
+      box.textContent = '今晚出发，第 ' + i + ' 次';
+      layer.append(box);
+    }
+  });
+  const open = page.locator('#chapter-find-btn');
+  const panel = page.locator('#chapter-find-popover');
+  const input = page.locator('#chapter-find-input');
+  const results = page.locator('#chapter-find-list button');
+  const expand = page.getByRole('button', { name: '返回结果' });
+  const count = page.locator('#chapter-find-count');
+  const next = page.getByRole('button', { name: '下一处匹配' });
+  await open.tap();
+  await input.fill('今晚');
+  await results.nth(39).waitFor();
+  const full = await panel.boundingBox();
+  await results.first().tap();
+  await page.locator('#p1b0.hl').waitFor();
+  const compact = await panel.boundingBox();
+  assert.ok(compact.height < full.height / 2);
+  assert.equal(await count.innerText(), '1/44');
+  assert.ok(await page.locator('#p1b0').evaluate((box) => {
+    const rect = box.getBoundingClientRect();
+    return box.contains(box.ownerDocument.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+  }), '命中气泡的中心应在视口中且可直接点到');
+  await page.getByRole('button', { name: '上一处匹配' }).tap();
+  await page.locator('#p2b43.hl').waitFor();
+  assert.equal(await count.innerText(), '44/44');
+  await next.tap();
+  await page.locator('#p1b0.hl').waitFor();
+  await expand.tap();
+  assert.equal(await input.inputValue(), '今晚');
+  assert.equal(await results.first().getAttribute('aria-current'), 'true');
+  assert.equal(await results.first().evaluate((el) => el === el.ownerDocument.activeElement), true);
+
+  await input.fill('回港');
+  await input.press('Enter');
+  await page.locator('#p2b0.hl').waitFor();
+  assert.equal(await count.innerText(), '1/1');
+  assert.equal(await expand.evaluate((el) => el === el.ownerDocument.activeElement), true);
+  const readingY = await page.evaluate(() => globalThis.scrollY);
+  await expand.press('Escape');
+  assert.equal(await panel.isVisible(), false);
+  assert.equal(await open.getAttribute('aria-expanded'), 'false');
+  assert.equal(await page.evaluate(() => globalThis.scrollY), readingY);
+  await open.tap();
+  assert.equal(await input.inputValue(), '回港');
+  assert.equal(await results.first().isVisible(), true);
+});

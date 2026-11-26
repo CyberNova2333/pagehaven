@@ -163,6 +163,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
             aria-label="搜索漫画内容"
           />
           {showSearch && <input type="hidden" name="series" value={series.id} />}
+          <button id="chapter-find-expand" class="btn" type="button" aria-controls="chapter-find-list">返回结果</button>
           <span id="chapter-find-count" class="chapter-find-count" hidden></span>
           <button id="chapter-find-prev" type="button" class="chapter-find-step" hidden aria-label="上一处匹配" title="上一处匹配（Shift+Enter）">‹</button>
           <button id="chapter-find-next" type="button" class="chapter-find-step" hidden aria-label="下一处匹配" title="下一处匹配（Enter）">›</button>
@@ -834,7 +835,10 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
         el.hidden = !open;
         if (el === toc && tocBtn) tocBtn.setAttribute('aria-expanded', String(Boolean(open)));
         if (el === settingsPanel && settingsBtn) settingsBtn.setAttribute('aria-expanded', String(Boolean(open)));
-        if (el === findPopover && findBtn) findBtn.setAttribute('aria-expanded', String(Boolean(open)));
+        if (el === findPopover && findBtn) {
+          el.classList.remove('browsing-hits');
+          findBtn.setAttribute('aria-expanded', String(Boolean(open)));
+        }
         if (open && isImmersiveViewport()) {
           setHudBottom(true);
         } else if (!open && !hudPinned && !hasOpenOverlay()) {
@@ -904,7 +908,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
         findInput.addEventListener('keydown', function (e) {
           if (e.key !== 'Escape') return;
           openPanel(findPopover, false);
-          if (findBtn) findBtn.focus();
+          if (findBtn) findBtn.focus({ preventScroll: true });
           e.preventDefault();
         });
         if (findBtn) {
@@ -923,7 +927,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
         if (findClose) {
           findClose.addEventListener('click', function () {
             openPanel(findPopover, false);
-            if (findBtn) findBtn.focus();
+            if (findBtn) findBtn.focus({ preventScroll: true });
           });
         }
       }
@@ -1117,7 +1121,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
         if (e.key === 'Escape' && (!toc.hidden || !settingsPanel.hidden || bookmarksPopoverOpen || (findPopover && !findPopover.hidden) || (copyPopover && !copyPopover.hidden))) {
           var returnTo = !toc.hidden ? tocBtn : (!settingsPanel.hidden ? settingsBtn : ((findPopover && !findPopover.hidden) ? findBtn : (bookmarksPopoverOpen ? bookmarksBtn : null)));
           closeAll();
-          if (returnTo) returnTo.focus();
+          if (returnTo) returnTo.focus({ preventScroll: returnTo === findBtn });
           e.preventDefault();
           return;
         }
@@ -1426,6 +1430,19 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
     flex: none;
   }
   .chapter-find-step:hover { color: var(--accent-fg); background: var(--canvas-muted); }
+  #chapter-find-expand { display: none; }
+  .chapter-find-popover.browsing-hits {
+    display: flex; align-items: center; gap: 4px; width: max-content;
+    max-width: calc(100% - 2rem); padding: 4px 6px;
+    bottom: max(.5rem, env(safe-area-inset-bottom));
+  }
+  .reader .browsing-hits .toc-head { margin: 0; padding: 0; border: 0; }
+  .browsing-hits .toc-head strong, .browsing-hits .chapter-find-icon,
+  .browsing-hits #chapter-find-input, .browsing-hits .chapter-find-status,
+  .browsing-hits .chapter-find-list, .browsing-hits .chapter-find-more { display: none; }
+  .browsing-hits .chapter-find { width: auto; height: auto; padding: 0; border: 0; background: transparent; box-shadow: none; }
+  .browsing-hits #chapter-find-expand { display: inline-flex; min-height: 40px; }
+  .reader .browsing-hits .icon-btn, .browsing-hits .chapter-find-step { min-width: 40px; min-height: 40px; }
   .chapter-find-status {
     margin: 8px 0 4px;
     padding: 0 2px;

@@ -9,7 +9,10 @@ export function mountChapterFind(reader) {
   const form = reader.querySelector('#chapter-find-form');
   if (!form) return;
   const doc = reader.ownerDocument;
+  const panel = form.closest('#chapter-find-popover');
+  const compactView = doc.defaultView.matchMedia('(max-width: 48rem), (hover: none)');
   const input = form.querySelector('#chapter-find-input');
+  const expand = form.querySelector('#chapter-find-expand');
   const count = form.querySelector('#chapter-find-count');
   const prev = form.querySelector('#chapter-find-prev');
   const next = form.querySelector('#chapter-find-next');
@@ -40,6 +43,11 @@ export function mountChapterFind(reader) {
     updateCount();
     for (const button of list.querySelectorAll('button[data-hit-index]')) {
       button.setAttribute('aria-current', String(Number(button.dataset.hitIndex) === cursor));
+    }
+    if (compactView.matches && !panel.classList.contains('browsing-hits')) {
+      panel.classList.add('browsing-hits');
+      // 收起软键盘，并把焦点留在仍可操作的控件上，再定位漫画气泡。
+      (next.hidden ? expand : next).focus({ preventScroll: true });
     }
     reader.galleryReader.showBubble(hits[cursor].hash);
   }
@@ -145,6 +153,17 @@ export function mountChapterFind(reader) {
     const button = event.target.closest('button[data-hit-index]');
     if (button) jump(Number(button.dataset.hitIndex));
   });
+  expand.addEventListener('click', () => {
+    panel.classList.remove('browsing-hits');
+    (list.querySelector('[aria-current="true"]') ?? input).focus();
+  });
+  compactView.addEventListener('change', () => {
+    if (!compactView.matches && panel.classList.contains('browsing-hits')) {
+      const restoreInputFocus = doc.activeElement === expand;
+      panel.classList.remove('browsing-hits');
+      if (restoreInputFocus) input.focus({ preventScroll: true });
+    }
+  });
   input.addEventListener('input', refresh);
   input.addEventListener('keydown', (event) => {
     if (!event.isComposing && event.key === 'Enter' && event.shiftKey) {
@@ -157,6 +176,12 @@ export function mountChapterFind(reader) {
     void submit(1);
   });
   prev.addEventListener('click', () => jump(cursor <= 0 ? -1 : cursor - 1));
+  next.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && event.shiftKey && panel.classList.contains('browsing-hits')) {
+      event.preventDefault();
+      jump(cursor - 1);
+    }
+  });
   next.addEventListener('click', () => jump(cursor + 1));
   if (input.value) refresh();
 }
