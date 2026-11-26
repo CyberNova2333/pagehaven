@@ -437,3 +437,59 @@ test('桌面沉浸阅读器：图片默认顶满视口高度，上下操作栏�
   const fitWidthWidth = (await page.locator('#p1 .frame').boundingBox()).width;
   assert.ok(fitWidthWidth > frameBox.width + 200, '切换到适应宽度后应退出沉浸模式并按主栏宽展开');
 });
+
+test('「今晚燈塔」在话内和全站定位同一原文气泡，短词和纯标点不触发检索', { timeout: 120_000 }, async (t) => {
+  const demo = await startDemo({ port: 0 });
+  t.after(demo.close);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const chapter = 'http://127.0.0.1:' + demo.port + '/beacon/v1/signal/';
+  const query = '今晚燈塔';
+  const raw = '今晚，灯塔会亮吗？';
+  await page.goto(chapter + '#p2', { waitUntil: 'networkidle' });
+  const requests = [];
+  page.on('request', (request) => requests.push(request.url()));
+  await page.keyboard.press('/');
+  const input = page.locator('#chapter-find-input');
+  const count = page.locator('#chapter-find-count');
+  const status = page.locator('#chapter-find-status');
+  for (const short of ['！ ？', '𠮷。']) {
+    await input.fill(short);
+    await input.press('Enter');
+    assert.match(await status.innerText(), /至少输入 2 个字/);
+    assert.equal(await count.innerText(), '0');
+    assert.equal(page.url(), chapter + '#p2');
+  }
+  assert.equal(requests.filter((url) => /\.(js|wasm|sqlite)$/.test(url)).length, 0);
+
+  // 放慢首次词典读取，模拟输入完立即回车。不得用尚未就绪的结果跳去全作搜索。
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  await page.route('**/*.js', async (route) => {
+    await gate;
+    await route.continue();
+  });
+  try {
+    await input.fill('回港');
+    await input.press('Enter');
+    await input.fill(query);
+    await input.press('Enter');
+    assert.equal(page.url(), chapter + '#p2');
+  } finally {
+    release();
+  }
+  await page.locator('#p1b0.hl').waitFor();
+  const target = page.url();
+  assert.equal(target, chapter + '#p1b0');
+  assert.equal(await count.innerText(), '1/1');
+  assert.equal(await page.locator('.chapter-find-snippet').innerText(), raw);
+  assert.ok(requests.every((url) => !/\.(wasm|sqlite)$/.test(url)));
+
+  await page.locator('#chapter-find-all').click();
+  const result = page.locator('#search-results a').first();
+  assert.equal(await result.textContent(), raw);
+  await result.click();
+  await page.locator('#p1b0.hl').waitFor();
+  assert.equal(page.url(), target);
+});

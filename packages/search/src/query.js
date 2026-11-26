@@ -12,6 +12,7 @@
 //
 // 纯函数：db 由调用方传入（浏览器里是 openGalleryDb 打开的内存库，测试里是同一份），这里不碰网络与 DOM。
 
+import { MIN_QUERY_LENGTH } from '@gallery/core/fold-text';
 import { normalizeText } from '@gallery/core/normalize';
 
 /** 每批结果最多多少行；多取一条判断是否有下一批，不把截断长度当成总数。 */
@@ -49,7 +50,7 @@ const ORDER_SQL = ' ORDER BY s.sort, s.id, i.number, i.id, c.number, c.id, p.n, 
 export function prepareQuery(rawQuery) {
   const normalized = normalizeText(String(rawQuery ?? ''));
   const length = [...normalized].length;
-  return { normalized, mode: length < 2 ? 'too-short' : length >= 3 ? 'match' : 'like' };
+  return { normalized, mode: length < MIN_QUERY_LENGTH ? 'too-short' : length >= 3 ? 'match' : 'like' };
 }
 
 /** 行 → 页面可直接用的结果对象。url 里的 hash 与阅读器约定一致：#p<n>b<i>。 */

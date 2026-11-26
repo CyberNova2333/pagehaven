@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // This file is part of Pagehaven · 页间 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // 两种构建共用查询、分页与展示，只有启用分块的页面入口提供 Worker 工厂。
-import { foldText } from '@gallery/core/fold-text';
+import { isSearchableQuery } from '@gallery/core/fold-text';
 
 function createWorkerClient({ config, workerFactory }) {
   let worker = null;
@@ -204,7 +204,7 @@ export function mountSearch({
       return [];
     }
     // 当前 t → cn 词典逐条保持码位数，normalize.test.js 用实际词典验证这个前提。
-    if ([...foldText(query).toLowerCase()].length < 2) {
+    if (!isSearchableQuery(query)) {
       setStatus('请至少输入 2 个字（空格和标点不计入）。');
       return [];
     }

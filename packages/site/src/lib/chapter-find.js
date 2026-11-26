@@ -1,0 +1,162 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Pagehaven · 页间 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
+import { foldText, isSearchableQuery } from '@gallery/core/fold-text';
+
+const DISPLAY_LIMIT = 40;
+
+/** 面板显隐和气泡定位由阅读器管理；此模块只负责当前章的查找、结果和导航。 */
+export function mountChapterFind(reader) {
+  const form = reader.querySelector('#chapter-find-form');
+  if (!form) return;
+  const doc = reader.ownerDocument;
+  const input = form.querySelector('#chapter-find-input');
+  const count = form.querySelector('#chapter-find-count');
+  const prev = form.querySelector('#chapter-find-prev');
+  const next = form.querySelector('#chapter-find-next');
+  const list = reader.querySelector('#chapter-find-list');
+  const status = reader.querySelector('#chapter-find-status');
+  const prompt = status.textContent;
+  const more = reader.querySelector('#chapter-find-more');
+  const seriesLink = reader.querySelector('#chapter-find-series');
+  const allLink = reader.querySelector('#chapter-find-all');
+  const hasText = form.dataset.hasText === '1';
+
+  let entries;
+  let hits = [];
+  let cursor = -1;
+  let revision = 0;
+  let pending;
+  let normalizeText;
+
+  function updateCount() {
+    count.hidden = !input.value.trim();
+    count.textContent = hits.length ? (cursor + 1) + '/' + hits.length : '0';
+    prev.hidden = next.hidden = hits.length <= 1;
+  }
+
+  function jump(index) {
+    if (!hits.length) return;
+    cursor = (index + hits.length) % hits.length;
+    updateCount();
+    for (const button of list.querySelectorAll('button[data-hit-index]')) {
+      button.setAttribute('aria-current', String(Number(button.dataset.hitIndex) === cursor));
+    }
+    reader.galleryReader.showBubble(hits[cursor].hash);
+  }
+
+  function appendResult(hit, index, needle, query) {
+    const li = doc.createElement('li');
+    const button = doc.createElement('button');
+    button.type = 'button';
+    button.className = 'chapter-find-hit';
+    button.dataset.hitIndex = String(index);
+    const badge = doc.createElement('span');
+    badge.className = 'chapter-find-page';
+    badge.textContent = '第 ' + hit.page + ' 页';
+    const snippet = doc.createElement('span');
+    snippet.className = 'chapter-find-snippet';
+    let start = hit.raw.indexOf(query);
+    let length = query.length;
+    if (start < 0 && hit.raw.length === hit.indexText.length) {
+      const offset = hit.indexText.indexOf(needle);
+      if (normalizeText(hit.raw.slice(offset, offset + needle.length)) === needle) {
+        start = offset;
+        length = needle.length;
+      }
+    }
+    if (start >= 0) {
+      const mark = doc.createElement('mark');
+      mark.textContent = hit.raw.slice(start, start + length);
+      snippet.append(hit.raw.slice(0, start), mark, hit.raw.slice(start + length));
+    } else {
+      // 去标点、合字等会改变偏移；无法对应原文时保留整句。
+      snippet.textContent = hit.raw;
+    }
+    button.append(badge, snippet);
+    li.append(button);
+    list.append(li);
+  }
+
+  async function search() {
+    const current = ++revision;
+    const query = input.value.trim();
+    hits = [];
+    cursor = -1;
+    list.replaceChildren();
+    updateCount();
+    const valid = isSearchableQuery(query);
+    if (more) {
+      more.hidden = !valid;
+      if (valid) {
+        const q = encodeURIComponent(query);
+        seriesLink.href = '/search/?q=' + q + '&series=' + encodeURIComponent(form.dataset.seriesId);
+        seriesLink.textContent = '在「' + form.dataset.seriesTitle + '」全作中搜索 “' + query + '” →';
+        allLink.href = '/search/?q=' + q;
+        allLink.textContent = '全站搜索 “' + query + '” →';
+      }
+    }
+    if (!valid || !hasText) {
+      status.textContent = !valid && query ? '请至少输入 2 个字（空格和标点不计入）。' : prompt;
+      return;
+    }
+
+    if (!normalizeText) {
+      status.textContent = '正在加载台词检索……';
+      try {
+        ({ normalizeText } = await import('@gallery/core/normalize'));
+      } catch {
+        if (current === revision) status.textContent = '话内查找加载失败，请刷新后重试。';
+        return;
+      }
+      if (current !== revision) return;
+    }
+    if (!entries) {
+      entries = Array.from(reader.querySelectorAll('.text-layer .box'), (box) => {
+        const raw = box.textContent;
+        return { raw, indexText: box.dataset.tn ?? foldText(raw), hash: '#' + box.id, page: box.closest('.page').dataset.n };
+      });
+    }
+    const needle = normalizeText(query);
+    hits = entries.filter((entry) => entry.indexText.includes(needle));
+    updateCount();
+    if (hits.length) {
+      const limitNote = hits.length > DISPLAY_LIMIT ? '（显示前 ' + DISPLAY_LIMIT + ' 处）' : '';
+      status.textContent = '本话找到 ' + hits.length + ' 处匹配' + limitNote;
+      hits.slice(0, DISPLAY_LIMIT).forEach((hit, index) => appendResult(hit, index, needle, query));
+    } else {
+      status.textContent = more ? '本话未找到匹配，回车可在全作中搜索。' : '本话未找到匹配的台词。';
+    }
+  }
+
+  function refresh() {
+    pending = search();
+  }
+
+  async function submit(direction) {
+    const current = revision;
+    await pending;
+    // 首次按回车可能早于词典加载完成；输入已改或用户已关闭面板时取消这次跳转。
+    if (current !== revision || form.closest('[hidden]')) return;
+    if (hits.length) jump(cursor < 0 && direction < 0 ? -1 : cursor + direction);
+    else if (more && isSearchableQuery(input.value.trim())) form.submit();
+  }
+
+  list.addEventListener('click', (event) => {
+    const button = event.target.closest('button[data-hit-index]');
+    if (button) jump(Number(button.dataset.hitIndex));
+  });
+  input.addEventListener('input', refresh);
+  input.addEventListener('keydown', (event) => {
+    if (!event.isComposing && event.key === 'Enter' && event.shiftKey) {
+      event.preventDefault();
+      void submit(-1);
+    }
+  });
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    void submit(1);
+  });
+  prev.addEventListener('click', () => jump(cursor <= 0 ? -1 : cursor - 1));
+  next.addEventListener('click', () => jump(cursor + 1));
+  if (input.value) refresh();
+}

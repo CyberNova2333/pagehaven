@@ -20,7 +20,7 @@ favicon 与增强阅读器图标，默认书页 SVG；`site.tagline` 控制页�
 |---|---|
 | `site-config.json` | 校验过的 `site.config.yaml`（`build:config` 与 `build:site` 都会写） |
 | `gallery.json` | 作品 / 期 / 话 / 页与图片 key 的结构树，**不含台词框** |
-| `text/<series>/<issue>/<chapter>.json` | 每话的台词框 `{ chapter, pages: [{ n, boxes: [{ i, x, y, w, h, t }] }] }`；只给有台词稿的话写，只写有框的页 |
+| `text/<series>/<issue>/<chapter>.json` | 有台词稿时按话写入有框的页。框保存 `i, x, y, w, h, t`，只有 `foldText(t)` 与库中索引文本不同时才附加 `tn`，供话内查找使用。 |
 
 `gallery.json` 里标了 `hasText` 的话，`text/` 下必须有对应分片：文字层开着而分片取不到时，阅读器页
 **构建报错退出**（信息含该话 key），不会静默退化成「无文字层」——`pnpm run check` 只数 HTML，事后抓不到这种丢失。

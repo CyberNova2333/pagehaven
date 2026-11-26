@@ -63,6 +63,7 @@
 | [共享外壳布局](../packages/site/src/layouts/Base.astro) | 内联首屏配色、本地 `IBM Plex Sans` 字体、`noindex` 与动效接入 | `paletteCSS / colorSchemeScript` | 站内各页面 |
 | [外观与三态配色](../packages/site/src/lib/site-appearance.js) | 计算 `paper/ocean/plum` 变量与对比度；[color-scheme.js](../packages/site/src/lib/color-scheme.js) 同步三态切换 | `appearanceVariables / initializeColorScheme` | 共享布局与昼夜场景接线 |
 | [每话单 HTML 阅读器](../packages/site/src/pages/[series]/[issue]/[chapter]/index.astro) | 无 JS 静态流 + 内联核心切换阅读模式与 `#p<n>b<i>` 高亮；配合 [chapter-toc.js](../packages/site/src/lib/chapter-toc.js) 与 [enhanced-reader.js](../packages/site/src/lib/enhanced-reader.js) | `getStaticPaths / mountChapterToc / mountEnhancedReader` | 站点构建与检索直达跳转 |
+| [话内台词查找](../packages/site/src/lib/chapter-find.js) | 在本话文字层中匹配全站索引使用的台词，展示原文并交给阅读器定位气泡 | `mountChapterFind` | 阅读工具栏与 `/` 快捷键 |
 | [继续阅读入口](../packages/site/src/lib/continue-reading.js) | 从当前目录恢复最近阅读，并在跨标签更新和后退后同步链接 | `mountHomeReading / mountSeriesReading` | 首页与作品页 |
 | [作品搜索](../packages/site/src/lib/title-search.js) | 首次打开时取目录，匹配全量作品并分批展示 | `mountTitleSearch` | 搜索页「找作品」 |
 | [本地阅读进度](../packages/site/src/lib/reading-progress.js) | 解析旧记录并按当前目录匹配 URL、限制页码 | `parseProgressRecord / progressForChapter` | 首页、作品、书架、章节目录 |

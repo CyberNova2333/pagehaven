@@ -13,3 +13,10 @@ const STRIP_RE = /[\p{P}\p{S}\p{Z}\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Variation_Selector}
 export function foldText(text) {
   return text.normalize('NFKC').replace(STRIP_RE, '').normalize('NFKC');
 }
+
+export const MIN_QUERY_LENGTH = 2;
+
+/** 全站和话内检索用同一轻量预检，短词不加载 OpenCC。词典转换保持码位数。 */
+export function isSearchableQuery(raw) {
+  return [...foldText(raw).toLowerCase()].length >= MIN_QUERY_LENGTH;
+}

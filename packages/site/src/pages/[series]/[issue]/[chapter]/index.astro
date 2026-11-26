@@ -151,7 +151,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
           aria-label="搜索漫画内容"
           data-series-id={series.id}
           data-series-title={series.title}
-          data-has-site-search={showSearch ? '1' : '0'}
+          data-has-text={boxCount > 0 ? '1' : '0'}
         >
           <span class="chapter-find-icon" aria-hidden="true">⌕</span>
           <input
@@ -248,7 +248,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
                   {boxes.length > 0 && (
                     <div class="text-layer">
                       {boxes.map((b) => (
-                        <span class:list={['box', { dot: isDot(b) }]} id={`p${p.n}b${b.i}`} style={boxStyle(b)}>{b.t}</span>
+                        <span class:list={['box', { dot: isDot(b) }]} id={`p${p.n}b${b.i}`} style={boxStyle(b)} data-tn={b.tn}>{b.t}</span>
                       ))}
                     </div>
                   )}
@@ -281,9 +281,13 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
   </nav>
 
   <script>
+    import { mountChapterFind } from '../../../../lib/chapter-find.js';
     import { mountReaderImages } from '../../../../lib/reader-images.js';
     const reader = document.getElementById('reader');
-    if (reader) mountReaderImages(reader, { hosts: JSON.parse(reader.dataset.hosts || '[]') });
+    if (reader) {
+      mountReaderImages(reader, { hosts: JSON.parse(reader.dataset.hosts || '[]') });
+      mountChapterFind(reader);
+    }
   </script>
 
   <script is:inline>
@@ -341,16 +345,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
       var findBtn = document.getElementById('chapter-find-btn');
       var findPopover = document.getElementById('chapter-find-popover');
       var findClose = document.getElementById('chapter-find-close');
-      var findForm = document.getElementById('chapter-find-form');
       var findInput = document.getElementById('chapter-find-input');
-      var findCount = document.getElementById('chapter-find-count');
-      var findPrev = document.getElementById('chapter-find-prev');
-      var findNext = document.getElementById('chapter-find-next');
-      var findStatus = document.getElementById('chapter-find-status');
-      var findList = document.getElementById('chapter-find-list');
-      var findMore = document.getElementById('chapter-find-more');
-      var findSeriesLink = document.getElementById('chapter-find-series');
-      var findAllLink = document.getElementById('chapter-find-all');
       var copyPopover = document.getElementById('text-copy-popover');
       var copyPreview = document.getElementById('text-copy-preview');
       var copyBtn = document.getElementById('text-copy-btn');
@@ -358,9 +353,6 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
       var copyResetTimer = 0;
       var copyCurrentText = '';
       var copyActiveBox = null;
-      var findEntries = null;
-      var findHits = [];
-      var findCursor = -1;
       var immersiveMql = typeof window.matchMedia === 'function'
         ? window.matchMedia('(min-height: 500px) and (hover: hover) and (pointer: fine)')
         : null;
@@ -490,6 +482,13 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
           return function () { subscribers = subscribers.filter(function (item) { return item !== fn; }); };
         },
         showPage: function (n) { show(n, {}); },
+        showBubble: function (hash) {
+          if (enhancement) location.hash = hash;
+          else {
+            history.replaceState(null, '', hash);
+            applyHash(false);
+          }
+        },
         setEnhancement: function (adapter) { enhancement = adapter; syncImmersiveState(); },
         refresh: function () { applyHash(false); },
       };
@@ -901,177 +900,13 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
           go(1);
         });
       }
-      if (findForm && findInput) {
-        var findSeriesId = findForm.dataset.seriesId || '';
-        var findSeriesTitle = findForm.dataset.seriesTitle || '';
-        var hasSiteSearch = findForm.dataset.hasSiteSearch === '1';
-        var normalizeFind = function (value) {
-          var s = String(value || '');
-          return typeof s.normalize === 'function' ? s.normalize('NFKC').toLowerCase() : s.toLowerCase();
-        };
-        var ensureFindEntries = function () {
-          if (findEntries) return findEntries;
-          findEntries = [];
-          for (var i = 0; i < pages.length; i++) {
-            var pageEl = pages[i];
-            if (!pageEl || typeof pageEl.querySelectorAll !== 'function') continue;
-            var boxes = pageEl.querySelectorAll('.box');
-            for (var j = 0; j < boxes.length; j++) {
-              var boxEl = boxes[j];
-              var m = /^p(\d+)b(\d+)$/.exec(boxEl.id || '');
-              if (!m) continue;
-              var raw = (boxEl.textContent || '').replace(/\s+/g, ' ').trim();
-              if (!raw) continue;
-              findEntries.push({
-                page: Number(m[1]),
-                box: Number(m[2]),
-                raw: raw,
-                norm: normalizeFind(raw),
-              });
-            }
-          }
-          return findEntries;
-        };
-        var updateFindCount = function () {
-          if (!findCount) return;
-          var q = findInput.value.trim();
-          if (!q) {
-            findCount.hidden = true;
-            if (findPrev) findPrev.hidden = true;
-            if (findNext) findNext.hidden = true;
-            return;
-          }
-          findCount.hidden = false;
-          findCount.textContent = findHits.length ? ((findCursor >= 0 ? findCursor + 1 : 0) + '/' + findHits.length) : '0';
-          if (findPrev) findPrev.hidden = findHits.length <= 1;
-          if (findNext) findNext.hidden = findHits.length <= 1;
-        };
-        var jumpToFindHit = function (idx) {
-          if (!findHits.length) return;
-          findCursor = ((idx % findHits.length) + findHits.length) % findHits.length;
-          var hit = findHits[findCursor];
-          updateFindCount();
-          if (findList && findList.querySelectorAll) {
-            var btns = findList.querySelectorAll('button[data-hit-index]');
-            for (var k = 0; k < btns.length; k++) {
-              btns[k].setAttribute('aria-current', String(Number(btns[k].dataset.hitIndex) === findCursor));
-            }
-          }
-          if (enhancement) {
-            location.hash = '#p' + hit.page + 'b' + hit.box;
-            return;
-          }
-          if (settings.mode === 'long') {
-            history.replaceState(null, '', '#p' + hit.page + 'b' + hit.box);
-            restoreLongPage(hit.page, hit.box, true);
-          } else {
-            show(hit.page, { keepHash: true });
-            highlight(hit.page, hit.box);
-            history.replaceState(null, '', '#p' + hit.page + 'b' + hit.box);
-          }
-        };
-        var renderFindResults = function () {
-          var q = findInput.value.trim();
-          var needle = normalizeFind(q);
-          findHits = [];
-          findCursor = -1;
-          if (findList) findList.textContent = '';
-          if (!q) {
-            updateFindCount();
-            if (findMore) findMore.hidden = true;
-            if (findStatus) findStatus.textContent = ensureFindEntries().length ? '输入关键词即时定位本话台词，也可跳转全作检索。' : '输入关键词并回车在全作中搜索。';
-            return;
-          }
-          var entries = ensureFindEntries();
-          for (var i = 0; i < entries.length; i++) {
-            if (entries[i].norm.indexOf(needle) !== -1) findHits.push(entries[i]);
-          }
-          updateFindCount();
-          if (findStatus) {
-            if (findHits.length) {
-              findStatus.textContent = '本话找到 ' + findHits.length + ' 处匹配' + (findHits.length > 40 ? '（显示前 40 处）' : '');
-            } else if (!entries.length) {
-              findStatus.textContent = hasSiteSearch ? '本话未收录台词，回车可在全作中搜索。' : '本话未收录台词。';
-            } else {
-              findStatus.textContent = hasSiteSearch ? '本话未找到匹配，回车可在全作中搜索。' : '本话未找到匹配的台词。';
-            }
-          }
-          if (findList && findHits.length) {
-            var limit = Math.min(findHits.length, 40);
-            for (var j = 0; j < limit; j++) {
-              var hit = findHits[j];
-              var li = document.createElement('li');
-              var btn = document.createElement('button');
-              btn.type = 'button';
-              btn.className = 'chapter-find-hit';
-              btn.dataset.hitIndex = String(j);
-              var badge = document.createElement('span');
-              badge.className = 'chapter-find-page';
-              badge.textContent = '第 ' + hit.page + ' 页';
-              var snippet = document.createElement('span');
-              snippet.className = 'chapter-find-snippet';
-              var pos = hit.norm.indexOf(needle);
-              if (pos >= 0 && hit.norm.length === hit.raw.length) {
-                if (pos > 0) snippet.appendChild(document.createTextNode(hit.raw.slice(0, pos)));
-                var mark = document.createElement('mark');
-                mark.textContent = hit.raw.slice(pos, pos + needle.length);
-                snippet.appendChild(mark);
-                if (pos + needle.length < hit.raw.length) snippet.appendChild(document.createTextNode(hit.raw.slice(pos + needle.length)));
-              } else {
-                snippet.textContent = hit.raw;
-              }
-              btn.appendChild(badge);
-              btn.appendChild(snippet);
-              (function (hitIdx) {
-                btn.addEventListener('click', function () {
-                  jumpToFindHit(hitIdx);
-                });
-              })(j);
-              li.appendChild(btn);
-              findList.appendChild(li);
-            }
-          }
-          if (findMore && hasSiteSearch) {
-            findMore.hidden = false;
-            var encQ = encodeURIComponent(q);
-            if (findSeriesLink) {
-              findSeriesLink.href = '/search/?q=' + encQ + '&series=' + encodeURIComponent(findSeriesId);
-              findSeriesLink.textContent = '在「' + findSeriesTitle + '」全作中搜索 “' + q + '” →';
-            }
-            if (findAllLink) {
-              findAllLink.href = '/search/?q=' + encQ;
-              findAllLink.textContent = '全站搜索 →';
-            }
-          }
-        };
-        findInput.addEventListener('input', renderFindResults);
+      if (findInput) {
         findInput.addEventListener('keydown', function (e) {
-          if (e.key === 'Escape') {
-            openPanel(findPopover, false);
-            if (findBtn) findBtn.focus();
-            e.preventDefault();
-            return;
-          }
-          if (e.key === 'Enter' && e.shiftKey && findHits.length) {
-            e.preventDefault();
-            jumpToFindHit(findCursor <= 0 ? findHits.length - 1 : findCursor - 1);
-          }
+          if (e.key !== 'Escape') return;
+          openPanel(findPopover, false);
+          if (findBtn) findBtn.focus();
+          e.preventDefault();
         });
-        findForm.addEventListener('submit', function (e) {
-          var q = findInput.value.trim();
-          if (!q) {
-            e.preventDefault();
-            return;
-          }
-          if (findHits.length) {
-            e.preventDefault();
-            jumpToFindHit(findCursor < 0 ? 0 : findCursor + 1);
-          } else if (!hasSiteSearch) {
-            e.preventDefault();
-          }
-        });
-        if (findPrev) findPrev.addEventListener('click', function () { jumpToFindHit(findCursor <= 0 ? findHits.length - 1 : findCursor - 1); });
-        if (findNext) findNext.addEventListener('click', function () { jumpToFindHit(findCursor < 0 ? 0 : findCursor + 1); });
         if (findBtn) {
           findBtn.addEventListener('click', function () {
             var next = Boolean(findPopover && findPopover.hidden);

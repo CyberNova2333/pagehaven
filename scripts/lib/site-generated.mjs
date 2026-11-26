@@ -13,7 +13,8 @@
 //
 // 台词为什么按话拆：18 000 话的量级下，全部台词塞进一个 JSON 会有几百 MB，Vite 要把它整个
 // 读进内存再序列化进每个页面的模块图。按话拆后阅读器页用 import.meta.glob 按需取自己那一份。
-// 台词框里的 tn（归一化文本）不写：它只用于检索库，阅读器只展示 t，省一半体积。
+// 仅当原文经轻量折叠后与数据库使用的 tn 不同时随框写出 tn，避免重复存放台词。
+import { foldText } from '@gallery/core/fold-text';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { SITE_GENERATED_DIR } from './paths.mjs';
@@ -94,7 +95,7 @@ export function galleryStructure(gallery, { searchDb = null } = {}) {
 }
 
 /**
- * 一话的台词文件：只写有框的页；框只留展示要用的字段。
+ * 一话的台词文件：只写有框的页，保留原文与话内查找所需的索引文本。
  * @param {import('@gallery/core').ChapterModel} chapter
  */
 export function chapterTextFile(chapter) {
@@ -102,7 +103,12 @@ export function chapterTextFile(chapter) {
     chapter: chapter.key,
     pages: chapter.pages
       .filter((p) => p.boxes.length > 0)
-      .map((p) => ({ n: p.n, boxes: p.boxes.map((b) => ({ i: b.i, x: b.x, y: b.y, w: b.w, h: b.h, t: b.t })) })),
+      .map((page) => ({
+        n: page.n,
+        boxes: page.boxes.map(({ i, x, y, w, h, t, tn }) => ({
+          i, x, y, w, h, t, tn: tn === foldText(t) ? undefined : tn,
+        })),
+      })),
   };
 }
 

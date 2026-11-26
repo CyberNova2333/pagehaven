@@ -106,7 +106,7 @@ async function pageScripts(dist, html, { initialOnly = false } = {}) {
 async function assertSearchStartup(dist, html) {
   const initialScripts = await pageScripts(dist, html, { initialOnly: true });
   assert.doesNotMatch(initialScripts, /sqlite3_open_v2/, 'SQLite 运行时应在首次有效查询时加载');
-  assert.doesNotMatch(initialScripts, /一目瞭然 一目了然/, '作品筛选和短词提示不应载入 OpenCC 词典');
+  assert.doesNotMatch(initialScripts, /一目瞭然 一目了然/, '页面首屏不应载入 OpenCC 词典');
 }
 
 test('站点配置：trigram 最短 MATCH 长度固定为 3，拒绝会漏掉两字结果的设置', () => {
@@ -220,7 +220,9 @@ test('站点构建：样本数据 → 每话一 HTML + 索引分片 + sitemap，
     const html = await readFile(join(DIST, 'sample', 'vol01', 'c001', 'index.html'), 'utf8');
     // 台词是普通 DOM 文本
     assert.ok(html.includes('你好，世界！'), '台词文本不在 HTML 里');
-    assert.ok(html.includes('漫画作者的契約'), '第二个框的台词不在 HTML 里');
+    assert.match(html, /<span\b(?=[^>]*\bid="p1b1")(?=[^>]*\bdata-tn="漫画作者的契约")[^>]*>漫画作者的契約<\/span>/,
+      '显示繁体原文时，话内匹配仍应使用与建库相同的索引文本');
+    await assertSearchStartup(DIST, html);
     assert.ok(html.includes('id="p1b0"') && html.includes('id="p1b1"'), '框的 id 应是 p<n>b<i>');
     assert.ok(html.includes('id="p2b0"'), '点标签（w=h=0）也应有框');
     assert.match(html, /class="box dot[^"]*"[^>]*id="p2b0"/, 'w=h=0 的框应带 dot 类');
