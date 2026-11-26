@@ -114,7 +114,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
 
       <div class="pager-group pager-right">
         {(boxCount > 0 || showSearch) && (
-          <button id="chapter-find-btn" type="button" class="toolbar-btn" aria-controls="chapter-find-popover" aria-expanded="false" title="搜索内容（/）">
+          <button id="chapter-find-btn" type="button" class="toolbar-btn" aria-label="搜索台词" aria-controls="chapter-find-popover" aria-expanded="false" title="搜索台词（/）">
             <span aria-hidden="true">⌕</span><span class="btn-label">搜索</span>
           </button>
         )}
@@ -266,15 +266,17 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
 
     <ReaderBookmarks />
 
-    <details class="long-jump" id="long-jump">
-      <summary>第 <span id="long-page-number">1</span> / {total} 页 · 跳页与书签</summary>
-      <div class="long-jump-panel" id="long-jump-panel">
-        <form>
-          <label>目标页码 <input type="number" min="1" max={total} step="1" required inputmode="numeric" enterkeyhint="go" /></label>
-          <button class="btn" type="submit">跳转</button>
-        </form>
-      </div>
-    </details>
+    <div class="long-tools" id="long-tools">
+      <details class="long-jump" id="long-jump">
+        <summary>第 <span id="long-page-number">1</span> / {total} 页 · 跳页与书签</summary>
+        <div class="long-jump-panel" id="long-jump-panel">
+          <form>
+            <label>目标页码 <input type="number" min="1" max={total} step="1" required inputmode="numeric" enterkeyhint="go" /></label>
+            <button class="btn" type="submit">跳转</button>
+          </form>
+        </div>
+      </details>
+    </div>
   </div>
 
   <nav class="chapter-nav chapter-nav-bottom" aria-label="上一话 / 下一话">
@@ -308,6 +310,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
       var progressKey = 'gallery:progress:' + key;
       var settingsKey = 'gallery:reader:settings';
       var curEl = document.getElementById('page-input');
+      var longTools = document.getElementById('long-tools');
       var longJump = document.getElementById('long-jump');
       var longPanel = document.getElementById('long-jump-panel');
       var longNumber = document.getElementById('long-page-number');
@@ -349,6 +352,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
       var rootEl = document.documentElement || null;
       var bookmarksBtn = document.getElementById('bookmarks-btn');
       var findBtn = document.getElementById('chapter-find-btn');
+      var findToolbar = findBtn?.parentNode;
       var findPopover = document.getElementById('chapter-find-popover');
       var findClose = document.getElementById('chapter-find-close');
       var findInput = document.getElementById('chapter-find-input');
@@ -544,10 +548,14 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
         reader.classList.add('mode-' + settings.mode);
         reader.classList.add('fit-' + settings.fit);
         if (settings.mode !== 'long' && longJump) longJump.open = false;
+        if (findBtn && longTools) {
+          var findControls = settings.mode === 'long' ? longTools : findToolbar;
+          if (findBtn.parentNode !== findControls) findControls.prepend(findBtn);
+        }
         // 共用同一个书签编辑器，切换模式时保留事件监听、备注草稿和目标页。
         if (bookmarksEl && longPanel) {
           if (settings.mode === 'long' && bookmarksEl.parentNode !== longPanel) longPanel.appendChild(bookmarksEl);
-          else if (settings.mode !== 'long' && bookmarksEl.parentNode === longPanel) reader.insertBefore(bookmarksEl, longJump);
+          else if (settings.mode !== 'long' && bookmarksEl.parentNode === longPanel) reader.insertBefore(bookmarksEl, longTools);
         }
         reader.classList.toggle('rtl', settings.dir === 'rtl');
         reader.style.setProperty('--reader-brightness', String(settings.brightness / 100));
@@ -916,6 +924,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
         if (el === toc && tocBtn) tocBtn.setAttribute('aria-expanded', String(Boolean(open)));
         if (el === settingsPanel && settingsBtn) settingsBtn.setAttribute('aria-expanded', String(Boolean(open)));
         if (el === findPopover && findBtn) {
+          if (open && longJump) longJump.open = false;
           el.classList.remove('browsing-hits');
           findBtn.setAttribute('aria-expanded', String(Boolean(open)));
         }
@@ -999,7 +1008,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
             setBookmarksPopover(false);
             openPanel(findPopover, next);
             if (next) {
-              findInput.focus();
+              findInput.focus({ preventScroll: true });
               if (typeof findInput.select === 'function') findInput.select();
             }
           });
@@ -1215,7 +1224,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
           openPanel(settingsPanel, false);
           setBookmarksPopover(false);
           openPanel(findPopover, true);
-          findInput.focus();
+          findInput.focus({ preventScroll: true });
           if (typeof findInput.select === 'function') findInput.select();
           e.preventDefault();
           return;
@@ -1826,12 +1835,17 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
   /* 短末页也留得出定位空间，不依赖页尾书签或站点页脚的高度。 */
   .reader.js.mode-long .page:last-child { min-height: calc(100svh - var(--reader-header-height, 4rem)); }
   .reader.js.mode-long .pager-center, .reader.js.mode-long .fit-btn { display: none; }
-  .reader .long-jump { display: none; }
-  .reader.js.mode-long .long-jump {
-    display: block; position: sticky; bottom: max(.5rem, env(safe-area-inset-bottom)); z-index: 6;
+  .reader .long-tools { display: none; }
+  .reader.js.mode-long .long-tools {
+    display: flex; align-items: stretch; gap: .35rem;
+    position: sticky; bottom: max(.5rem, env(safe-area-inset-bottom)); z-index: 6;
     width: max-content; max-width: 100%; margin-inline-start: auto;
     font-size: 14px; font-variant-numeric: tabular-nums;
   }
+  .reader .chapter-find-popover:not([hidden]) ~ .long-tools { visibility: hidden; }
+  .reader .long-tools .toolbar-btn { height: auto; min-height: 2.5rem; }
+  .reader .long-tools .toolbar-btn .btn-label { display: inline; }
+  .reader .long-jump { position: relative; }
   .reader .long-jump summary, .reader .long-jump-panel {
     background: var(--canvas-default); border: 1px solid var(--border-default); border-radius: 6px;
     box-shadow: var(--btn-shadow);

@@ -430,6 +430,61 @@ test('手机长条阅读：途中查看页码、保留跳页草稿，并从气�
   assert.match(await summary.innerText(), /第 2 \/ 2 页/);
 });
 
+test('手机长条阅读途中可以原地查台词，取消保留画面，选中结果才跳页', { timeout: 120_000 }, async (t) => {
+  const demo = await startDemo({ port: 0 });
+  t.after(demo.close);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 390, height: 640 }, isMobile: true, hasTouch: true });
+  await page.addInitScript(() => globalThis.localStorage.setItem('gallery:reader:settings', JSON.stringify({ mode: 'long' })));
+  await page.goto('http://127.0.0.1:' + demo.port + '/beacon/v1/signal/#p2b0');
+  await page.locator('#p2b0.hl').waitFor();
+  const trigger = page.getByRole('button', { name: '搜索台词', exact: true });
+  const input = page.getByRole('searchbox', { name: '搜索漫画内容' });
+  const summary = page.locator('#long-jump summary');
+  const waitForProgress = (n) => page.waitForFunction((expected) =>
+    JSON.parse(globalThis.localStorage.getItem('gallery:progress:beacon/v1/signal'))?.n === expected, n);
+  const scrollY = () => page.evaluate(() => globalThis.scrollY);
+  const readingY = await scrollY();
+  const toolbar = await page.locator('.pager').boundingBox();
+  assert.ok(toolbar.y + toolbar.height < 0, '章首工具栏已在视口外');
+  assert.ok(await trigger.evaluate((button) => {
+    const rect = button.getBoundingClientRect();
+    return button.contains(button.ownerDocument.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+  }), '搜索按钮应在当前视口内且可直接点到');
+
+  await summary.tap();
+  await page.getByRole('button', { name: '添加备注' }).tap();
+  const note = page.locator('#reader-bookmark-note');
+  await note.fill('再看这一格');
+  await trigger.tap();
+  assert.equal(await note.isVisible(), false);
+  await input.fill('不存在的台词');
+  await page.getByText('本话未找到匹配，回车可在全作中搜索。').waitFor();
+  assert.equal(await scrollY(), readingY);
+  await page.getByRole('button', { name: '关闭内容搜索' }).tap();
+  assert.equal(await trigger.evaluate((el) => el === el.ownerDocument.activeElement), true);
+  assert.equal(await scrollY(), readingY);
+  await waitForProgress(2);
+  assert.equal(new URL(page.url()).hash, '#p2b0');
+  await summary.tap();
+  assert.equal(await note.inputValue(), '再看这一格');
+
+  await trigger.tap();
+  await input.fill('今晚燈塔');
+  await page.locator('#chapter-find-list button').first().tap();
+  await page.locator('#p1b0.hl').waitFor();
+  await page.getByRole('button', { name: '返回结果' }).press('Escape');
+  await waitForProgress(1);
+  assert.equal(await trigger.evaluate((el) => el === el.ownerDocument.activeElement), true);
+  assert.equal(new URL(page.url()).hash, '#p1b0');
+  await page.locator('#mode-single').tap();
+  assert.equal(await page.locator('.pager #chapter-find-btn').isVisible(), true);
+  await page.locator('#mode-long').tap();
+  assert.equal(await page.locator('#long-tools #chapter-find-btn').isVisible(), true);
+  assert.equal(await trigger.count(), 1);
+});
+
 test('手机长条书签：在当前画面收藏，滚动后仍将备注保存到开始编辑的页', { timeout: 120_000 }, async (t) => {
   const demo = await startDemo({ port: 0 });
   t.after(demo.close);
