@@ -27,8 +27,8 @@ Workers 与 ESA 项目名共用 [部署名称校验](../../packages/platform/src
 
 ## 本地初始化与可视化自定义入口
 
-- **命令行初始化**：[配置初始化脚本](../../scripts/init-site.mjs) 与 [规划逻辑](../../scripts/lib/init-site.mjs) 支持中英文双语交互或命令行参数批量编辑 `site.config.yaml`，保留原有注释并用安全临时文件写入，同时检查生产域名是否仍为 `example.org`。
-- **浏览器配置器**：[站点自定义工具](../../scripts/customize.mjs) 启动绑定每次进程随机 64 位 hex token 的本地 HTTP 服务（默认 `127.0.0.1:4318`，Codespaces 下支持 `0.0.0.0`），调整标题、Logo、主题（`paper`/`ocean`/`plum`）、主色与开关并将原 YAML 备份到 `out/customize/`。
+- **命令行初始化**：[配置初始化脚本](../../scripts/init-site.mjs) 与 [规划逻辑](../../scripts/lib/init-site.mjs) 支持中英文双语交互或命令行参数批量编辑 `site.config.yaml`（含 `--range-search`、`--text-layer`、`--enhanced-reader`、`--platform-config`），保留原有注释并用安全临时文件写入，同时检查生产域名是否仍为 `example.org`。
+- **浏览器配置器**：[站点自定义工具](../../scripts/customize.mjs) 启动绑定每次进程随机 64 位 hex token 的本地 HTTP 服务（默认 `127.0.0.1:4318`，Codespaces 下支持 `0.0.0.0`），调整标题、Logo、主题（`paper`/`ocean`/`plum`）、主色及导航/文字层/增强分页/按块检索开关并将原 YAML 备份到 `out/customize/`。
 
 ## 验证钩子
 

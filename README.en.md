@@ -52,7 +52,7 @@ pnpm install --frozen-lockfile
 pnpm run demo
 ```
 
-Open `http://localhost:4321` to read the two-page sample *潮汐手记*. Select **找作品** to search the catalog for its alias `归航灯`, or search dialogue for `灯塔` to jump to a speech bubble. Turn the page, return home and use the resume link to reopen page two. The preview serves the artwork and SQLite database on the same port. In Codespaces, run `pnpm run demo --host 0.0.0.0` and open forwarded port 4321.
+Open `http://localhost:4321` to read the two-page sample *潮汐手记*. Select **找作品** to search the catalog for its alias `归航灯`, or search dialogue for `灯塔` to jump to a speech bubble. Turn the page, return home and use the resume link to reopen page two. The preview serves the artwork and SQLite database on the same port; pass `-- --range` (`pnpm run demo -- --range`) to try Worker + HTTP 206 chunked search locally. In Codespaces, run `pnpm run demo -- --host 0.0.0.0` and open forwarded port 4321.
 
 To preview your own `data/`, run `pnpm run build`, `pnpm run check`, then `pnpm --filter @gallery/site run preview`.
 

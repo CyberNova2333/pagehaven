@@ -45,7 +45,8 @@
             <label class="toggle-row"><span><strong>台词搜索入口</strong><small>在导航、首页和页脚显示搜索入口。</small></span><input type="checkbox" name="showSearch" id="showSearch" role="switch"></label>
             <label class="toggle-row"><span><strong>文字层</strong><small>有台词稿的章节提供可选中的文字。</small></span><input type="checkbox" name="textLayer" id="textLayer" role="switch"></label>
             <label class="toggle-row"><span><strong>增强分页</strong><small>允许读者在阅读设置中选择增强分页。</small></span><input type="checkbox" name="enhancedReader" id="enhancedReader" role="switch"></label>
-            <p class="field-note">隐藏导航入口不会删除对应页面。文字层和增强分页的实际效果在重新构建后生效。</p>
+            <label class="toggle-row"><span><strong>按块检索</strong><small>在 Worker 中按 HTTP Range 分块读取检索库，需 CDN 支持 206 与 CORS。</small></span><input type="checkbox" name="rangeSearch" id="rangeSearch" role="switch"></label>
+            <p class="field-note">隐藏导航入口不会删除对应页面。文字层、增强分页和按块检索的实际效果在重新构建后生效。</p>
           </section>
           <div class="form-footer"><button class="button" type="button" id="reset" disabled>撤销本页修改</button><span>保存前可随时撤销</span></div>
         </fieldset>
@@ -57,7 +58,7 @@
             <div class="preview-nav"><div class="preview-brand"><img id="preview-logo" src="/favicon.svg" alt="" width="28" height="28" referrerpolicy="no-referrer"><span id="preview-title">页间 · Pagehaven</span></div><div class="preview-nav-links"><span id="preview-library">我的书架</span><span id="preview-search">搜索台词</span></div></div>
             <div class="preview-body"><p class="preview-eyebrow">在这里，翻开新的一页</p><h3>好故事，值得慢慢读。</h3><p class="preview-copy">收集喜欢的故事，接着上次的进度，让每次阅读都有一个舒适的开始。</p><div class="preview-button-row"><span class="preview-primary">开始阅读 →</span><span class="preview-tag">最新章节</span></div>
               <div class="preview-books" aria-hidden="true"><div class="preview-book first"><span>山海<br>来信</span><small>STORIES / 01</small></div><div class="preview-book second"><span>周末<br>散步</span><small>STORIES / 02</small></div><div class="preview-book third"><span>星夜<br>旅人</span><small>STORIES / 03</small></div></div>
-              <div class="preview-feature-tags"><span id="preview-text-layer">文字层已启用</span><span id="preview-enhanced-reader">增强分页已启用</span></div>
+              <div class="preview-feature-tags"><span id="preview-text-layer">文字层已启用</span><span id="preview-enhanced-reader">增强分页已启用</span><span id="preview-range-search">按块检索已启用</span></div>
             </div>
             <div class="preview-footer" id="preview-tagline">在页间，遇见好故事</div>
           </div>

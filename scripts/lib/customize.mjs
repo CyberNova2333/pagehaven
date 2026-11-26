@@ -16,9 +16,10 @@ const FIELDS = {
   title: ['site', 'title'], logo: ['site', 'logo'], tagline: ['site', 'tagline'],
   theme: ['appearance', 'theme'], accent: ['appearance', 'accent'], font: ['appearance', 'font'],
   showSearch: ['appearance', 'show_search'], showLibrary: ['appearance', 'show_library'],
+  rangeSearch: ['features', 'range_search'],
   textLayer: ['features', 'text_layer'], enhancedReader: ['features', 'comimi_reader'],
 };
-const BOOLEANS = new Set(['showSearch', 'showLibrary', 'textLayer', 'enhancedReader']);
+const BOOLEANS = new Set(['showSearch', 'showLibrary', 'rangeSearch', 'textLayer', 'enhancedReader']);
 const STATIC_FILES = new Map([
   ['/', [join(ROOT, 'scripts', 'customize', 'index.html'), 'text/html; charset=utf-8']],
   ['/customize.js', [join(ROOT, 'scripts', 'customize', 'customize.js'), 'text/javascript; charset=utf-8']],
@@ -170,7 +171,9 @@ export function createCustomizer({ configFile, backupDir, token }) {
   return server;
 }
 
-export function parseCustomizeArgs(args) {
+export function parseCustomizeArgs(rawArgs) {
+  // pnpm run customize -- ... 会透传前导 "--"，兼容剥离。
+  const args = rawArgs[0] === '--' ? rawArgs.slice(1) : rawArgs;
   const { values } = parseArgs({ args, options: {
     host: { type: 'string', default: '127.0.0.1' }, port: { type: 'string', default: '4318' },
     config: { type: 'string' }, help: { type: 'boolean', short: 'h' },

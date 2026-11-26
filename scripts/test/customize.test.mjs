@@ -11,7 +11,7 @@ import { createCustomizer, parseCustomizeArgs, planCustomization, readCustomSett
 
 const TEMPLATE = await readFile(new URL('../../site.config.yaml', import.meta.url), 'utf8');
 const TOKEN = 'test-session-only-1234567890';
-const FIELD_NAMES = ['title', 'logo', 'tagline', 'theme', 'accent', 'font', 'showSearch', 'showLibrary', 'textLayer', 'enhancedReader'].sort();
+const FIELD_NAMES = ['title', 'logo', 'tagline', 'theme', 'accent', 'font', 'showSearch', 'showLibrary', 'rangeSearch', 'textLayer', 'enhancedReader'].sort();
 
 async function workspace(t, text = TEMPLATE) {
   const dir = await mkdtemp(join(tmpdir(), 'pagehaven-customize-'));
@@ -44,6 +44,7 @@ test('自定义设置投影仅包含界面字段，缺失的新配置有兼容�
   delete raw.site.logo;
   delete raw.site.tagline;
   delete raw.appearance;
+  delete raw.features.range_search;
   delete raw.features.text_layer;
   delete raw.features.comimi_reader;
   const { settings, revision } = readCustomSettings(yaml.dump(raw));
@@ -51,6 +52,7 @@ test('自定义设置投影仅包含界面字段，缺失的新配置有兼容�
   assert.match(revision, /^[0-9a-f]{64}$/);
   assert.equal(settings.logo, '/favicon.svg');
   assert.equal(settings.theme, 'paper');
+  assert.equal(settings.rangeSearch, false);
   assert.equal(settings.enhancedReader, false);
   assert.equal(settings.textLayer, true);
 });
@@ -59,7 +61,7 @@ test('自定义计划保留注释、BOM、CRLF与未选择字段；未改变设�
   const text = '\uFEFF# Owner appearance note\r\n' + TEMPLATE.replace(/^\uFEFF/, '').replace(/\r?\n/g, '\r\n');
   const current = readCustomSettings(text);
   assert.equal(planCustomization(text, current.settings).text, text);
-  const settings = { ...current.settings, title: '海风书房', logo: '/brand.svg', tagline: '', theme: 'ocean', accent: '#2378ab', font: 'sans', showSearch: false, showLibrary: false, textLayer: false, enhancedReader: true };
+  const settings = { ...current.settings, title: '海风书房', logo: '/brand.svg', tagline: '', theme: 'ocean', accent: '#2378ab', font: 'sans', showSearch: false, showLibrary: false, rangeSearch: true, textLayer: false, enhancedReader: true };
   const plan = planCustomization(text, settings);
   assert.ok(plan.text.startsWith('\uFEFF'));
   assert.doesNotMatch(plan.text, /(?<!\r)\n/);
@@ -68,6 +70,7 @@ test('自定义计划保留注释、BOM、CRLF与未选择字段；未改变设�
   const expected = parseSiteConfig(text);
   expected.site = { ...expected.site, title: settings.title, logo: settings.logo, tagline: '' };
   expected.appearance = { theme: 'ocean', accent: '#2378ab', font: 'sans', show_search: false, show_library: false };
+  expected.features.range_search = true;
   expected.features.text_layer = false;
   expected.features.comimi_reader = true;
   assert.deepEqual(parseSiteConfig(plan.text), expected);
@@ -193,5 +196,6 @@ test('自定义工具仅提供固定静态资源，页面不内嵌会话令牌�
   assert.equal((await ws.request('/../package.json')).status, 404);
   assert.throws(() => createCustomizer({ configFile: ws.configFile, backupDir: ws.backupDir, token: '' }));
   assert.equal(parseCustomizeArgs([]).host, '127.0.0.1');
+  assert.deepEqual(parseCustomizeArgs(['--', '--host', '0.0.0.0', '--port', '4399']), { host: '0.0.0.0', port: 4399 });
   for (const args of [['--port', '0'], ['--port', '65536'], ['--port', '12.3'], ['--config', ''], ['--unknown']]) assert.throws(() => parseCustomizeArgs(args));
 });

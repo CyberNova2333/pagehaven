@@ -43,7 +43,30 @@ async function filesForDemo(dist, out) {
   return files;
 }
 
-export async function startDemo({ host = '127.0.0.1', port = 4321 } = {}) {
+/** 解析单段 HTTP Range: bytes=a-b / bytes=a- / bytes=-n；非法区间返回 { invalid: true }。 */
+export function parseByteRange(header, total) {
+  if (!header) return null;
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  if (!match || (match[1] === '' && match[2] === '')) return null;
+  if (total <= 0) return { invalid: true };
+  let start;
+  let end;
+  if (match[1] === '') {
+    const suffix = Number(match[2]);
+    if (!Number.isSafeInteger(suffix) || suffix <= 0) return { invalid: true };
+    start = Math.max(0, total - suffix);
+    end = total - 1;
+  } else {
+    start = Number(match[1]);
+    end = match[2] === '' ? total - 1 : Math.min(total - 1, Number(match[2]));
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start >= total || start > end) {
+      return { invalid: true };
+    }
+  }
+  return { start, end };
+}
+
+export async function startDemo({ host = '127.0.0.1', port = 4321, rangeSearch = false } = {}) {
   const work = await mkdtemp(join(tmpdir(), 'pagehaven-demo-'));
   const dist = join(work, 'dist');
   const out = join(work, 'out');
@@ -53,7 +76,7 @@ export async function startDemo({ host = '127.0.0.1', port = 4321 } = {}) {
   try {
     const config = await loadSiteConfig();
     config.site.logo = '/favicon.svg';
-    Object.assign(config.features, { text_layer: true, range_search: false, platform_config: false });
+    Object.assign(config.features, { text_layer: true, range_search: Boolean(rangeSearch), platform_config: false });
     Object.assign(config.appearance, { show_search: true, show_library: true });
     await writeFile(env.CONFIG_FILE, JSON.stringify(config));
     for (const step of ['config', 'manifest', 'db', 'site', 'index', 'sitemap']) {
@@ -70,7 +93,24 @@ export async function startDemo({ host = '127.0.0.1', port = 4321 } = {}) {
       }
       try {
         const body = await readFile(file);
-        res.writeHead(200, { 'Content-Type': mime[extname(file)] || 'application/octet-stream', 'Content-Length': body.length });
+        const contentType = mime[extname(file)] || 'application/octet-stream';
+        const range = req.method === 'GET' ? parseByteRange(req.headers.range, body.length) : null;
+        if (range?.invalid) {
+          res.writeHead(416, { 'Content-Range': `bytes */${body.length}` }).end();
+          return;
+        }
+        if (range) {
+          const slice = body.subarray(range.start, range.end + 1);
+          res.writeHead(206, {
+            'Content-Type': contentType,
+            'Accept-Ranges': 'bytes',
+            'Content-Range': `bytes ${range.start}-${range.end}/${body.length}`,
+            'Content-Length': slice.length,
+          });
+          res.end(slice);
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': contentType, 'Accept-Ranges': 'bytes', 'Content-Length': body.length });
         res.end(req.method === 'HEAD' ? undefined : body);
       } catch {
         res.writeHead(500).end();
@@ -87,10 +127,35 @@ export async function startDemo({ host = '127.0.0.1', port = 4321 } = {}) {
   }
 }
 
+/** 解析 demo CLI 参数，兼容 pnpm `pnpm run demo -- --range` 透传的前导 `--`。 */
+export function parseDemoArgs(rawArgs = process.argv.slice(2)) {
+  const args = rawArgs[0] === '--' ? rawArgs.slice(1) : rawArgs;
+  const { values } = parseArgs({
+    args,
+    options: {
+      host: { type: 'string', default: '127.0.0.1' },
+      port: { type: 'string', default: '4321' },
+      range: { type: 'boolean', default: false },
+      help: { type: 'boolean', short: 'h', default: false },
+    },
+    strict: true,
+    allowPositionals: false,
+  });
+  if (!/^\d+$/.test(values.port) || Number(values.port) > 65535) {
+    throw new Error('--port 必须是 0–65535 之间的整数');
+  }
+  return { ...values, port: Number(values.port) };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { values } = parseArgs({ options: { host: { type: 'string', default: '127.0.0.1' }, port: { type: 'string', default: '4321' } } });
-  console.log('正在构建《潮汐手记》与本地台词库……');
-  const demo = await startDemo({ host: values.host, port: Number(values.port) });
-  console.log('样本站已就绪，打开端口 ' + demo.port + ' 或 http://localhost:' + demo.port + '/ ，在搜索页试试「灯塔」。');
+  const values = parseDemoArgs();
+  if (values.help) {
+    console.log('用法：pnpm run demo -- [--host 127.0.0.1] [--port 4321] [--range]');
+    console.log('  --range  启用 features.range_search，以 Worker + HTTP 206 分块检索模式运行本地样本站');
+    process.exit(0);
+  }
+  console.log(`正在构建《潮汐手记》与本地台词库${values.range ? '（按块 Range 检索模式）' : ''}……`);
+  const demo = await startDemo({ host: values.host, port: values.port, rangeSearch: values.range });
+  console.log(`样本站已就绪${values.range ? '（按块 Range 模式）' : ''}，打开端口 ${demo.port} 或 http://localhost:${demo.port}/ ，在搜索页试试「灯塔」。`);
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => demo.close());
 }

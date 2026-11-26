@@ -21,7 +21,7 @@ Pagehaven is a **pure-static comic library, multi-mode reader, and browser-side 
 
 ## First Local Build & Preview
 
-After installing root dependencies, run `pnpm run demo` and open port 4321. Select **找作品** and filter titles by the alias `归航灯`, or search dialogue for `灯塔` to jump to its speech bubble. Turn the page and return home to try the resume link. In Codespaces use `pnpm run demo --host 0.0.0.0`.
+After installing root dependencies, run `pnpm run demo` and open port 4321. Select **找作品** and filter titles by the alias `归航灯`, or search dialogue for `灯塔` to jump to its speech bubble. Turn the page and return home to try the resume link. Pass `-- --range` (`pnpm run demo -- --range`) to try Worker + HTTP 206 chunked search locally. In Codespaces use `pnpm run demo -- --host 0.0.0.0`.
 
 ### 1. Install Dependencies & Initialize Configuration
 
@@ -33,7 +33,7 @@ pnpm run init
 pnpm run init -- --ui-lang en --title "My Archive" --domain manga.example.com --image-host img.example.com --target edgeone --dry-run
 ```
 
-To adjust branding, logo, theme presets (`paper`, `ocean`, `plum`), or feature toggles in a local browser UI:
+To adjust branding, logo, theme presets (`paper`, `ocean`, `plum`), or feature toggles (including `range_search`) in a local browser UI:
 
 ```sh
 pnpm run customize

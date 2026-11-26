@@ -52,7 +52,7 @@ pnpm install --frozen-lockfile
 pnpm run demo
 ```
 
-打开 `http://localhost:4321` 阅读两页短篇《潮汐手记》。在搜索页点「找作品」，输入别名「归航灯」可找到这部作品；搜索台词「灯塔」会定位到第一页的气泡。翻到第二页后回首页，点击「继续阅读」即可回到第二页。图片与 SQLite 都由本地端口提供。Codespaces 中运行 `pnpm run demo --host 0.0.0.0`，打开转发端口 4321 即可。
+打开 `http://localhost:4321` 阅读两页短篇《潮汐手记》。在搜索页点「找作品」，输入别名「归航灯」可找到这部作品；搜索台词「灯塔」会定位到第一页的气泡。翻到第二页后回首页，点击「继续阅读」即可回到第二页。图片与 SQLite 都由本地端口提供；加 `-- --range`（`pnpm run demo -- --range`）可在本地直接体验 Worker + HTTP 206 按块检索。Codespaces 中运行 `pnpm run demo -- --host 0.0.0.0`，打开转发端口 4321 即可。
 
 用自己的 `data/` 构建站点时，运行 `pnpm run build`、`pnpm run check`，再用 `pnpm --filter @gallery/site run preview` 预览。
 

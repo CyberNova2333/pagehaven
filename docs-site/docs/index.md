@@ -21,7 +21,7 @@
 
 ## 第一次本地跑通
 
-安装根依赖后，运行 `pnpm run demo` 即可阅读《潮汐手记》。打开端口 4321，点「找作品」后输入「归航灯」，或在台词搜索中输入「灯塔」。后者直接定位到漫画气泡；翻页后可从首页续读。Codespaces 使用 `pnpm run demo --host 0.0.0.0`。
+安装根依赖后，运行 `pnpm run demo` 即可阅读《潮汐手记》。打开端口 4321，点「找作品」后输入「归航灯」，或在台词搜索中输入「灯塔」。后者直接定位到漫画气泡；翻页后可从首页续读。加 `-- --range`（`pnpm run demo -- --range`）可直接在本地以 HTTP 206 分块模式体验按块检索。Codespaces 使用 `pnpm run demo -- --host 0.0.0.0`。
 
 ### 1. 安装依赖与初始化配置
 
@@ -33,7 +33,7 @@ pnpm run init
 pnpm run init -- --title "我的漫画馆" --domain manga.example.com --image-host img.example.com --target edgeone --dry-run
 ```
 
-如需在浏览器中直观调整名称、Logo、色调预设（`paper` / `ocean` / `plum`）或文字层/增强分页开关，可运行本地配置器：
+如需在浏览器中直观调整名称、Logo、色调预设（`paper` / `ocean` / `plum`）或文字层/增强分页/按块检索开关，可运行本地配置器：
 
 ```sh
 pnpm run customize

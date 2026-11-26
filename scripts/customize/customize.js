@@ -18,8 +18,8 @@ let revision;
 let busy = false;
 let dirty = false;
 let logoSource = '';
-const names = ['title', 'logo', 'tagline', 'theme', 'accent', 'font', 'showSearch', 'showLibrary', 'textLayer', 'enhancedReader'];
-const booleans = new Set(['showSearch', 'showLibrary', 'textLayer', 'enhancedReader']);
+const names = ['title', 'logo', 'tagline', 'theme', 'accent', 'font', 'showSearch', 'showLibrary', 'rangeSearch', 'textLayer', 'enhancedReader'];
+const booleans = new Set(['showSearch', 'showLibrary', 'rangeSearch', 'textLayer', 'enhancedReader']);
 
 function message(text, error = false) {
   status.textContent = text;
@@ -49,7 +49,7 @@ function update() {
   picker.value = accent || THEMES[settings.theme]?.accent || '#0c5cab';
   document.querySelector('#preview-title').textContent = settings.title || '你的站点';
   document.querySelector('#preview-tagline').textContent = settings.tagline;
-  for (const [name, id] of [['showLibrary', 'library'], ['showSearch', 'search'], ['textLayer', 'text-layer'], ['enhancedReader', 'enhanced-reader']]) document.querySelector(`#preview-${id}`).hidden = !settings[name];
+  for (const [name, id] of [['showLibrary', 'library'], ['showSearch', 'search'], ['textLayer', 'text-layer'], ['enhancedReader', 'enhanced-reader'], ['rangeSearch', 'range-search']]) document.querySelector(`#preview-${id}`).hidden = !settings[name];
   if (logoSource !== settings.logo) {
     logoSource = settings.logo;
     const img = document.querySelector('#preview-logo');

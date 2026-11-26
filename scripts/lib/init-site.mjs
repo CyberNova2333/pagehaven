@@ -13,13 +13,16 @@ export const SETUP_TARGETS = ['none', ...RELEASE_TARGETS];
 const FIELDS = {
   title: ['site', 'title'], domain: ['site', 'domain'], 'site-lang': ['site', 'lang'],
   'image-host': ['images', 'hosts'], project: ['deploy', 'cloudflare', 'project'],
+  'range-search': ['features', 'range_search'],
   'text-layer': ['features', 'text_layer'], 'enhanced-reader': ['features', 'comimi_reader'],
   'platform-config': ['features', 'platform_config'],
 };
-const BOOLEAN_FIELDS = new Set(['text-layer', 'enhanced-reader', 'platform-config']);
+const BOOLEAN_FIELDS = new Set(['range-search', 'text-layer', 'enhanced-reader', 'platform-config']);
 export const say = (locale, zh, en) => locale === 'en' ? en : zh;
 
-export function parseInitArgs(args) {
+export function parseInitArgs(rawArgs) {
+  // pnpm run init -- ... 会把字面量 "--" 原样传给脚本，兼容剥离单个前导分隔符。
+  const args = rawArgs[0] === '--' ? rawArgs.slice(1) : rawArgs;
   const options = Object.fromEntries(Object.keys(FIELDS).map((name) => [name, { type: 'string', ...(name === 'image-host' ? { multiple: true } : {}) }]));
   const { values } = parseArgs({ args, options: {
     ...options, config: { type: 'string' }, target: { type: 'string' },

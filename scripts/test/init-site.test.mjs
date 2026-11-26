@@ -66,6 +66,7 @@ test('init --write：备份原文件，只更改选定字段，保留注释和�
   const expected = structuredClone(parseSiteConfig(custom));
   expected.site = { ...expected.site, title: '新书库 # 1', domain: 'gallery.unit-fixture.org', lang: 'en' };
   expected.images.hosts = ['images.unit-fixture.org', 'backup.unit-fixture.org'];
+  expected.features.range_search = true;
   expected.features.text_layer = false;
   expected.features.comimi_reader = true;
   expected.features.platform_config = false;
@@ -73,7 +74,7 @@ test('init --write：备份原文件，只更改选定字段，保留注释和�
   const result = run(ws, [
     '--title', expected.site.title, '--domain', 'GALLERY.UNIT-FIXTURE.ORG', '--site-lang', 'en',
     '--image-host', expected.images.hosts[0], '--image-host', expected.images.hosts[1],
-    '--text-layer', 'false', '--enhanced-reader', 'true', '--platform-config', 'false',
+    '--range-search', 'true', '--text-layer', 'false', '--enhanced-reader', 'true', '--platform-config', 'false',
     '--target', 'cloudflare', '--project', 'sample-library', '--write',
   ]);
   assert.equal(result.status, 0, result.output);
@@ -81,6 +82,7 @@ test('init --write：备份原文件，只更改选定字段，保留注释和�
   assert.deepEqual(parseSiteConfig(saved), expected);
   assert.match(saved, /# Owner setup note/);
   assert.match(saved, /# Owner title note/);
+  assert.match(result.output, /features\.range_search/);
   assert.match(result.output, /发布时仍需.*手动选择目标/);
   const backups = await readdir(ws.backupDir);
   assert.equal(backups.length, 1);
@@ -110,6 +112,7 @@ test('init 错误参数或非法字段非零退出，不写文件或备份', asy
     ['--image-host', 'images.example.org', '--image-host', 'IMAGES.EXAMPLE.ORG', '--write'],
     ['--image-host', 'a.example.org', '--image-host', 'b.example.org', '--image-host', 'c.example.org', '--write'],
     ['--text-layer', 'yes', '--write'],
+    ['--range-search', 'yes', '--write'],
     ['--title', '  ', '--write'],
     ['--target', 'unknown', '--write'],
     ['--search-function', 'true', '--write'],
@@ -130,9 +133,10 @@ test('init 非 TTY 无参数直接报用法，help 无须有效配置并支持�
   assert.notEqual(noInput.status, 0);
   assert.match(noInput.output, /非交互环境.*参数/);
   for (const [locale, expected] of [['zh', /站点初始化/], ['en', /Pagehaven · Site setup/]]) {
-    const result = run(ws, ['--ui-lang', locale, '--help'], { explicitConfig: false, env: { CONFIG_FILE: missing } });
+    const result = run(ws, ['--', '--ui-lang', locale, '--help'], { explicitConfig: false, env: { CONFIG_FILE: missing } });
     assert.equal(result.status, 0, result.output);
     assert.match(result.output, expected);
+    assert.match(result.output, /--range-search/);
     assert.match(result.output, /--write/);
   }
   assert.deepEqual(await readdir(ws.dir), ['site.config.yaml']);

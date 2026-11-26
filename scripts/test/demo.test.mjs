@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chromium } from 'playwright';
-import { startDemo } from '../demo.mjs';
+import { parseByteRange, parseDemoArgs, startDemo } from '../demo.mjs';
 
 test('本地样本站：手机视口从台词跳到气泡，翻页后由首页续读', { timeout: 120_000 }, async (t) => {
   const demo = await startDemo({ port: 0 });
@@ -213,4 +213,76 @@ test('手机长条阅读：途中查看页码、保留跳页草稿，并从气�
   await page.waitForFunction(() => Math.abs(globalThis.document.getElementById('p2').getBoundingClientRect().top -
     globalThis.document.querySelector('.topbar').getBoundingClientRect().bottom) <= 1);
   assert.match(await summary.innerText(), /第 2 \/ 2 页/);
+});
+
+test('parseByteRange：解析标准单段字节区间并拒绝越界与非法头', () => {
+  assert.deepEqual(parseByteRange('bytes=0-0', 100), { start: 0, end: 0 });
+  assert.deepEqual(parseByteRange('bytes=10-500', 100), { start: 10, end: 99 });
+  assert.deepEqual(parseByteRange('bytes=90-', 100), { start: 90, end: 99 });
+  assert.deepEqual(parseByteRange('bytes=-15', 100), { start: 85, end: 99 });
+  assert.deepEqual(parseByteRange('bytes=100-120', 100), { invalid: true });
+  assert.deepEqual(parseByteRange('bytes=20-10', 100), { invalid: true });
+  assert.deepEqual(parseByteRange('bytes=-0', 100), { invalid: true });
+  assert.equal(parseByteRange('bytes=0-1, 2-3', 100), null);
+  assert.equal(parseByteRange(undefined, 100), null);
+});
+
+test('parseDemoArgs：支持 --range 与 pnpm 透传的前导 --，拒绝非法端口', () => {
+  assert.deepEqual(parseDemoArgs([]), { host: '127.0.0.1', port: 4321, range: false, help: false });
+  assert.deepEqual(parseDemoArgs(['--', '--range', '--host', '0.0.0.0', '--port', '4399']), {
+    host: '0.0.0.0',
+    port: 4399,
+    range: true,
+    help: false,
+  });
+  assert.throws(() => parseDemoArgs(['--port', '70000']), /--port/);
+});
+
+test('本地样本站 --range：Worker 通过 HTTP 206 分块检索台词并定位气泡，不整库下载', { timeout: 120_000 }, async (t) => {
+  const demo = await startDemo({ port: 0, rangeSearch: true });
+  t.after(demo.close);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const origin = 'http://127.0.0.1:' + demo.port;
+  const external = [];
+  const failures = [];
+  const dbResponses = [];
+  let chunksStatus = null;
+  page.on('pageerror', (error) => failures.push(error.message));
+  page.on('response', (res) => {
+    const url = res.url();
+    if (url.endsWith('.chunks.json')) chunksStatus = res.status();
+    if (url.endsWith('.sqlite')) {
+      dbResponses.push({
+        method: res.request().method(),
+        status: res.status(),
+        contentRange: res.headers()['content-range'] ?? null,
+      });
+    }
+  });
+  await page.route('**/*', (route) => {
+    if (new URL(route.request().url()).origin === origin) return route.continue();
+    external.push(route.request().url());
+    return route.abort();
+  });
+
+  await page.goto(origin + '/search/');
+  await page.locator('#search-input').fill('灯塔');
+  await page.locator('#search-form button').click();
+  await page.locator('#search-results a').first().waitFor();
+  assert.equal(chunksStatus, 200, '应先拉取并校验 .chunks.json');
+  assert.ok(dbResponses.some((r) => r.method === 'GET' && r.status === 206 && r.contentRange), '应通过 HTTP 206 分块读取 .sqlite');
+  assert.equal(
+    dbResponses.filter((r) => r.method === 'GET' && r.status === 200).length,
+    0,
+    'Range 模式下不应发生整库 GET 200 下载',
+  );
+
+  await page.locator('#search-results a').first().click();
+  assert.equal(new URL(page.url()).hash, '#p1b0');
+  await page.locator('#p1b0.hl').waitFor();
+  assert.equal(await page.locator('#p1b0').innerText(), '今晚，灯塔会亮吗？');
+  assert.deepEqual(external, []);
+  assert.deepEqual(failures, []);
 });

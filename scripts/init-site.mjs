@@ -18,6 +18,7 @@ function help(locale) {
 --target <目标>                      none | cloudflare | edgeone | github | workers | esa；仅配置引导
 --project <名称>                     Cloudflare Pages 项目名
 --site-lang <语言>                   HTML 语言标记，不翻译网站界面
+--range-search <true|false>          Worker 按块检索（需 CDN 支持 206 与 CORS）
 --text-layer <true|false>            文字层
 --enhanced-reader <true|false>       可选增强分页
 --platform-config <true|false>      平台配置文件
@@ -33,6 +34,7 @@ function help(locale) {
 --target <target>                    none | cloudflare | edgeone | github | workers | esa; setup guidance only
 --project <name>                     Cloudflare Pages project name
 --site-lang <language>               HTML language tag; does not translate the website
+--range-search <true|false>          Worker HTTP Range search (requires CDN 206 & CORS)
 --text-layer <true|false>            Text overlays
 --enhanced-reader <true|false>       Optional enhanced pagination
 --platform-config <true|false>      Platform configuration files
@@ -54,6 +56,7 @@ function summary(plan, file, locale) {
   if (plan.target === 'github') console.log(say(locale, '请在部署密钥中配置发布仓库与令牌，并将 Pages 来源设为 gh-pages 根目录。', 'Configure the publishing repository and token in deployment secrets, with Pages sourced from the gh-pages root.'));
   if (plan.target === 'workers') console.log(say(locale, '请在部署密钥中配置账号、令牌、独立生产和预览 Worker 名称及对应验证地址。', 'Configure the account, token, separate production and preview Worker names, and verification URLs in deployment secrets.'));
   if (plan.target === 'esa') console.log(say(locale, '请核对 ESA 套餐资格，在部署密钥中配置项目及验证地址；每个项目最多 2,000 个静态文件。', 'Check ESA plan eligibility and configure project credentials and verification URLs in deployment secrets; each project allows at most 2,000 static files.'));
+  if (plan.config.features.range_search) console.log(say(locale, '已启用按块检索（features.range_search）；上线前请核对 CDN 对 db/* 的跨域 206 Range 响应并完整重建。', 'HTTP Range search (features.range_search) is enabled; verify cross-origin 206 Range responses on db/* and run a full rebuild.'));
   if (!plan.productionDomainsReady) console.log(say(locale, '当前示例域名可用于构建预览；生产发布前需更换站点及图片域名。', 'The current example domains support build previews; replace site and image hostnames before production deployment.'));
   console.log(say(locale, '初始化只编辑配置，不创建平台资源或发布站点。', 'Setup only edits configuration; it does not create hosted resources or deploy the site.'));
 }
@@ -88,6 +91,7 @@ export async function main(args = process.argv.slice(2)) {
         domain: await ask('站点域名（不含协议）', 'Site hostname (no protocol)', current.site.domain),
         'image-host': (await ask('图片域名（最多两个，逗号分隔）', 'Image hosts (up to two, comma-separated)', current.images.hosts.join(', '))).split(','),
         'site-lang': await ask('HTML 语言标记（不翻译界面）', 'HTML language tag (does not translate the UI)', current.site.lang),
+        'range-search': await ask('按块检索，需 CDN 支持 206 与 CORS (true/false)', 'HTTP Range search, requires CDN 206 & CORS (true/false)', current.features.range_search),
         'text-layer': await ask('文字层 (true/false)', 'Text overlays (true/false)', current.features.text_layer),
         'enhanced-reader': await ask('增强分页 (true/false)', 'Enhanced pagination (true/false)', current.features.comimi_reader),
         'platform-config': await ask('平台配置文件 (true/false)', 'Platform configuration files (true/false)', current.features.platform_config),
