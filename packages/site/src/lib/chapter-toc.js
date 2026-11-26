@@ -2,7 +2,7 @@
 // This file is part of Pagehaven · 页间 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // 完整目录只在打开时读取作品索引；HTML 保留静态目录链接，失败不妨碍继续阅读。
 import { createStorageRefresh } from './storage-refresh.js';
-import { parseProgressRecord, progressForChapter, PROGRESS_PREFIX } from './reading-progress.js';
+import { parseProgressRecord, progressForChapter, PROGRESS_PREFIX, resumeHref } from './reading-progress.js';
 const ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const isId = (value) => typeof value === 'string' && ID.test(value);
 const PAGE_SIZE = 100;
@@ -113,7 +113,7 @@ export function mountChapterToc(toc, { fetcher, timeoutMs = 15000, getStorage } 
     try {
       const record = parseProgressRecord(storage.getItem(PROGRESS_PREFIX + row.key));
       const progress = progressForChapter(record, row);
-      return progress?.n ? { state: 'started', page: progress.n } : { state: 'new' };
+      return progress?.n ? { state: 'started', page: progress.n, longOffset: progress.longOffset } : { state: 'new' };
     } catch { return { state: 'unavailable' }; }
   }
   function refreshProgress(selectCurrent = false) {
@@ -162,7 +162,7 @@ export function mountChapterToc(toc, { fetcher, timeoutMs = 15000, getStorage } 
       const issue = doc.createElement('small');
       const indicator = doc.createElement('span');
       const record = progress.get(row.key) ?? { state: 'unavailable' };
-      link.href = record.state === 'started' ? `${row.url}#p${record.page}` : row.url;
+      link.href = record.state === 'started' ? resumeHref(row.url, record.page, record.longOffset) : row.url;
       link.dataset.tocChapterKey = row.key;
       link.textContent = row.title;
       issue.textContent = row.issue;

@@ -473,6 +473,65 @@ test('手机长条书签：在当前画面收藏，滚动后仍将备注保存�
   assert.equal(await page.locator('[data-bookmark-toggle]').getAttribute('aria-pressed'), 'true');
 });
 
+test('手机长条高图：刷新、后退和换宽度续读都回到图内停留处，页码深链仍到页首', { timeout: 120_000 }, async (t) => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'pagehaven-tall-pages-'));
+  t.after(() => rm(dataDir, { recursive: true, force: true }));
+  await cp(new URL('../demo/data/', import.meta.url), dataDir, { recursive: true });
+  const meta = join(dataDir, 'meta/beacon.yaml');
+  await writeFile(meta, (await readFile(meta, 'utf8')).replaceAll('"h": 1080', '"h": 12800'));
+  const demo = await startDemo({ port: 0, dataDir });
+  t.after(demo.close);
+  const browser = await chromium.launch({ args: ['--disable-features=BackForwardCache'] });
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  await page.addInitScript(() => globalThis.localStorage.setItem('gallery:reader:settings', JSON.stringify({ mode: 'long' })));
+  const origin = 'http://127.0.0.1:' + demo.port;
+  const chapter = '/beacon/v1/signal/';
+  const image = page.locator('#p2 img');
+  async function scrollToArt(fraction) {
+    await image.evaluate((img, ratio) => {
+      const rect = img.getBoundingClientRect();
+      globalThis.scrollBy(0, rect.top + rect.height * ratio - globalThis.document.querySelector('.topbar').getBoundingClientRect().bottom);
+    }, fraction);
+    await waitForArt(fraction);
+  }
+  function waitForArt(fraction) {
+    return page.waitForFunction((ratio) => {
+      const doc = globalThis.document;
+      const rect = doc.querySelector('#p2 img')?.getBoundingClientRect();
+      return rect && Math.abs(doc.querySelector('.topbar').getBoundingClientRect().bottom - rect.top - rect.height * ratio) < 2;
+    }, fraction);
+  }
+  await page.goto(origin + chapter + '#p2');
+  await page.waitForFunction(() => Math.abs(globalThis.document.getElementById('p2').getBoundingClientRect().top -
+    globalThis.document.querySelector('.topbar').getBoundingClientRect().bottom) <= 1);
+  await scrollToArt(0.57);
+  await page.reload();
+  await waitForArt(0.57);
+  await page.goto(origin);
+  const resume = page.locator('#continue-list a');
+  assert.equal(await resume.getAttribute('href'), chapter + '?resume#p2');
+  const other = await context.newPage();
+  await other.goto(origin + chapter + '#p1b0');
+  await other.locator('#p1b0.hl').waitFor();
+  await other.close();
+  await page.goBack();
+  await waitForArt(0.57);
+  await page.goto(origin);
+  await page.setViewportSize({ width: 430, height: 780 });
+  await resume.tap();
+  await waitForArt(0.57);
+  assert.equal(page.url(), origin + chapter + '#p2');
+  await page.goto(origin + '/beacon/');
+  assert.equal(await page.locator('#start-reading').getAttribute('href'), chapter + '?resume#p2');
+  await page.goto(origin + '/library/');
+  assert.equal(await page.locator('[data-history-action="read"]').getAttribute('href'), chapter + '?resume#p2');
+  await page.goto(origin + chapter + '#p2');
+  await page.waitForFunction(() => Math.abs(globalThis.document.getElementById('p2').getBoundingClientRect().top -
+    globalThis.document.querySelector('.topbar').getBoundingClientRect().bottom) <= 1);
+});
+
 test('parseByteRange：解析标准单段字节区间并拒绝越界与非法头', () => {
   assert.deepEqual(parseByteRange('bytes=0-0', 100), { start: 0, end: 0 });
   assert.deepEqual(parseByteRange('bytes=10-500', 100), { start: 10, end: 99 });

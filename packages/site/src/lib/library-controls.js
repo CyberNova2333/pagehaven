@@ -2,6 +2,7 @@
 // This file is part of Pagehaven · 页间 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 import { createLibraryStore, readReadingProgress, LIBRARY_PREFIX, READING_STATUSES } from './library.js';
 import { createStorageRefresh } from './storage-refresh.js';
+import { resumeHref } from './reading-progress.js';
 
 const ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const TEMPORARY_NOTE = '浏览器未允许保存书架，本页操作仅临时保留；离开或刷新页面后可能丢失。';
@@ -204,7 +205,7 @@ export function mountLibrary(root, options = {}) {
     if (chapter) {
       const read = element('a', 'btn btn-primary', progress ? '继续阅读 →' : '开始阅读 →');
       read.dataset.libraryAction = 'read';
-      read.href = chapter.url + (progress ? `#p${progress.n}` : '');
+      read.href = progress ? resumeHref(chapter.url, progress.n, progress.longOffset) : chapter.url;
       actions.append(read);
     }
     const remove = element('button', 'btn', '移出书架');
@@ -246,7 +247,7 @@ export function mountLibrary(root, options = {}) {
     const heading = element('h3');
     const read = element('a', '', `${series.title} · ${chapter.title}`);
     read.dataset.historyAction = 'read';
-    read.href = `${chapter.url}#p${n}`;
+    read.href = resumeHref(chapter.url, n, item.longOffset);
     heading.append(read);
     row.append(heading, element('p', 'muted', `${issue.title} · 第 ${n} / ${chapter.pages} 页`));
     const date = new Date(ts);

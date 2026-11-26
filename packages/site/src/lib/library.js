@@ -115,11 +115,10 @@ export function readReadingProgress(catalog, storage) {
         catch { limited = true; continue; }
         const progress = progressForChapter(parseProgressRecord(raw), chapter);
         if (!progress) continue;
-        const n = progress.n ?? 1;
-        const ts = progress.ts;
-        rows.push({ series, issue, chapter, n, ts });
+        const entry = { ...progress, chapter, n: progress.n ?? 1 };
+        rows.push({ series, issue, ...entry });
         const best = latest.get(series.id);
-        if (!best || ts >= best.ts) latest.set(series.id, { chapter, n, ts });
+        if (!best || entry.ts >= best.ts) latest.set(series.id, entry);
       }
     }
   }

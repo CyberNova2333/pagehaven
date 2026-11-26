@@ -11,6 +11,7 @@ export function parseProgressRecord(raw) {
     url: value.url,
     n: Number.isSafeInteger(value.n) && value.n > 0 ? value.n : null,
     ts: Number.isFinite(value.ts) && value.ts >= 0 ? value.ts : 0,
+    longOffset: Number.isInteger(value.longOffset) && value.longOffset > 0 && value.longOffset < 10000 ? value.longOffset : 0,
   };
 }
 
@@ -18,5 +19,13 @@ export function parseProgressRecord(raw) {
 export function progressForChapter(record, chapter) {
   if (!record || !chapter || record.url !== chapter.url) return null;
   const pages = Array.isArray(chapter.pages) ? chapter.pages.length : chapter.pages;
-  return { n: record.n === null ? null : Math.min(pages, record.n), ts: record.ts };
+  const n = record.n === null ? null : Math.min(pages, record.n);
+  const progress = { n, ts: record.ts };
+  if (n && n === record.n && record.longOffset) progress.longOffset = record.longOffset;
+  return progress;
+}
+
+// 续读入口才使用本机图内位置。分享地址或在别的设备打开时，原生页码锚点仍然有效。
+export function resumeHref(url, n, longOffset) {
+  return url + (longOffset ? '?resume' : '') + '#p' + n;
 }

@@ -10,7 +10,7 @@ const script = /<script is:inline>\s*([\s\S]*?)<\/script>/.exec(source)?.[1];
 assert.ok(script, '阅读器内联脚本必须存在');
 
 function readerFixture({
-  mode = 'single', dir = 'ltr', saved = 1, savedUrl, hash = '', total = 6,
+  mode = 'single', dir = 'ltr', saved = 1, savedUrl, savedOffset, hash = '', search = '', total = 6,
   pageHeight = 1000, pageGap = 0, readerTop = 100, viewportHeight = 800,
   documentHeight, readyState = 'complete',
 } = {}) {
@@ -76,6 +76,7 @@ function readerFixture({
     page.img = img;
     page.querySelector = (selector) => selector === 'img' ? img : null;
     page.getBoundingClientRect = () => ({ top: readerTop + i * (pageHeight + pageGap) - window.scrollY, left: 0, width: 1000, height: pageHeight });
+    img.getBoundingClientRect = () => page.getBoundingClientRect();
     page.scrollIntoView = () => {
       scrolls.push(page.id);
       scrollTo(readerTop + i * (pageHeight + pageGap) - 64);
@@ -89,11 +90,17 @@ function readerFixture({
   nodes.get('toc').hidden = true;
   settings.hidden = true;
 
-  const location = { hash };
-  const history = { replaceState(_state, _title, url) { location.hash = url; } };
+  const location = { hash, search };
+  const history = { replaceState(state, _title, url) {
+    this.state = state;
+    if (url !== undefined) {
+      location.hash = url.includes('#') ? url.slice(url.indexOf('#')) : '';
+      if (!url.startsWith('#')) location.search = '';
+    }
+  } };
   const data = new Map([
     ['gallery:reader:settings', JSON.stringify({ mode, dir, brightness: 100 })],
-    ['gallery:progress:sample/v/c', JSON.stringify({ n: saved, url: savedUrl })],
+    ['gallery:progress:sample/v/c', JSON.stringify({ n: saved, url: savedUrl, longOffset: savedOffset })],
   ]);
   const localStorage = {
     getItem: (key) => data.get(key) ?? null,
@@ -710,6 +717,45 @@ test('长条：离开页面前保存尚未执行下一帧的滚动，文末记�
   r.window.fire('scroll');
   r.flush();
   assert.equal(r.progress().n, 6);
+});
+
+test('长条高图在切到后台时记录图内位置，同一位置离开只写一次', () => {
+  const r = readerFixture({ mode: 'long', pageHeight: 5000 });
+  r.flush();
+  r.scrollTo(3100);
+  assert.equal(r.progress().longOffset, undefined);
+  r.document.hidden = true;
+  r.document.fire('visibilitychange');
+  assert.equal(r.progress().longOffset, 6000);
+  const writes = r.writes.length;
+  r.window.fire('pagehide');
+  assert.equal(r.writes.length, writes);
+  r.scrollTo(0);
+  r.window.fire('pagehide');
+  assert.equal(r.progress().longOffset, undefined);
+});
+
+test('只有长条续读采用合法的图内进度，页码和气泡链接各自定位', () => {
+  const saved = { mode: 'long', saved: 2, savedOffset: 6000, pageHeight: 5000 };
+  for (const options of [{}, { search: '?resume', hash: '#p2' }]) {
+    const r = readerFixture({ ...saved, ...options });
+    r.flush();
+    assert.equal(r.window.scrollY, 8100);
+    assert.equal(r.location.search, '');
+  }
+  for (const options of [{ hash: '#p2' }, { savedOffset: -5 }, { savedOffset: 10000 }, { savedOffset: '6000' },
+    { saved: 1, hash: '#p2', search: '?resume' }]) {
+    const r = readerFixture({ ...saved, ...options });
+    r.flush();
+    assert.equal(r.window.scrollY, 5036);
+  }
+  const mismatch = readerFixture({ ...saved, savedUrl: '/other/v/c/' });
+  mismatch.flush();
+  assert.equal(mismatch.window.scrollY, 0);
+  const hit = readerFixture({ ...saved, hash: '#p2b0', search: '?resume' });
+  hit.flush();
+  assert.equal(hit.nodes.get('p2b0').classList.contains('hl'), true);
+  assert.equal(hit.scrolls.at(-1), 'p2b0');
 });
 
 test('长条：判页标记到达页顶才换页，页间空隙归前页，首尾边界正确', () => {

@@ -57,6 +57,14 @@ test('首页：空目录不再显示已移除作品的旧阅读记录', () => {
   assert.deepEqual([...h.stored], h.before, '只过滤显示，不清空浏览器存储');
 });
 
+test('首页续读只为当前目录中的原页和有效图内位置生成续读链接', () => {
+  const url = '/sample/v/c1/';
+  for (const [n, longOffset, expected] of [[2, 5700, '?resume#p2'], [2, '5700', '#p2'], [2, 10000, '#p2'], [20, 5700, '#p4']]) {
+    const h = home({ urls: [url], records: [{ url, n, longOffset }] });
+    assert.equal(h.nodes.get('continue-list').firstElementChild.firstElementChild.href, url + expected);
+  }
+});
+
 test('首页跟随跨标签进度，同一话保留链接节点，清空后收起继续阅读', () => {
   const url = '/sample/v/c1/';
   const { win, stored, nodes } = home({ urls: [url] });
