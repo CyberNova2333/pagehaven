@@ -129,12 +129,12 @@ async function fakeApi(responses) {
   return { requests, host, env: { EDGEONE_API_ENDPOINT: `http://${host}/` }, close: () => new Promise((resolve) => server.close(resolve)) };
 }
 
-test('purge：没凭据 → 提示并退出 0；默认目标是 manifest.json 的 CDN 地址；ESA 只留未实现提示', async () => {
+test('purge：没凭据 → 提示并退出 0；默认目标是 manifest.json 的 CDN 地址；ESA 同样缺凭据跳过', async () => {
   const r = await run([], {});
   assert.equal(r.status, 0, r.out);
   assert.match(r.out, /缺 EDGEONE_SECRET_ID \/ EDGEONE_SECRET_KEY \/ EDGEONE_ZONE_ID/);
   assert.ok(r.out.includes(`https://${HOST}/db/manifest.json`), r.out);
-  assert.match(r.out, /ESA.*未实现.*ESA_\*/);
+  assert.match(r.out, /未清 ESA 缓存：缺 ESA_ACCESS_KEY_ID \/ ESA_ACCESS_KEY_SECRET \/ ESA_SITE_ID/);
   // 缺一个也算缺
   const r2 = await run([], { EDGEONE_SECRET_ID: 'x', EDGEONE_SECRET_KEY: 'y' });
   assert.equal(r2.status, 0, r2.out);
@@ -198,8 +198,8 @@ test('purge：真发请求——头与签名对得上正文；接口报错退 1�
     assert.match(r.out, /req-2/);
   });
 
-  await t.test('--prefix 与多目标 → purge_prefix；EDGEONE_API_REGION 进 X-TC-Region', async () => {
-    const r = await run(['--prefix', 'https://img.example.org/db/', 'https://img.example.org/img/sample/'], { ...CREDS, ...api.env, EDGEONE_API_REGION: 'ap-shanghai' });
+  await t.test('--prefix 与多目标 → purge_prefix；EDGEONE_API_REGION 进 X-TC-Region（兼容 pnpm 前导 --）', async () => {
+    const r = await run(['--', '--prefix', 'https://img.example.org/db/', 'https://img.example.org/img/sample/'], { ...CREDS, ...api.env, EDGEONE_API_REGION: 'ap-shanghai' });
     assert.equal(r.status, 0, r.out);
     const req = api.requests[2];
     assert.deepEqual(JSON.parse(req.body), { ZoneId: 'zone-test', Type: 'purge_prefix', Targets: ['https://img.example.org/db/', 'https://img.example.org/img/sample/'] });
