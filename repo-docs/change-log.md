@@ -532,3 +532,13 @@ Synced through 50761dbdb974a6a7fa3e22969372b1c83c1a8bcc（验收包含本次未�
 `pnpm test` 共 827 项通过，0 失败，0 跳过。样本数据的 `pnpm run build` 完成，生成 49 个静态文件。对同一产物运行 `DEPLOY_TARGET=all pnpm run check` 通过。
 
 Synced through 50761dbdb974a6a7fa3e22969372b1c83c1a8bcc（本地验收包含工作树内的搜索历史和话内查找面板改动）。
+
+## 2026-11-26 · 先加载读者正在看的漫画页
+
+在十页本地样章用手机 Chromium 冷缓存打开 `#p5`，原先单页模式先请求第 6、7 页，最后才请求第 5 页。调整后，第 5 页首先以高优先级请求，加载成功后才以低优先级预读第 6 页。
+
+双页模式下，暂缓第 6 页的响应，即使第 5 页已加载，浏览器也只请求这两张。放行第 6 页后才请求第 7、8 页。单页的慢响应路径已加入浏览器回归，双页失败后重试、快速跳页以及返回已加载页由阅读器测试覆盖。
+
+`pnpm test` 共 830 项通过，0 失败，0 跳过。样本数据的 `pnpm run build` 生成 49 个静态文件，针对这套产物的 `DEPLOY_TARGET=all pnpm run check` 通过。另在禁用 JavaScript 的 Chromium 中打开同一十页样章，第 5 页图片可正常浏览。
+
+Synced through 7d5625d916647e1db71146a5df1ac60a1acf6f68（本地验收包含本次图片加载顺序改动）。

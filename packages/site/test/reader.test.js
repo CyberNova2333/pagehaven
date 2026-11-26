@@ -72,6 +72,7 @@ function readerFixture({
     const page = element(`p${i + 1}`, 'SECTION');
     const img = element('', 'IMG');
     img.loading = 'lazy';
+    img.fetchPriority = 'auto';
     page.img = img;
     page.querySelector = (selector) => selector === 'img' ? img : null;
     page.getBoundingClientRect = () => ({ top: readerTop + i * (pageHeight + pageGap) - window.scrollY, left: 0, width: 1000, height: pageHeight });
@@ -490,6 +491,41 @@ for (const initial of [{ saved: 4 }, { saved: 1, hash: '#p4' }]) {
     assert.equal(r.progress().n, 4);
   });
 }
+
+test('双页：当前两张图都成功后才预读下一跨页，重试成功也能启动预读', () => {
+  const r = readerFixture({ mode: 'double', dir: 'rtl', hash: '#p4b0', total: 7 });
+  const images = r.pages.map((page) => page.img);
+  const priorities = () => images.map((img) => img.fetchPriority);
+  assert.deepEqual(priorities(), ['auto', 'auto', 'high', 'high', 'auto', 'auto', 'auto']);
+  assert.deepEqual(images.filter((img) => img.loading === 'eager'), images.slice(2, 4));
+
+  Object.assign(images[2], { complete: true, naturalWidth: 0 });
+  r.reader.fire('error', { target: images[2] });
+  Object.assign(images[3], { complete: true, naturalWidth: 800 });
+  r.reader.fire('load', { target: images[3] });
+  assert.equal(images[4].loading, 'lazy');
+  images[2].naturalWidth = 800;
+  r.reader.fire('load', { target: images[2] });
+  assert.deepEqual(priorities(), ['auto', 'auto', 'high', 'high', 'low', 'low', 'auto']);
+  assert.deepEqual(images.filter((img) => img.loading === 'eager'), images.slice(2, 6));
+
+  r.reader.galleryReader.showPage(7);
+  assert.deepEqual(priorities(), ['auto', 'auto', 'auto', 'auto', 'auto', 'auto', 'high']);
+  r.changeMode('long');
+  assert.ok(images.every((img) => img.loading === 'lazy' && img.fetchPriority === 'auto'));
+});
+
+test('单页：快速跳页后忽略旧图的加载事件，返回已加载页可立即预读', () => {
+  const r = readerFixture();
+  const images = r.pages.map((page) => page.img);
+  const api = r.reader.galleryReader;
+  api.showPage(4);
+  Object.assign(images[0], { complete: true, naturalWidth: 800 });
+  r.reader.fire('load', { target: images[0] });
+  assert.deepEqual(images.filter((img) => img.loading === 'eager'), [images[3]]);
+  api.showPage(1);
+  assert.deepEqual(images.map((img) => img.fetchPriority), ['high', 'low', 'auto', 'auto', 'auto', 'auto']);
+});
 
 test('长条：恢复保存页并滚动定位，全章图片仍保留 lazy', () => {
   const r = readerFixture({ mode: 'long', saved: 4 });

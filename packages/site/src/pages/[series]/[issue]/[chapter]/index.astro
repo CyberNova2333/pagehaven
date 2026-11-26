@@ -326,6 +326,8 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
       var cur = 1;
       // 长条滚动会单独更新 cur。切换模式时按上次实际标记的页清理。
       var markedPages = [];
+      var activeImages = [];
+      var lookaheadImages = [];
       var requestedPage = 1;
       var hl = null;
       var scrollFrame = 0;
@@ -647,14 +649,32 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
           updateProgress();
         });
       }
-      function warm(n) {
-        var p = pages[n - 1];
-        var img = p && p.querySelector('img');
-        if (img && img.loading === 'lazy') img.loading = 'eager';
-        var p2 = pages[n];
-        var img2 = p2 && p2.querySelector('img');
-        if (img2 && img2.loading === 'lazy') img2.loading = 'eager';
+      function pageImage(page) { return page.querySelector('img'); }
+      function setImagePriority(img, priority) {
+        var loading = priority === 'auto' ? 'lazy' : 'eager';
+        if (img.fetchPriority !== priority) img.fetchPriority = priority;
+        if (img.loading !== loading) img.loading = loading;
       }
+      function updatePageImages() {
+        var visible = settings.mode === 'long' || enhancement ? [] : markedPages.map(pageImage);
+        var ahead = [];
+        if (visible.length && visible.every(function (img) { return img.complete && img.naturalWidth > 0; })) {
+          var start = cur - 1 + visible.length;
+          ahead = pages.slice(start, start + visible.length).map(pageImage);
+        }
+        // 只检查旧、新的两个跨页。跳页或切换模式后释放已离开范围的图片优先级。
+        activeImages.concat(lookaheadImages).forEach(function (img) {
+          if (!visible.includes(img) && !ahead.includes(img)) setImagePriority(img, 'auto');
+        });
+        activeImages = visible;
+        lookaheadImages = ahead;
+        visible.forEach(function (img) { setImagePriority(img, 'high'); });
+        ahead.forEach(function (img) { setImagePriority(img, 'low'); });
+      }
+      // load 不冒泡。只在当前页成功后预读，旧请求晚到或图源重试不会抢先触发预读。
+      reader.addEventListener('load', function (event) {
+        if (activeImages.includes(event.target)) updatePageImages();
+      }, true);
       function saveProgress(n) {
         if (restoringLong) return;
         try {
@@ -710,7 +730,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
         if (!opts.keepHash) history.replaceState(null, '', '#p' + n);
         saveProgress(n);
         updateProgress();
-        if (settings.mode !== 'long') warm(n + 1);
+        updatePageImages();
         if (opts.scroll) {
           if (settings.mode === 'long') {
             if (topbar) reader.style.setProperty('--reader-header-height', topbar.getBoundingClientRect().height + 'px');

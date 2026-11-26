@@ -53,6 +53,43 @@ test('本地样本站：手机视口从台词跳到气泡，翻页后由首页�
   assert.deepEqual(failures, []);
 });
 
+test('手机单页：当前图片响应未到时，下一页不会抢先请求', { timeout: 120_000 }, async (t) => {
+  const demo = await startDemo({ port: 0 });
+  t.after(demo.close);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const requests = [];
+  page.on('request', (request) => {
+    if (request.url().endsWith('.webp')) requests.push(request.url());
+  });
+  const firstImage = '**/1-*.webp';
+  const gate = Promise.withResolvers();
+  await page.route(firstImage, async (route) => {
+    await gate.promise;
+    await route.continue();
+  });
+  const first = page.locator('#p1 img');
+  const second = page.locator('#p2 img');
+  try {
+    await Promise.all([
+      page.waitForRequest(firstImage),
+      page.goto('http://127.0.0.1:' + demo.port + '/beacon/v1/signal/', { waitUntil: 'domcontentloaded' }),
+    ]);
+    assert.equal(await first.evaluate((img) => img.fetchPriority), 'high');
+    assert.equal(await second.getAttribute('loading'), 'lazy');
+    assert.deepEqual(requests, [await first.evaluate((img) => img.src)]);
+  } finally {
+    gate.resolve();
+  }
+  await page.locator('#p2[data-image-state="loaded"]').waitFor({ state: 'attached' });
+  assert.deepEqual(requests, [await first.evaluate((img) => img.src), await second.evaluate((img) => img.src)]);
+  assert.equal(await second.evaluate((img) => img.fetchPriority), 'low');
+  await page.locator('#page-next').click();
+  assert.equal(await second.evaluate((img) => img.fetchPriority), 'high');
+  assert.equal(await first.getAttribute('loading'), 'lazy');
+});
+
 test('大书库手机搜索：首屏可搜台词，按需找作品，两处结果可用浏览器前进后退恢复', { timeout: 120_000 }, async (t) => {
   const demo = await startDemo({ port: 0 });
   t.after(demo.close);
