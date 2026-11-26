@@ -30,6 +30,8 @@
 
 首页精选作品的「开始阅读」直接打开第一话。读过这部作品后，首页主按钮和作品页都会显示最近读过的话名，点开即可续读。首页下方另列全站最近读过的三话，读了其他作品也能从主按钮找回精选作品的进度。其他标签翻页、页面重新可见或从后退缓存恢复时，入口会更新。清空这部作品的进度后，按钮恢复「开始阅读」。[继续阅读入口](../../packages/site/src/lib/continue-reading.js)
 
+本期目录按本卷的章节链接匹配阅读记录。卷首按钮打开本期最近读过的一话，每个话名也能回到该话上次的页码或长图位置。读过的章节会显示「读至第 2 页」或「已到末页」。尚无进度、无法读取本机存储或关闭 JavaScript 时，读者仍可按目录顺序从第一话开读。
+
 - **本地书架与阅读统计**：[书架页](../../packages/site/src/pages/library/index.astro) 与 [bookmarks.js](../../packages/site/src/lib/bookmarks.js) / [library.js](../../packages/site/src/lib/library.js) 管理想读/在读/已读状态、最近阅读（只展示当前目录仍存在的有效章节）、页码书签与单条最多 **200 字符** 的文字备注；页面固定输出 `noindex`。
 - **备份导入导出契约**：[阅读备份模块](../../packages/site/src/lib/reading-backup.js) 导出并严格校验 `format: 'pagehaven-reading-backup'`（`version: 1`）JSON 文件，限制体积 ≤ **5 MiB**、总记录 ≤ **20,000** 条，逐一校验普通对象原型、精确字段列表、合法 ID 与分页/备注上限，绝不读写未登记键或可执行内容。
 

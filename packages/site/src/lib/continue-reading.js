@@ -5,7 +5,8 @@ import { parseProgressRecord, progressForChapter, PROGRESS_PREFIX, resumeHref } 
 
 // 按记录里的完整 URL 匹配，兼容旧存储键。链接、标题和页数只取当前目录。
 function readProgress(win, catalog) {
-  const records = [];
+  const latest = new Map();
+  let best = null;
   try {
     const storage = win.localStorage;
     const count = storage.length;
@@ -16,11 +17,15 @@ function readProgress(win, catalog) {
         const record = parseProgressRecord(storage.getItem(key));
         const chapter = catalog.get(record?.url);
         const progress = progressForChapter(record, chapter);
-        if (progress) records.push({ chapter, href: resumeHref(chapter.url, progress.n ?? 1, progress.longOffset), ts: progress.ts });
+        if (!progress) continue;
+        const entry = { chapter, n: progress.n, href: resumeHref(chapter.url, progress.n ?? 1, progress.longOffset), ts: progress.ts };
+        const prev = latest.get(chapter.url);
+        if (!prev || entry.ts > prev.ts) latest.set(chapter.url, entry);
+        if (!best || entry.ts > best.ts) best = entry;
       } catch { /* 单条损坏或读取失败不影响后续记录。 */ }
     }
   } catch { /* 浏览器禁止访问存储时显示静态默认入口。 */ }
-  return records;
+  return { latest, best };
 }
 
 function watchProgress(win, chapters, controls, render) {
@@ -65,10 +70,31 @@ export function mountSeriesReading(win) {
   if (!link) return;
   const chapters = JSON.parse(doc.getElementById('series-chapters').textContent);
   const updateLink = readingLinkUpdater(link);
-  watchProgress(win, chapters, [link], (records) => {
-    let best = null;
-    for (const entry of records) if (!best || entry.ts > best.ts) best = entry;
+  watchProgress(win, chapters, [link], ({ best }) => updateLink(best));
+}
+
+export function mountIssueReading(win) {
+  const doc = win.document;
+  const list = doc.getElementById('issue-chapters');
+  const link = doc.getElementById('start-reading');
+  if (!list || !link) return;
+  // 直接使用静态目录，不再内嵌一份章节清单或请求作品索引。
+  const chapters = Array.from(list.querySelectorAll('a[data-pages]'), (row) => ({
+    url: row.getAttribute('href'), title: row.querySelector('.row-title').textContent, pages: Number(row.dataset.pages),
+    link: row, indicator: row.querySelector('.chapter-progress'),
+  }));
+  const updateLink = readingLinkUpdater(link);
+  let previous = new Map();
+  watchProgress(win, chapters, [link, list], ({ best, latest }) => {
     updateLink(best);
+    for (const chapter of chapters) {
+      const entry = latest.get(chapter.url);
+      const old = previous.get(chapter.url);
+      if (entry?.href === old?.href && entry?.n === old?.n) continue;
+      chapter.link.href = entry?.href ?? chapter.url;
+      chapter.indicator.textContent = !entry?.n ? '' : entry.n === chapter.pages ? '已到末页' : `读至第 ${entry.n} 页`;
+    }
+    previous = latest;
   });
 }
 
@@ -84,12 +110,7 @@ export function mountHomeReading(win) {
   const featured = doc.getElementById('start-reading');
   const updateFeatured = featured && readingLinkUpdater(featured);
   let rows = new Map();
-  watchProgress(win, chapters, featured ? [list, featured] : [list], (records) => {
-    const latest = new Map();
-    for (const entry of records) {
-      const prev = latest.get(entry.chapter.url);
-      if (!prev || entry.ts > prev.ts) latest.set(entry.chapter.url, entry);
-    }
+  watchProgress(win, chapters, featured ? [list, featured] : [list], ({ latest }) => {
     // 即使点下时记录刚被清除或挤出前三，原链接也不会用过期页码覆盖阅读器进度。
     for (const [url, row] of rows) {
       const entry = latest.get(url);

@@ -29,26 +29,34 @@ const showText = siteConfig.features.text_layer;
     <p class="muted head-meta">
       {series.title} · {issue.chapters.length} 话{issue.published ? ` · ${issue.published}` : ''}
     </p>
+    {issue.chapters.length > 0 &&
+      <a id="start-reading" class="btn btn-primary" href={issue.chapters[0].url}>开始阅读 →</a>}
   </section>
 
   <h2>话</h2>
-  <ul class="list">
+  <ul class="list" id="issue-chapters">
     {
       issue.chapters.map((c) => (
         <li>
-          <a href={c.url}>
+          <a href={c.url} data-pages={c.pages.length}>
             <span class="badge">{c.number}</span>
             <span class="row-title">{c.title}</span>
-            <small>{c.pages.length} 页{showText && c.hasText ? ' · 有台词' : ''}</small>
+            <small>{c.pages.length} 页{showText && c.hasText ? ' · 有台词' : ''}<span class="chapter-progress"></span></small>
           </a>
         </li>
       ))
     }
   </ul>
+  <script>
+    import { mountIssueReading } from '../../../lib/continue-reading.js';
+    mountIssueReading(window);
+  </script>
 </Base>
 
 <style>
   .page-head { margin-bottom: 1.2rem; }
   .head-meta { margin: 0; }
-  .row-title { flex: 1; min-width: 0; }
+  #start-reading { margin-top: 12px; max-width: 100%; overflow-wrap: anywhere; }
+  .row-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .chapter-progress:not(:empty) { display: block; color: var(--accent-fg); }
 </style>

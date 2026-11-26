@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { chromium } from 'playwright';
+import { parse, stringify } from 'yaml';
 import { parseByteRange, parseDemoArgs, startDemo } from '../demo.mjs';
 
 test('本地样本站：手机视口从台词跳到气泡，翻页后由首页续读', { timeout: 120_000 }, async (t) => {
@@ -83,6 +84,63 @@ test('首页精选作品：首次一键开读，从另一标签翻页后可直�
   await staticPage.getByRole('link', { name: '开始阅读' }).press('Enter');
   await staticPage.waitForURL(chapter);
   assert.equal(await staticPage.getByRole('img', { name: '晚潮 第 1 页' }).isVisible(), true);
+});
+
+test('本期目录：按话显示阅读页码，从本期最近一话续读，清空进度后恢复静态入口', { timeout: 120_000 }, async (t) => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'pagehaven-issue-reading-'));
+  t.after(() => rm(dataDir, { recursive: true, force: true }));
+  await cp(new URL('../demo/data/', import.meta.url), dataDir, { recursive: true });
+  const meta = join(dataDir, 'meta/beacon.yaml');
+  const series = parse(await readFile(meta, 'utf8'));
+  const issue = series.issues[0];
+  const first = issue.chapters[0];
+  issue.chapters.push({ id: 'return', number: 2, title: '归航', pages: [...first.pages, { ...first.pages[0], n: 3 }] });
+  series.issues.push({ id: 'v2', number: 2, title: '远海', chapters: [first] });
+  await writeFile(meta, stringify(series, { aliasDuplicateObjects: false }));
+  const demo = await startDemo({ port: 0, dataDir });
+  t.after(demo.close);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const origin = 'http://127.0.0.1:' + demo.port;
+  const volume = '/beacon/v1/';
+  const chapter = volume + 'return/';
+  const context = await browser.newContext({ viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true });
+  const catalog = await context.newPage();
+  await catalog.goto(origin + volume);
+  const action = catalog.locator('#start-reading');
+  const row = catalog.locator('#issue-chapters').getByRole('link', { name: /归航/ });
+  assert.equal(await action.getAttribute('href'), volume + 'signal/');
+  assert.equal(await row.getAttribute('href'), chapter);
+
+  const reader = await context.newPage();
+  await reader.goto(origin + chapter);
+  await reader.locator('#page-next').tap();
+  await row.getByText('读至第 2 页').waitFor();
+  assert.equal(await row.getAttribute('href'), chapter + '#p2');
+  await reader.goto(origin + '/beacon/v2/signal/');
+  await reader.locator('#p1.current').waitFor();
+  await action.tap();
+  await catalog.waitForURL(origin + chapter + '#p2');
+  await catalog.locator('#p2.current').waitFor();
+  await catalog.goBack();
+
+  // 旧键与当前键指向同一话，最新记录有效。旧页超出范围时回到现有末页。
+  await reader.evaluate((url) => globalThis.localStorage.setItem('gallery:progress:旧键',
+    JSON.stringify({ url, n: 99, ts: Date.now() + 1000 })), chapter);
+  await row.getByText('已到末页').waitFor();
+  assert.equal(await row.getAttribute('href'), chapter + '#p3');
+  await row.focus();
+  await reader.evaluate(() => globalThis.localStorage.clear());
+  await catalog.getByRole('link', { name: '开始阅读' }).waitFor();
+  assert.equal(await row.getAttribute('href'), chapter);
+  assert.equal(await row.locator('.chapter-progress').textContent(), '');
+  assert.equal(await row.evaluate((node) => node === node.ownerDocument.activeElement), true);
+
+  const staticPage = await browser.newPage({ javaScriptEnabled: false });
+  await staticPage.goto(origin + volume);
+  await staticPage.getByRole('link', { name: /归航/ }).press('Enter');
+  await staticPage.waitForURL(origin + chapter);
+  assert.equal(await staticPage.getByRole('img', { name: '归航 第 1 页' }).isVisible(), true);
 });
 
 test('手机单页：当前图片响应未到时，下一页不会抢先请求', { timeout: 120_000 }, async (t) => {
@@ -625,6 +683,12 @@ test('手机长条高图：刷新、后退和换宽度续读都回到图内停�
   assert.equal(await page.locator('#start-reading').getAttribute('href'), chapter + '?resume#p2');
   await page.goto(origin + '/library/');
   assert.equal(await page.locator('[data-history-action="read"]').getAttribute('href'), chapter + '?resume#p2');
+  await page.goto(origin + '/beacon/v1/');
+  const row = page.locator('#issue-chapters a');
+  assert.equal(await row.getAttribute('href'), chapter + '?resume#p2');
+  await row.tap();
+  await waitForArt(0.57);
+  await page.goto(origin + '/beacon/v1/');
   await page.goto(origin + chapter + '#p2');
   await page.waitForFunction(() => Math.abs(globalThis.document.getElementById('p2').getBoundingClientRect().top -
     globalThis.document.querySelector('.topbar').getBoundingClientRect().bottom) <= 1);
