@@ -117,9 +117,14 @@ export async function startDemo({ host = '127.0.0.1', port = 4321, rangeSearch =
       }
     });
     await new Promise((resolve, reject) => server.once('error', reject).listen(port, host, resolve));
-    return { port: server.address().port, close: async () => {
-      await new Promise((resolve) => server.close(resolve));
-      await rm(work, { recursive: true, force: true });
+    let closing;
+    return { port: server.address().port, close() {
+      // 浏览器可能留有尚未发出 HTTP 请求的预连接，退出预览时也要释放它。
+      closing ??= new Promise((resolve, reject) => {
+        server.close((error) => error ? reject(error) : resolve());
+        server.closeAllConnections();
+      }).then(() => rm(work, { recursive: true, force: true }));
+      return closing;
     } };
   } catch (error) {
     await rm(work, { recursive: true, force: true });

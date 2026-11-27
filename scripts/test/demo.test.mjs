@@ -3,11 +3,24 @@
 import assert from 'node:assert/strict';
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { connect } from 'node:net';
+import { once } from 'node:events';
 import { join } from 'node:path';
 import test from 'node:test';
 import { chromium } from 'playwright';
 import { parse, stringify } from 'yaml';
 import { parseByteRange, parseDemoArgs, startDemo } from '../demo.mjs';
+
+test('关闭本地预览会释放浏览器预连接，重复关闭可等待同一次清理', { timeout: 30_000 }, async (t) => {
+  const demo = await startDemo({ port: 0 });
+  const socket = connect(demo.port, '127.0.0.1');
+  t.after(() => { socket.destroy(); return demo.close(); });
+  await once(socket, 'connect');
+  const disconnected = once(socket, 'close');
+  const closing = demo.close();
+  assert.equal(demo.close(), closing);
+  await Promise.all([closing, disconnected]);
+});
 
 test('本地样本站：手机视口从台词跳到气泡，翻页后由首页续读', { timeout: 120_000 }, async (t) => {
   const demo = await startDemo({ port: 0 });
