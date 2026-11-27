@@ -33,7 +33,7 @@ Pagehaven 的所有设计与代码审查都绕不开 `AGENTS.md` 与 `docs/ARCHI
 
 `packages/site/src/lib/reading-backup.js` 严格审计导入文件：
 - **体积与条数硬限制**：最大 **5 MiB**（`5 * 1024 * 1024` B）与最多 **20,000** 条总记录；
-- **严格字段白名单**：仅认 `format: 'pagehaven-reading-backup'` 与 `version: 1`，逐条核验 `library`、`progress`、`bookmarks`、`notes`（单条备注最多 **200** 字符，原型仅允许普通字面量对象且检查所有键数量一致），不读取也不写入任何未登记 `localStorage` 键、URL 或可执行内容。
+- **严格字段白名单**：仅认 `format: 'pagehaven-reading-backup'` 与版本 1、2。v2 进度可带 `longOffset`（图高的万分比，整数 1–9999），逐条核验 `library`、`progress`、`bookmarks`、`notes`（单条备注最多 **200** 字符，原型仅允许普通字面量对象且检查所有键数量一致），不读取也不写入任何未登记 `localStorage` 键、URL 或可执行内容。
 
 ### 隐私与 SEO 隔离
 

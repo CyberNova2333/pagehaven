@@ -70,4 +70,4 @@ data/
 ### 深链定位与本地存储键约定
 
 - **页面与气泡深链**：`/<series>/<issue>/<chapter>/#p<n>` 跳转到第 `n` 页；`/<series>/<issue>/<chapter>/#p<n>b<i>` 打开阅读器文字层高亮提示第 `n` 页第 `i` 个气泡框；
-- **浏览器存储键**：书架状态（`gallery:library:*`）、阅读进度（`gallery:progress:*`）、书签（`gallery:favorites:*`）与备注（`gallery:note:*`，单条 ≤ 200 字）、增强分页开关（`gallery:reader:enhanced`）、深浅主题偏好（`gallery:color-scheme`）均受各自模块与 `pagehaven-reading-backup` v1（5 MiB / 20,000 条）备份契约约束。
+- **阅读备份**包含书架状态（`gallery:library:*`）、阅读进度（`gallery:progress:*`）、书签（`gallery:favorites:*`）与备注（`gallery:bookmark-note:*`，单条最多 200 字符）。含图内位置时导出 v2，其余沿用 v1。阅读模式与主题偏好由各设备保存。

@@ -2,6 +2,10 @@
 // This file is part of Pagehaven · 页间 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 export const PROGRESS_PREFIX = 'gallery:progress:';
 
+export function isLongOffset(value) {
+  return Number.isInteger(value) && value > 0 && value < 10000;
+}
+
 // 旧记录的键和 URL 可能不同。调用方决定读哪些键，链接身份始终与当前目录精确匹配。
 export function parseProgressRecord(raw) {
   let value;
@@ -11,7 +15,7 @@ export function parseProgressRecord(raw) {
     url: value.url,
     n: Number.isSafeInteger(value.n) && value.n > 0 ? value.n : null,
     ts: Number.isFinite(value.ts) && value.ts >= 0 ? value.ts : 0,
-    longOffset: Number.isInteger(value.longOffset) && value.longOffset > 0 && value.longOffset < 10000 ? value.longOffset : 0,
+    longOffset: isLongOffset(value.longOffset) ? value.longOffset : 0,
   };
 }
 

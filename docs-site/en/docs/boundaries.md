@@ -28,7 +28,7 @@ Pagehaven enforces seven foundational engineering laws verified automatically by
 
 ### Local Shelf & JSON Backup Hardening
 
-`packages/site/src/lib/reading-backup.js` validates imported `pagehaven-reading-backup` v1 files strictly:
+`packages/site/src/lib/reading-backup.js` validates v1 and v2 files. A v2 progress entry can include `longOffset`, an integer from 1 to 9999 measured in ten-thousandths of the image height.
 - Hard cap of **5 MiB** (`5 * 1024 * 1024 B`) and **20,000** total records;
 - Exact schema & plain-object prototype checks across `library`, `progress`, `bookmarks`, and `notes` (max **200** chars per note); rejects arbitrary keys, URLs, or executable payloads.
 

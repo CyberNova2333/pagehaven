@@ -72,7 +72,7 @@ test('导出读取受限或检测到记录变化时失败，不声称生成完�
 });
 
 test('备份解析校验格式、版本、严格字段、标识与页码，拒绝链接和任意存储键', () => {
-  const invalid = [null, [], {}, { ...empty(), version: 2 }, { ...empty(), format: 'other' }, { ...empty(), extra: true }, { ...empty(), createdAt: -1 }, { ...empty(), library: [{ seriesId: 'UPPER', status: 'want', updatedAt: 0 }] }, { ...empty(), library: [{ seriesId: '__proto__', status: 'want', updatedAt: 0 }] }, { ...empty(), library: [{ seriesId: 'x'.repeat(64), status: 'want', updatedAt: 0 }] }, { ...empty(), progress: [{ chapterKey: '../v/c', n: 1, ts: 0 }] }, { ...empty(), progress: [{ chapterKey: chapter, n: 0, ts: 0 }] }, { ...empty(), progress: [{ chapterKey: chapter, n: 1.5, ts: 0 }] }, { ...empty(), progress: [{ chapterKey: chapter, n: 1, ts: 0, url: 'javascript:alert(1)' }] }, { ...empty(), notes: [{ chapterKey: chapter, n: 1, note: 'x'.repeat(201), updatedAt: 0 }] }, { ...empty(), notes: [{ chapterKey: chapter, n: 1, note: '', updatedAt: '0' }] }, { ...empty(), bookmarks: [{ chapterKey: chapter, pages: ['1'] }] }];
+  const invalid = [null, [], {}, { ...empty(), version: 3 }, { ...empty(), format: 'other' }, { ...empty(), extra: true }, { ...empty(), createdAt: -1 }, { ...empty(), library: [{ seriesId: 'UPPER', status: 'want', updatedAt: 0 }] }, { ...empty(), library: [{ seriesId: '__proto__', status: 'want', updatedAt: 0 }] }, { ...empty(), library: [{ seriesId: 'x'.repeat(64), status: 'want', updatedAt: 0 }] }, { ...empty(), progress: [{ chapterKey: '../v/c', n: 1, ts: 0 }] }, { ...empty(), progress: [{ chapterKey: chapter, n: 0, ts: 0 }] }, { ...empty(), progress: [{ chapterKey: chapter, n: 1.5, ts: 0 }] }, { ...empty(), progress: [{ chapterKey: chapter, n: 1, ts: 0, url: 'javascript:alert(1)' }] }, { ...empty(), notes: [{ chapterKey: chapter, n: 1, note: 'x'.repeat(201), updatedAt: 0 }] }, { ...empty(), notes: [{ chapterKey: chapter, n: 1, note: '', updatedAt: '0' }] }, { ...empty(), bookmarks: [{ chapterKey: chapter, pages: ['1'] }] }];
   for (const value of invalid) assert.throws(() => parseReadingBackup(JSON.stringify(value)));
   assert.throws(() => parseReadingBackup('{broken'), /有效的 JSON/);
   assert.deepEqual(parseReadingBackup('\uFEFF' + JSON.stringify(empty())), empty());
@@ -275,4 +275,65 @@ test('读取失败不会开始导入，写入抛错但结果不确定时仍尝�
   assert.equal(result.ok, false);
   assert.equal(result.rolledBack, true);
   assert.equal(uncertain.data.size, 0);
+});
+
+test('长图进度按需要导出 v2，普通页和无效的本机图内位置仍可按页迁移', () => {
+  const target = fixture();
+  const key2 = 'sample/v/d';
+  const source = fixture({
+    [progressKey]: { ...progress(3), longOffset: 5700 },
+    ['gallery:progress:' + key2]: { url: '/' + key2 + '/', n: 1, ts: 8, longOffset: 10000 },
+  });
+  const { backup, counts } = exportReadingBackup(source.storage);
+  assert.equal(backup.version, 2);
+  assert.equal(counts.progress, 2);
+  assert.deepEqual(backup.progress, [
+    { chapterKey: chapter, n: 3, ts: 5, longOffset: 5700 }, { chapterKey: key2, n: 1, ts: 8 },
+  ]);
+  const restored = parseReadingBackup(JSON.stringify(backup));
+  const plan = planReadingImport(restored, target.storage, { catalog });
+  assert.equal(plan.unmatched, 1);
+  assert.equal(applyReadingImport(plan, target.storage).ok, true);
+  assert.equal(JSON.parse(target.data.get(progressKey)).longOffset, 5700);
+  assert.deepEqual(exportReadingBackup(target.storage).backup.progress, backup.progress);
+  source.data.delete(progressKey);
+  assert.equal(exportReadingBackup(source.storage).backup.version, 1);
+});
+
+test('长图位置仍按备份版本严格校验', () => {
+  const backup = sample();
+  backup.progress[0].longOffset = 1;
+  assert.throws(() => parseReadingBackup(JSON.stringify(backup)), /字段/);
+  backup.version = 2;
+  for (const offset of [1, 9999]) {
+    backup.progress[0].longOffset = offset;
+    assert.equal(parseReadingBackup(JSON.stringify(backup)).progress[0].longOffset, offset);
+  }
+  for (const offset of [0, 10000, -1, 0.5, '5700', null]) {
+    backup.progress[0].longOffset = offset;
+    assert.throws(() => parseReadingBackup(JSON.stringify(backup)), /长图位置/);
+  }
+  backup.progress[0].longOffset = 5700;
+  backup.progress[0].url = '/other/';
+  assert.throws(() => parseReadingBackup(JSON.stringify(backup)), /字段/);
+});
+
+test('相同页码和时间的不同图内位置仍是冲突，旧版同次进度保留本机精度', () => {
+  const f = fixture({ [progressKey]: { ...progress(3, 10), longOffset: 2000 } });
+  const backup = { ...empty(), progress: sample().progress };
+  assert.equal(planReadingImport(backup, f.storage, { mode: 'use-backup' }).changes, 0);
+  backup.version = 2;
+  backup.progress[0].longOffset = 5700;
+  const keep = planReadingImport(backup, f.storage);
+  assert.equal(keep.counts.progress.kept, 1);
+  assert.equal(applyReadingImport(keep, f.storage).written, 0);
+  const replace = planReadingImport(backup, f.storage, { mode: 'use-backup' });
+  assert.equal(replace.counts.progress.updated, 1);
+  assert.equal(applyReadingImport(replace, f.storage).written, 1);
+  assert.equal(JSON.parse(f.data.get(progressKey)).longOffset, 5700);
+  assert.equal(planReadingImport(backup, f.storage).counts.progress.same, 1);
+  delete backup.progress[0].longOffset;
+  const top = planReadingImport(backup, f.storage, { mode: 'use-backup' });
+  assert.equal(applyReadingImport(top, f.storage).written, 1);
+  assert.equal(JSON.parse(f.data.get(progressKey)).longOffset, undefined);
 });

@@ -41,7 +41,7 @@ import { apiSpecZh } from '../.vitepress/data/api-spec'
 
 ### 本地书架与阅读进度备份 Schema (`parseReadingBackup`) {#reader-backup-schema}
 
-`pagehaven-reading-backup` v1 JSON 严格白名单导入，限制 `5 MiB` 与 `20,000` 条记录。
+`pagehaven-reading-backup` 支持 v1 页码备份和 v2 长图位置备份，按字段白名单导入，限制 `5 MiB` 与 `20,000` 条记录。
 
 ### 全量构建与预算合规检查 CLI (`pnpm run build` / `check`) {#ops-build-and-check}
 

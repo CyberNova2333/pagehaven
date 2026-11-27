@@ -41,7 +41,7 @@ Delivers zero-JS readable chapter pages plus binary-search long-strip scrolling,
 
 ### Portable Reading Backup JSON Schema (`parseReadingBackup`) {#reader-backup-schema}
 
-Strict `pagehaven-reading-backup` v1 JSON allowlist enforcing `5 MiB` and `20,000`-record ceilings.
+The `pagehaven-reading-backup` JSON format accepts v1 page progress and v2 positions within a long image. Both versions enforce `5 MiB` and `20,000`-record ceilings.
 
 ### Full Build & Target Budget Gate (`pnpm run build` / `check`) {#ops-build-and-check}
 

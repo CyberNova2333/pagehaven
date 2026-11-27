@@ -3,11 +3,11 @@
 // 个人数据通过文件在浏览器间迁移；只读取和修改已登记的四类存储键。
 import { LIBRARY_PREFIX } from './library.js';
 import { FAVORITES_PREFIX, NOTE_PREFIX, MAX_NOTE_LENGTH } from './bookmarks.js';
+import { PROGRESS_PREFIX, isLongOffset } from './reading-progress.js';
 
 export const MAX_BACKUP_BYTES = 5 * 1024 * 1024;
 export const MAX_BACKUP_RECORDS = 20000;
 const FORMAT = 'pagehaven-reading-backup';
-const PROGRESS_PREFIX = 'gallery:progress:';
 const ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const TYPES = ['library', 'progress', 'bookmarks', 'notes'];
 const plans = new WeakMap();
@@ -37,13 +37,13 @@ function checkRecord(condition) {
 
 function validateBackup(value) {
   exact(value, ['format', 'version', 'createdAt', ...TYPES]);
-  if (value.format !== FORMAT || value.version !== 1) throw new Error('不是受支持的阅读数据备份或版本');
+  if (value.format !== FORMAT || ![1, 2].includes(value.version)) throw new Error('不是受支持的阅读数据备份或版本');
   checkRecord(timestamp(value.createdAt));
   for (const type of TYPES) {
     if (!Array.isArray(value[type])) throw new Error('备份记录必须是数组');
     if (value[type].length > MAX_BACKUP_RECORDS) limited();
   }
-  const backup = { format: FORMAT, version: 1, createdAt: value.createdAt, library: [], progress: [], bookmarks: [], notes: [] };
+  const backup = { format: FORMAT, version: value.version, createdAt: value.createdAt, library: [], progress: [], bookmarks: [], notes: [] };
   const seen = Object.fromEntries(TYPES.map((type) => [type, new Set()]));
   for (const entry of value.library) {
     exact(entry, ['seriesId', 'status', 'updatedAt']);
@@ -52,10 +52,12 @@ function validateBackup(value) {
     backup.library.push({ seriesId: entry.seriesId, status: entry.status, updatedAt: entry.updatedAt });
   }
   for (const entry of value.progress) {
-    exact(entry, ['chapterKey', 'n', 'ts']);
+    const hasOffset = value.version === 2 && Object.hasOwn(entry ?? {}, 'longOffset');
+    exact(entry, hasOffset ? ['chapterKey', 'n', 'ts', 'longOffset'] : ['chapterKey', 'n', 'ts']);
     checkRecord(isChapter(entry.chapterKey) && positive(entry.n) && timestamp(entry.ts));
+    if (hasOffset && !isLongOffset(entry.longOffset)) throw new Error('备份中的长图位置无效');
     unique(seen.progress, entry.chapterKey);
-    backup.progress.push({ chapterKey: entry.chapterKey, n: entry.n, ts: entry.ts });
+    backup.progress.push({ ...entry });
   }
   let bookmarkCount = 0;
   for (const entry of value.bookmarks) {
@@ -97,8 +99,10 @@ function noteValue(value) {
     ? { version: 1, note: value.note, updatedAt: value.updatedAt } : null;
 }
 function progressValue(value, key) {
-  return object(value) && value.url === `/${key}/` && positive(value.n) && timestamp(value.ts)
-    ? { chapterKey: key, n: value.n, ts: value.ts } : null;
+  if (!object(value) || value.url !== `/${key}/` || !positive(value.n) || !timestamp(value.ts)) return null;
+  const entry = { chapterKey: key, n: value.n, ts: value.ts };
+  if (isLongOffset(value.longOffset)) entry.longOffset = value.longOffset;
+  return entry;
 }
 function favoriteValue(value, key) {
   const pages = new Set();
@@ -170,6 +174,8 @@ export function exportReadingBackup(storage, { now = Date.now } = {}) {
     if (exportedCount > MAX_BACKUP_RECORDS) limited();
   }
   if (JSON.stringify(storageKeys(storage)) !== JSON.stringify(keys) || [...snapshots].some(([key, raw]) => storage.getItem(key) !== raw)) throw new Error('阅读数据正在变化，请稍后重新导出');
+  // 只有图内位置需要新版格式。纯页码备份仍可交给旧版阅读站。
+  if (backup.progress.some((entry) => entry.longOffset !== undefined)) backup.version = 2;
   const normalized = validateBackup(backup);
   return { backup: normalized, counts: countsOf(normalized), skipped };
 }
@@ -228,7 +234,11 @@ export function planReadingImport(value, storage, { mode = 'keep-existing', cata
     const [series, issue, title] = entry.chapterKey.split('/');
     const metadata = index.chapters.get(entry.chapterKey) ?? { title, series, issue };
     const desired = { url: `/${entry.chapterKey}/`, title: metadata.title, series: metadata.series, issue: metadata.issue, n: entry.n, ts: entry.ts };
-    scalar('progress', key, desired, current, current && current.n === entry.n && current.ts === entry.ts);
+    if (entry.longOffset !== undefined) desired.longOffset = entry.longOffset;
+    // 同一次阅读的 v1 快照只知道页码，保留本机已有的更精确位置。
+    const same = current && current.n === entry.n && current.ts === entry.ts
+      && (backup.version === 1 || current.longOffset === entry.longOffset);
+    scalar('progress', key, desired, current, same);
     if (!matches(entry.chapterKey, entry.n)) unmatched++;
   }
   for (const entry of backup.bookmarks) {

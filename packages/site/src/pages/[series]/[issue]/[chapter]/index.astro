@@ -351,6 +351,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
       var longRestoreReady = null;
       var enhancement = null;
       var subscribers = [];
+      var resumeInLongMode = history.state?.pagehavenLongResume === key;
       var settings = loadSettings();
       var hudPinned = false;
       var bookmarksPopoverOpen = false;
@@ -502,7 +503,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
         showBubble: function (hash) {
           if (enhancement) location.hash = hash;
           else {
-            history.replaceState(null, '', hash);
+            replacePageHash(hash);
             applyHash(false);
           }
         },
@@ -515,6 +516,17 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
         try {
           var s = JSON.parse(localStorage.getItem(settingsKey) || '{}');
           if (s.mode === 'single' || s.mode === 'long' || s.mode === 'double') d.mode = s.mode;
+          else if (resumeInLongMode) d.mode = 'long';
+          else if (location.search === '?resume') {
+            var target = parseHash(location.hash);
+            var saved = readSavedProgress(false);
+            if (target && target.b === null && target.n === clamp(target.n) && saved?.url === reader.dataset.url
+              && saved.n === target.n && validLongOffset(saved.longOffset)) {
+              d.mode = 'long';
+              // 新设备首次续读只在本次访问使用长条模式，刷新沿用，其他章节仍用原偏好。
+              resumeInLongMode = true;
+            }
+          }
           if (s.dir === 'ltr' || s.dir === 'rtl') d.dir = s.dir;
           if (s.fit === 'screen' || s.fit === 'width') d.fit = s.fit;
           if (typeof s.brightness === 'number') d.brightness = s.brightness;
@@ -594,7 +606,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
         if (nextMode === settings.mode) return;
         updateLongPage();
         var target = parseHash(location.hash);
-        if (!target || target.n !== cur) history.replaceState(null, '', '#p' + cur);
+        if (!target || target.n !== cur) replacePageHash('#p' + cur);
         settings.mode = nextMode;
         saveSettings();
         applySettings();
@@ -608,6 +620,10 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
         applySettings();
       }
 
+      function replacePageHash(hash) {
+        // 换页后清掉旧气泡的定位信息，保留本次续读所用的阅读模式。
+        history.replaceState(resumeInLongMode ? { pagehavenLongResume: key } : null, '', hash);
+      }
       function parseHash(h) {
         var m = /^#p(\d+)(?:b(\d+))?$/.exec(h || '');
         return m ? { n: +m[1], b: m[2] === undefined ? null : +m[2] } : null;
@@ -667,7 +683,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
         var target = parseHash(location.hash);
         if (!target || target.n !== n) {
           highlight(n, null);
-          history.replaceState(null, '', '#p' + n);
+          replacePageHash('#p' + n);
         }
         notify();
       }
@@ -794,7 +810,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
         updateStageNav();
         if (!opts.keepHash) {
           highlight(n, null);
-          history.replaceState(null, '', '#p' + n);
+          replacePageHash('#p' + n);
         }
         saveProgress(n);
         updateProgress();
@@ -894,7 +910,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
         cancelLongRestore();
         var t = parseHash(location.hash);
         var resumeLink = initial && location.search === '?resume';
-        if (resumeLink) history.replaceState(history.state, '', reader.dataset.url + location.hash);
+        if (resumeLink) history.replaceState(resumeInLongMode ? { ...history.state, pagehavenLongResume: key } : history.state, '', reader.dataset.url + location.hash);
         var navType = initial && window.performance?.getEntriesByType('navigation')[0]?.type;
         var revisit = navType === 'reload' || navType === 'back_forward';
         var resumeLong = settings.mode === 'long' && (resumeLink || revisit);
@@ -1012,7 +1028,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
           if (!Number.isSafeInteger(n) || n < 1 || n > total) return;
           longJump.open = false;
           jumpSummary.focus({ preventScroll: true });
-          history.replaceState(null, '', '#p' + n);
+          replacePageHash('#p' + n);
           restoreLongPage(n, null, true);
         });
         longJump.addEventListener('toggle', function () {

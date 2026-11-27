@@ -850,3 +850,16 @@ test('长条：1000页章节每次判页最多读取10个页位置，同页滚�
   assert.ok(r.pages.every((page) => page.img.loading === 'lazy'));
   t.diagnostic(`1000页夹具：第900页读取${firstReads}次；同页再滚10px读取${samePageReads}次`);
 });
+
+test('新设备仅在续读精确命中长图进度时使用长条模式，显式模式优先', () => {
+  const saved = { mode: null, saved: 2, savedUrl: '/sample/v/c/', savedOffset: 5700, search: '?resume', hash: '#p2' };
+  const resumed = readerFixture(saved);
+  resumed.flush();
+  assert.ok(resumed.reader.classList.contains('mode-long'));
+  for (const options of [{ mode: 'single' }, { mode: 'double' }, { search: '' }, { hash: '#p2b0' },
+    { hash: '#p1' }, { savedUrl: '/else/' }, { savedOffset: 10000 }]) {
+    const r = readerFixture({ ...saved, ...options });
+    r.flush();
+    assert.ok(r.reader.classList.contains('mode-' + (options.mode || 'single')), JSON.stringify(options));
+  }
+});

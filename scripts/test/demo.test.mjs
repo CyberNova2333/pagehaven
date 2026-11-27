@@ -800,8 +800,8 @@ async function tallChapterFixture(t) {
     }, fraction);
     await waitForArt(fraction);
   }
-  function waitForArt(fraction) {
-    return page.waitForFunction((ratio) => {
+  function waitForArt(fraction, readingPage = page) {
+    return readingPage.waitForFunction((ratio) => {
       const doc = globalThis.document;
       const rect = doc.querySelector('#p2 img')?.getBoundingClientRect();
       return rect && Math.abs(doc.querySelector('.topbar').getBoundingClientRect().bottom - rect.top - rect.height * ratio) < 2;
@@ -1314,4 +1314,34 @@ test('话内搜索：分组查看全部匹配，选中结果后可逐处跨组�
   await input.fill('燈塔來信');
   await checkGroup(1, 40);
   assert.equal(await list.locator('[aria-current="true"]').count(), 0);
+});
+
+test('书架备份迁移：新浏览器导入后可在不同宽度接着读同一格长图', { timeout: 120_000 }, async (t) => {
+  const { context, page, origin, chapter, scrollToArt, waitForArt } = await tallChapterFixture(t);
+  await page.goto(origin + chapter + '#p2');
+  await scrollToArt(0.57);
+  await page.goto(origin + '/library/');
+  const ready = page.waitForEvent('download');
+  await page.getByRole('button', { name: '下载备份' }).click();
+  const download = await ready;
+  const path = await download.path();
+  const record = await page.evaluate(() => JSON.parse(localStorage.getItem('gallery:progress:beacon/v1/signal')));
+  assert.ok(Math.abs(record.longOffset - 5700) <= 2);
+  const { progress } = JSON.parse(await readFile(path, 'utf8'));
+  assert.equal(progress[0].longOffset, record.longOffset);
+
+  const other = await context.browser().newContext({ viewport: { width: 700, height: 700 } });
+  t.after(() => other.close());
+  const receiver = await other.newPage();
+  await receiver.goto(origin + '/library/');
+  await receiver.locator('#backup-file').setInputFiles(path);
+  await receiver.locator('#backup-preview').waitFor();
+  assert.equal(await receiver.evaluate(() => localStorage.getItem('gallery:progress:beacon/v1/signal')), null);
+  await receiver.getByRole('button', { name: '确认导入' }).click();
+  await receiver.locator('#history-list a').first().click();
+  await waitForArt(record.longOffset / 10000, receiver);
+  assert.equal(new URL(receiver.url()).hash, '#p2');
+  await receiver.reload();
+  await waitForArt(record.longOffset / 10000, receiver);
+  assert.equal(await receiver.evaluate(() => localStorage.getItem('gallery:reader:settings')), null);
 });

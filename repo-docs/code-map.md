@@ -69,7 +69,7 @@
 | [继续阅读入口](../packages/site/src/lib/continue-reading.js) | 从当前目录恢复最近阅读，并在跨标签更新和后退后同步链接 | `mountHomeReading / mountSeriesReading / mountIssueReading` | 首页、作品页与本期目录 |
 | [作品搜索](../packages/site/src/lib/title-search.js) | 首次打开时取目录，匹配全量作品并分批展示 | `mountTitleSearch` | 搜索页「找作品」 |
 | [本地阅读进度](../packages/site/src/lib/reading-progress.js) | 解析旧记录并按当前目录匹配 URL、限制页码 | `parseProgressRecord / progressForChapter` | 首页、作品、书架、章节目录 |
-| [书架与备份迁移](../packages/site/src/lib/reading-backup.js) | `pagehaven-reading-backup` v1 导出与 5 MiB / 20k 条上限校验导入 | `parseReadingBackup / MAX_BACKUP_BYTES / MAX_BACKUP_RECORDS` | 书架页与阅读状态迁移 |
+| [书架与备份迁移](../packages/site/src/lib/reading-backup.js) | `pagehaven-reading-backup` v1 页码备份、v2 长图位置备份与 5 MiB / 20k 条上限校验 | `parseReadingBackup / MAX_BACKUP_BYTES / MAX_BACKUP_RECORDS` | 书架页与阅读状态迁移 |
 
 验证入口：`packages/site/test/` 与 `scripts/test/site-build.test.mjs`。
 

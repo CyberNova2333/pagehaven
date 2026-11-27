@@ -57,4 +57,4 @@ Uses a two-step human-review gate:
 
 - **Search Page DOM IDs (`/search/`)**: `#search-config`, `#search-form`, `#search-input`, `#search-series`, `#search-coverage`, `#search-status`, `#search-results`, `#search-more`, plus catalog filter `#meta-form` / `#meta-q` / `#meta-results` reading `/index/series.json`.
 - **Deep Links**: `/<series>/<issue>/<chapter>/#p<n>` focuses page `n`; `/<series>/<issue>/<chapter>/#p<n>b<i>` highlights dialogue box `i` on page `n`.
-- **Storage Keys & Backup**: `gallery:library:*`, `gallery:progress:*`, `gallery:favorites:*`, `gallery:note:*` (max 200 chars), `gallery:reader:enhanced`, and `gallery:color-scheme`, portable via `pagehaven-reading-backup` v1 JSON (5 MiB / 20,000 records).
+- **Reading backup** includes shelf status (`gallery:library:*`), progress (`gallery:progress:*`), bookmarks (`gallery:favorites:*`), and notes (`gallery:bookmark-note:*`, up to 200 characters each). Backups with positions within long images use v2. Page-only backups use v1. Reading mode and theme preferences are local to each device.
