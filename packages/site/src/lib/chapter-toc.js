@@ -3,8 +3,7 @@
 // 完整目录只在打开时读取作品索引；HTML 保留静态目录链接，失败不妨碍继续阅读。
 import { createStorageRefresh } from './storage-refresh.js';
 import { parseProgressRecord, progressForChapter, PROGRESS_PREFIX, resumeHref } from './reading-progress.js';
-const ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
-const isId = (value) => typeof value === 'string' && ID.test(value);
+import { isRouteId as isId } from '@gallery/core/route-id';
 const PAGE_SIZE = 100;
 const positiveInteger = (value) => Number.isSafeInteger(value) && value > 0;
 

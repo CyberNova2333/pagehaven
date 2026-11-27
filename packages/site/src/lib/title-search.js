@@ -1,6 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // This file is part of Pagehaven · 页间 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
+import { isRouteId } from '@gallery/core/route-id';
+
 const PAGE_SIZE = 50;
+
+function isSeriesEntry(series) {
+  if (typeof series?.url !== 'string' || typeof series.title !== 'string' || !series.title
+    || !Number.isSafeInteger(series.chapters) || series.chapters < 0) return false;
+  const id = series.url.slice(1, -1);
+  return isRouteId(id) && series.url === `/${id}/` && (series.id === undefined || series.id === id)
+    && (series.description == null || typeof series.description === 'string')
+    && ['authors', 'artists', 'tags', 'altTitles'].every((key) => series[key] == null
+      || (Array.isArray(series[key]) && series[key].every((text) => typeof text === 'string')));
+}
 
 export function mountTitleSearch(doc, fetchCatalog = fetch) {
   const form = doc.getElementById('meta-form');
@@ -20,7 +32,9 @@ export function mountTitleSearch(doc, fetchCatalog = fetch) {
         if (!response.ok) throw new Error('作品目录请求失败');
         const items = await response.json();
         if (!Array.isArray(items)) throw new Error('作品目录格式无效');
-        return items;
+        const valid = items.filter(isSeriesEntry);
+        if (items.length && !valid.length) throw new Error('作品目录没有有效条目');
+        return valid;
       }).catch((error) => {
         cache = null;
         throw error;

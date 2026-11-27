@@ -13,6 +13,8 @@
 
 ## `packages/core/src/`
 
+作品、期、话共用单段 ID 规则。元数据校验、浏览器目录和台词结果都从这里校验路由标识。 [路由标识](../packages/core/src/route-id.js)
+
 源码禁止导入 `node:*` 模块，确保构建期与浏览器端运行同一套校验、归一化与检索库逻辑；机制详见[数据模型与归一化模块](modules/data-model-and-normalization.md)与[检索与分块模块](modules/search-db-and-chunkfetch.md)。
 
 | 重要代码 | 功能 | 关键符号 | 调用方 / 使用方 |

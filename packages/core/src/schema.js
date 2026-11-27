@@ -7,8 +7,9 @@
 // 坐标 0–1 且框不出界，所以文字层与分辨率无关。约束在这里拦，比在页面上表现成
 // 404 或错位便宜得多。
 import { z } from 'zod';
+import { ID_RE } from './route-id.js';
 
-export const ID_RE = /^[a-z0-9](?:[a-z0-9-]{0,62})$/;
+export { ID_RE };
 export const HASH12_RE = /^[0-9a-f]{12}$/;
 export const CHAPTER_KEY_RE = /^[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9-]*$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;

@@ -5,6 +5,8 @@ import { isSafeObjectKey, isSafeObjectPrefix } from '@gallery/core/object-path';
 
 export const FETCH_TIMEOUT_MS = 20_000;
 export const DEFAULT_WHOLE_DOWNLOAD_MAX_BYTES = 30 * 1024 * 1024;
+// 兼容清单还包含全站图片键，独立于数据库大小限制。新站点直接使用页面固定的 release。
+const LEGACY_MANIFEST_MAX_BYTES = 64 * 1024 * 1024;
 
 const showHost = (host) => {
   if (host === '/') return ''; // 本地样本站使用同源相对 URL。
@@ -149,12 +151,10 @@ export async function resolveDbConfig({ config, fetchImpl = fetch, signal, allow
     meta = validateMeta(settings.release, prefix, maxBytes, { allowLargeWithChunks });
   } else {
     const manifest = await firstHost(hosts, async (host) => {
-      const res = await fetchImpl(`${host}/${prefix}manifest.json`, { signal: requestSignal(signal) });
-      if (!res.ok) {
-        await res.body?.cancel().catch(() => {});
-        throw new Error(`HTTP ${res.status}`);
-      }
-      return validateMeta((await res.json())?.db, prefix, maxBytes, { allowLargeWithChunks });
+      const bytes = await readBoundedResponse(fetchImpl, `${host}/${prefix}manifest.json`, {
+        signal, maxBytes: LEGACY_MANIFEST_MAX_BYTES, overflowLabel: '旧版发布清单上限',
+      });
+      return validateMeta(JSON.parse(new TextDecoder().decode(bytes))?.db, prefix, maxBytes, { allowLargeWithChunks });
     }, signal);
     meta = manifest.value;
   }

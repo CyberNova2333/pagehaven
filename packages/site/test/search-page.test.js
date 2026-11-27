@@ -48,6 +48,27 @@ const catalog = [
 ];
 const failureMessage = '作品目录加载失败，请点击“过滤”重试。';
 
+test('作品过滤只保留身份与站内作品地址一致的有效条目', async () => {
+  const page = metadataSearch([
+    null, { ...catalog[0], url: 'https://example.org/sunny/' }, { ...catalog[0], id: 'rainy' },
+    { ...catalog[1], authors: '未分组' }, { ...catalog[0], id: 'sunny' }, catalog[1],
+  ]);
+  await settle();
+  assert.deepEqual(page.titles, catalog.map((entry) => entry.title));
+  assert.equal(page.nodes.get('meta-results').children[0].children[0].href, '/sunny/');
+});
+
+test('损坏的非空作品目录可以重新请求', async () => {
+  let items = [null];
+  const page = metadataSearch(null, async () => Response.json(items));
+  await settle();
+  assert.equal(page.nodes.get('meta-status').textContent, failureMessage);
+  items = catalog;
+  page.submit();
+  await settle();
+  assert.deepEqual(page.titles, catalog.map((entry) => entry.title));
+});
+
 test('作品过滤：空目录明确提示尚无作品，已有目录未匹配则提示没有匹配', async () => {
   const empty = metadataSearch([]);
   await settle();

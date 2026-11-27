@@ -32,6 +32,35 @@ async function withDb(fn) {
   }
 }
 
+test('台词链接按同一层级的作品、期、话及页框组成，可读旧库中的历史地址', () => {
+  const row = { series_id: 'one', issue_id: 'one/v', chapter_id: 'one/v/c', chapter_url: '/old-location/', page_n: 2, box_i: 0 };
+  const db = { selectObjects: () => [row] };
+  assert.equal(queryLines(db, '台词').rows[0].url, '/one/v/c/#p2b0');
+  row.issue_id = 'another/v';
+  assert.throws(() => queryLines(db, '台词'), /章节或页码无效/);
+});
+
+test('旧版清单在解析前检查长度并尝试备用源', async () => {
+  const hosts = ['first.example', 'second.example'];
+  const calls = [];
+  let cancelled = false;
+  const loaded = await loadGalleryDb({
+    config: { ...BASE_CONFIG, images: { hosts } },
+    fetchImpl: async (url) => {
+      calls.push(url);
+      if (url === 'https://first.example/db/manifest.json') {
+        return new Response(new ReadableStream({ cancel() { cancelled = true; } }), { headers: { 'content-length': '67108865' } });
+      }
+      return serveDb()(url);
+    },
+  });
+  try {
+    assert.ok(cancelled);
+    assert.equal(calls[1], 'https://second.example/db/manifest.json');
+    assert.equal(loaded.meta.sha256, DB_META.sha256);
+  } finally { loaded.db.close(); }
+});
+
 test('ftsPhrase / likePattern：用户输入里的语法字符按字面处理', () => {
   assert.equal(ftsPhrase('漫画作者'), '"漫画作者"');
   assert.equal(ftsPhrase('a"b'), '"a""b"');

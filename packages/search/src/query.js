@@ -13,6 +13,7 @@
 // 纯函数：db 由调用方传入（浏览器里是 openGalleryDb 打开的内存库，测试里是同一份），这里不碰网络与 DOM。
 
 import { MIN_QUERY_LENGTH } from '@gallery/core/fold-text';
+import { isRouteId } from '@gallery/core/route-id';
 import { normalizeText } from '@gallery/core/normalize';
 
 /** 每批结果最多多少行；多取一条判断是否有下一批，不把截断长度当成总数。 */
@@ -35,7 +36,7 @@ export function likePattern(normalized) {
 const SELECT_SQL = `
   SELECT s.id AS series_id, s.title AS series_title,
          i.id AS issue_id, i.title AS issue_title, i.number AS issue_number,
-         c.id AS chapter_id, c.title AS chapter_title, c.number AS chapter_number, c.url AS chapter_url,
+         c.id AS chapter_id, c.title AS chapter_title, c.number AS chapter_number,
          p.n AS page_n, l.ord AS box_i, l.text AS text, l.x AS x, l.y AS y, l.w AS w, l.h AS h
   FROM lines l
   JOIN pages p ON p.id = l.page_id
@@ -55,6 +56,11 @@ export function prepareQuery(rawQuery) {
 
 /** 行 → 页面可直接用的结果对象。url 里的 hash 与阅读器约定一致：#p<n>b<i>。 */
 function toResult(row) {
+  const parts = typeof row.chapter_id === 'string' ? row.chapter_id.split('/') : [];
+  if (parts.length !== 3 || !parts.every(isRouteId) || parts[0] !== row.series_id
+    || `${parts[0]}/${parts[1]}` !== row.issue_id || !Number.isSafeInteger(row.page_n) || row.page_n < 1
+    || !Number.isSafeInteger(row.box_i) || row.box_i < 0) throw new Error('台词索引中的章节或页码无效');
+  const chapterUrl = `/${row.chapter_id}/`;
   return {
     seriesId: row.series_id,
     seriesTitle: row.series_title,
@@ -64,7 +70,7 @@ function toResult(row) {
     chapterId: row.chapter_id,
     chapterTitle: row.chapter_title,
     chapterNumber: row.chapter_number,
-    chapterUrl: row.chapter_url,
+    chapterUrl,
     pageN: row.page_n,
     boxI: row.box_i,
     text: row.text,
@@ -72,7 +78,7 @@ function toResult(row) {
     y: row.y,
     w: row.w,
     h: row.h,
-    url: `${row.chapter_url}#p${row.page_n}b${row.box_i}`,
+    url: `${chapterUrl}#p${row.page_n}b${row.box_i}`,
   };
 }
 
