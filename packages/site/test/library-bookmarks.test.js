@@ -243,10 +243,12 @@ test('书签超过 50 条按批显示，显示更多和筛选都不重复读取�
   assert.equal(f.nodes.more.hidden, false);
   assert.match(f.nodes.count.textContent, /显示 50 \/ 55/);
   const reads = f.storage.reads;
+  const first = f.action(markId(1), 'read');
   f.nodes.more.fire('click');
   assert.equal(f.nodes.list.children.length, 55);
   assert.equal(f.nodes.more.hidden, true);
-  assert.equal(f.doc.activeElement, f.nodes.filter);
+  assert.equal(f.doc.activeElement?.href, `/${key}/#p51`);
+  assert.ok(f.action(markId(1), 'read') === first, '只追加本批书签，保留已显示的链接');
   f.nodes.filter.value = 'sample'; f.nodes.filter.fire('change');
   assert.equal(f.nodes.list.children.length, 50, '切换筛选后回到首批');
   assert.equal(f.storage.reads, reads);
@@ -493,9 +495,11 @@ test('书签搜索结果每批最多 50 条，查询和作品变化重置首批�
   assert.match(f.nodes.count.textContent, /显示 50 \/ 107/);
   f.nodes.more.fire('click');
   assert.equal(f.nodes.list.children.length, 100);
+  assert.equal(f.doc.activeElement?.href, `/${key}/#p51`);
   assert.equal(f.nodes.more.hidden, false);
   f.nodes.more.fire('click');
   assert.equal(f.nodes.list.children.length, 107);
+  assert.equal(f.doc.activeElement?.href, `/${key}/#p101`);
   assert.equal(f.nodes.more.hidden, true);
   search(f, '寻');
   assert.equal(f.nodes.list.children.length, 50, '修改查询不能沿用上次的展开数量');

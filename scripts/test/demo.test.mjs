@@ -1417,6 +1417,14 @@ test('手机书架：从漫画返回时找回筛选后的书签、已展开的�
   await filter.selectOption('beacon');
   await search.fill('海岸线');
   await page.getByRole('button', { name: '显示更多书签' }).tap();
+  const firstNew = rows.nth(50).getByRole('link');
+  assert.equal(await page.locator(':focus').getAttribute('href'), '/beacon/v1/signal/#p53');
+  assert.equal(await firstNew.evaluate((link) => {
+    const rect = link.getBoundingClientRect();
+    return link === link.ownerDocument.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+  }), true);
+  await page.keyboard.press('Tab');
+  assert.equal(await page.locator(':focus').textContent(), '编辑备注');
   await selected.tap();
   await page.waitForURL(origin + '/beacon/v1/signal/#p57');
   await page.goBack();

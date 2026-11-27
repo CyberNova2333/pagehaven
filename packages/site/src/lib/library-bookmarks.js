@@ -31,6 +31,7 @@ export function mountBookmarkLibrary(root, options = {}) {
   try { catalog = readLibraryCatalog(doc.getElementById('library-catalog')); }
   catch { empty.textContent = '书签目录暂时无法读取，请刷新页面重试。'; return; }
   let rows = [];
+  let matches = [];
   let limit = PAGE_SIZE;
   let editing = null;
   let writing = false;
@@ -125,23 +126,27 @@ export function mountBookmarkLibrary(root, options = {}) {
     item.append(actions);
     return item;
   }
+  function appendBatch() {
+    list.append(...matches.slice(list.children.length, limit).map(card));
+    count.textContent = `共 ${rows.length} 个书签 · 显示 ${list.children.length} / ${matches.length} 个`;
+    more.hidden = list.children.length >= matches.length;
+  }
   function render(returnId) {
     const active = doc.activeElement;
     const activeRow = list.contains(active) ? active.closest('[data-bookmark-id]') : null;
     const focusedId = returnId ?? activeRow?.dataset.bookmarkId;
     const focusedAction = returnId ? 'read' : active?.dataset.bookmarkAction;
     const query = (search?.value ?? '').trim().normalize('NFKC').toLowerCase();
-    const matches = rows.filter((row) => (!filter.value || row.series.id === filter.value) && row.searchText.includes(query));
+    matches = rows.filter((row) => (!filter.value || row.series.id === filter.value) && row.searchText.includes(query));
     const focusedIndex = focusedId ? matches.findIndex((row) => rowId(row) === focusedId) : -1;
     if (focusedIndex >= limit) limit = Math.ceil((focusedIndex + 1) / PAGE_SIZE) * PAGE_SIZE;
-    list.replaceChildren(...matches.slice(0, limit).map(card));
+    list.replaceChildren();
+    appendBatch();
     list.hidden = matches.length === 0;
     empty.hidden = matches.length > 0;
     empty.textContent = rows.length ? query ? '没有匹配的书签。试试其他关键词，或调整作品筛选。'
       : '这部作品还没有页码书签。可选择其他作品，或在阅读页收藏。'
       : '还没有页码书签。在阅读页点击“收藏当前页”，以后可从这里快速回到喜欢的画面。';
-    count.textContent = `共 ${rows.length} 个书签 · 显示 ${Math.min(limit, matches.length)} / ${matches.length} 个`;
-    more.hidden = matches.length <= limit;
     limited();
     if (focusedId && focusedAction) {
       const control = focusRow(focusedId, focusedAction);
@@ -180,8 +185,21 @@ export function mountBookmarkLibrary(root, options = {}) {
     if (event.key !== 'Escape') return;
     event.preventDefault(); event.stopPropagation(); closeEditor();
   };
-  const onFilter = () => { clearReturnPoint(); limit = PAGE_SIZE; render(); };
-  const onMore = () => { limit += PAGE_SIZE; render(); more.hidden ? filter.focus() : more.focus(); };
+  const onFilter = (event) => {
+    clearReturnPoint();
+    limit = PAGE_SIZE;
+    if (list.contains(doc.activeElement)) event.target.focus({ preventScroll: true });
+    render();
+  };
+  const onMore = () => {
+    if (more.hidden) return;
+    const firstNew = list.children.length;
+    limit += PAGE_SIZE;
+    appendBatch();
+    const read = list.children[firstNew].querySelector('[data-bookmark-action="read"]');
+    read.focus({ preventScroll: true });
+    read.scrollIntoView({ block: 'center', behavior: 'instant' });
+  };
   const onStorage = (event) => {
     if (event.key === null || event.key?.startsWith(FAVORITES_PREFIX) || event.key?.startsWith(NOTE_PREFIX)) storageRefresh.request();
   };
