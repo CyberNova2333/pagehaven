@@ -4,6 +4,8 @@ import { createBookmarkStore, FAVORITES_PREFIX, NOTE_PREFIX, MAX_NOTE_LENGTH } f
 import { readLibraryCatalog } from './library-controls.js';
 import { createStorageRefresh } from './storage-refresh.js';
 
+const PAGE_SIZE = 50;
+
 /** 页书签独立于作品书架；只把当前目录中的收藏呈现为站内页码链接。 */
 export function mountBookmarkLibrary(root, options = {}) {
   const doc = root.ownerDocument;
@@ -29,7 +31,7 @@ export function mountBookmarkLibrary(root, options = {}) {
   try { catalog = readLibraryCatalog(doc.getElementById('library-catalog')); }
   catch { empty.textContent = '书签目录暂时无法读取，请刷新页面重试。'; return; }
   let rows = [];
-  let limit = 50;
+  let limit = PAGE_SIZE;
   let editing = null;
   let writing = false;
   let destroyed = false;
@@ -41,6 +43,21 @@ export function mountBookmarkLibrary(root, options = {}) {
     return node;
   };
   const rowId = (row) => `${row.chapter.key}/p${row.n}`;
+  function saveReturnPoint(point) {
+    try { win.history.replaceState({ ...win.history.state, pagehavenBookmarkResult: point }, ''); }
+    catch { /* 历史记录不可写时，书签仍使用原生链接打开。 */ }
+  }
+  function clearReturnPoint() {
+    if (win.history?.state?.pagehavenBookmarkResult) saveReturnPoint(null);
+  }
+  function onClick(event) {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    const link = event.target.closest?.('a');
+    if (link?.dataset.bookmarkAction === 'read' && list.contains(link)) {
+      const id = link.closest('[data-bookmark-id]').dataset.bookmarkId;
+      saveReturnPoint({ id, series: filter.value, query: search?.value ?? '', limit });
+    } else clearReturnPoint();
+  }
   const conflictMessage = '其他窗口已修改待保存的书签，已暂停重试，避免覆盖新记录。可点击“放弃书签未保存修改”重新读取已保存记录，再按需要编辑。';
   function limited() {
     if (pending) pending.hidden = !store.hasPending;
@@ -55,6 +72,7 @@ export function mountBookmarkLibrary(root, options = {}) {
     targetControl.focus({ preventScroll: true });
     // 显式关闭编辑器后让回退焦点可见；外部刷新不主动拉动页面。
     if (!control && revealFallback) targetControl.scrollIntoView?.({ block: 'center', inline: 'nearest' });
+    return targetControl;
   }
   function closeEditor() {
     const id = editing ? rowId(editing) : null;
@@ -107,15 +125,15 @@ export function mountBookmarkLibrary(root, options = {}) {
     item.append(actions);
     return item;
   }
-  function render() {
+  function render(returnId) {
     const active = doc.activeElement;
     const activeRow = list.contains(active) ? active.closest('[data-bookmark-id]') : null;
-    const focusedId = activeRow?.dataset.bookmarkId;
-    const focusedAction = active?.dataset.bookmarkAction;
+    const focusedId = returnId ?? activeRow?.dataset.bookmarkId;
+    const focusedAction = returnId ? 'read' : active?.dataset.bookmarkAction;
     const query = (search?.value ?? '').trim().normalize('NFKC').toLowerCase();
     const matches = rows.filter((row) => (!filter.value || row.series.id === filter.value) && row.searchText.includes(query));
     const focusedIndex = focusedId ? matches.findIndex((row) => rowId(row) === focusedId) : -1;
-    if (focusedIndex >= limit) limit = Math.ceil((focusedIndex + 1) / 50) * 50;
+    if (focusedIndex >= limit) limit = Math.ceil((focusedIndex + 1) / PAGE_SIZE) * PAGE_SIZE;
     list.replaceChildren(...matches.slice(0, limit).map(card));
     list.hidden = matches.length === 0;
     empty.hidden = matches.length > 0;
@@ -125,9 +143,12 @@ export function mountBookmarkLibrary(root, options = {}) {
     count.textContent = `共 ${rows.length} 个书签 · 显示 ${Math.min(limit, matches.length)} / ${matches.length} 个`;
     more.hidden = matches.length <= limit;
     limited();
-    if (focusedId && focusedAction) focusRow(focusedId, focusedAction);
+    if (focusedId && focusedAction) {
+      const control = focusRow(focusedId, focusedAction);
+      if (returnId) control.scrollIntoView({ block: 'center', behavior: 'instant' });
+    }
   }
-  function refresh() {
+  function refresh(returnId) {
     storageRefresh.cancel();
     if (destroyed) return;
     rows = catalog.flatMap((series) => series.issues.flatMap((issue) => issue.chapters.flatMap((chapter) =>
@@ -141,7 +162,7 @@ export function mountBookmarkLibrary(root, options = {}) {
         limited: store.limited, pending: store.hasPending,
       });
     } catch { /* 概览失效不阻断书签操作与未保存修改保护。 */ }
-    render();
+    render(returnId);
   }
   const onSave = () => {
     if (!editing) return;
@@ -159,12 +180,22 @@ export function mountBookmarkLibrary(root, options = {}) {
     if (event.key !== 'Escape') return;
     event.preventDefault(); event.stopPropagation(); closeEditor();
   };
-  const onFilter = () => { limit = 50; render(); };
-  const onMore = () => { limit += 50; render(); more.hidden ? filter.focus() : more.focus(); };
+  const onFilter = () => { clearReturnPoint(); limit = PAGE_SIZE; render(); };
+  const onMore = () => { limit += PAGE_SIZE; render(); more.hidden ? filter.focus() : more.focus(); };
   const onStorage = (event) => {
     if (event.key === null || event.key?.startsWith(FAVORITES_PREFIX) || event.key?.startsWith(NOTE_PREFIX)) storageRefresh.request();
   };
-  const onShow = () => refresh();
+  function restoreView() {
+    const point = win.history?.state?.pagehavenBookmarkResult;
+    if (typeof point?.id !== 'string' || typeof point.series !== 'string' || typeof point.query !== 'string'
+      || !Number.isSafeInteger(point.limit) || point.limit < PAGE_SIZE) { refresh(); return; }
+    filter.value = catalog.some((series) => series.id === point.series) ? point.series : '';
+    if (search) search.value = point.query;
+    limit = point.limit;
+    refresh(point.id);
+  }
+  const onPageShow = (event) => event.persisted ? restoreView() : refresh();
+  const onFocus = () => refresh();
   function recover(discardChanges) {
     if (destroyed) return;
     if (editing) {
@@ -195,11 +226,12 @@ export function mountBookmarkLibrary(root, options = {}) {
   save.addEventListener('click', onSave);
   cancel.addEventListener('click', onCancel);
   editor.addEventListener('keydown', onKey);
+  win.addEventListener('click', onClick);
   win.addEventListener('storage', onStorage);
-  win.addEventListener('pageshow', onShow);
-  win.addEventListener('focus', onShow);
+  win.addEventListener('pageshow', onPageShow);
+  win.addEventListener('focus', onFocus);
   root.querySelector('[data-bookmark-toolbar]').hidden = false;
-  refresh();
+  restoreView();
   return {
     get hasPending() { return store.hasPending; },
     get isEditing() { return Boolean(editing); },
@@ -215,9 +247,10 @@ export function mountBookmarkLibrary(root, options = {}) {
       save.removeEventListener('click', onSave);
       cancel.removeEventListener('click', onCancel);
       editor.removeEventListener('keydown', onKey);
+      win.removeEventListener('click', onClick);
       win.removeEventListener('storage', onStorage);
-      win.removeEventListener('pageshow', onShow);
-      win.removeEventListener('focus', onShow);
+      win.removeEventListener('pageshow', onPageShow);
+      win.removeEventListener('focus', onFocus);
     },
   };
 }

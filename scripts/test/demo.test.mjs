@@ -1345,3 +1345,70 @@ test('书架备份迁移：新浏览器导入后可在不同宽度接着读同�
   await waitForArt(record.longOffset / 10000, receiver);
   assert.equal(await receiver.evaluate(() => localStorage.getItem('gallery:reader:settings')), null);
 });
+
+test('手机书架：从漫画返回时找回筛选后的书签、已展开的列表和焦点', { timeout: 120_000 }, async (t) => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'pagehaven-bookmark-list-'));
+  t.after(() => rm(dataDir, { recursive: true, force: true }));
+  await cp(new URL('../demo/data/', import.meta.url), dataDir, { recursive: true });
+  const meta = join(dataDir, 'meta/beacon.yaml');
+  const series = parse(await readFile(meta, 'utf8'));
+  const chapter = series.issues[0].chapters[0];
+  chapter.pages = Array.from({ length: 64 }, (_, i) => ({ ...chapter.pages[i % 2], n: i + 1 }));
+  await writeFile(meta, stringify(series));
+  const demo = await startDemo({ port: 0, dataDir });
+  t.after(demo.close);
+  const browser = await chromium.launch({ args: ['--disable-features=BackForwardCache'] });
+  t.after(() => browser.close());
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  const origin = 'http://127.0.0.1:' + demo.port;
+  const library = origin + '/library/#library-bookmarks';
+  await page.goto(origin);
+  await page.evaluate(() => {
+    const ids = Array.from({ length: 64 }, (_, i) => 'beacon/v1/signal/p' + (i + 1));
+    globalThis.localStorage.setItem('gallery:favorites:beacon/v1/signal', JSON.stringify(ids));
+    for (const id of ids.slice(2)) globalThis.localStorage.setItem('gallery:bookmark-note:' + id,
+      JSON.stringify({ version: 1, note: '海岸线', updatedAt: 10 }));
+  });
+  await page.goto(library);
+  const search = page.getByRole('searchbox', { name: '查找书签' });
+  const filter = page.locator('#bookmark-filter');
+  const rows = page.locator('#bookmark-list > li');
+  const selected = page.getByRole('link', { name: '潮汐手记 · 晚潮 · 第 57 页' });
+  await filter.selectOption('beacon');
+  await search.fill('海岸线');
+  await page.getByRole('button', { name: '显示更多书签' }).tap();
+  await selected.tap();
+  await page.waitForURL(origin + '/beacon/v1/signal/#p57');
+  await page.goBack();
+  await rows.first().waitFor();
+  assert.equal(await search.inputValue(), '海岸线');
+  assert.equal(await filter.inputValue(), 'beacon');
+  assert.equal(await rows.count(), 62);
+  assert.equal(await page.locator(':focus').getAttribute('href'), '/beacon/v1/signal/#p57');
+  assert.equal(await selected.evaluate((link) => {
+    const rect = link.getBoundingClientRect();
+    return link === link.ownerDocument.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+  }), true);
+  assert.equal(page.url(), library);
+  await page.goForward();
+  await page.waitForURL(origin + '/beacon/v1/signal/#p57');
+  await page.goBack();
+  await selected.waitFor();
+  assert.equal(await page.locator(':focus').getAttribute('href'), '/beacon/v1/signal/#p57');
+  await selected.press('Enter');
+  await page.waitForURL(origin + '/beacon/v1/signal/#p57');
+  await page.evaluate(() => globalThis.localStorage.removeItem('gallery:bookmark-note:beacon/v1/signal/p57'));
+  await page.goBack();
+  await rows.first().waitFor();
+  assert.equal(await rows.count(), 61);
+  assert.equal(await selected.count(), 0);
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'bookmark-search');
+
+  const fresh = await context.newPage();
+  await fresh.goto(library);
+  await fresh.locator('#bookmark-list > li').first().waitFor();
+  assert.equal(await fresh.locator('#bookmark-search').inputValue(), '');
+  assert.equal(await fresh.locator('#bookmark-filter').inputValue(), '');
+  assert.equal(await fresh.locator('#bookmark-list > li').count(), 50);
+});

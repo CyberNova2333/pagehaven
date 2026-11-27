@@ -27,6 +27,7 @@ function element(tag = '') {
     contains(node) { return node === this || descendants(this).includes(node); },
     closest(selector) {
       for (let node = this; node; node = node.parentElement) {
+        if (selector === 'a' && node.tag === 'a') return node;
         if (selector === '[data-bookmark-id]' && node.dataset.bookmarkId) return node;
       }
       return null;
@@ -112,6 +113,34 @@ function search(f, value) {
 }
 
 const visibleIds = (f) => f.nodes.list.children.map((node) => node.dataset.bookmarkId);
+
+test('从页面缓存返回按书签标识找回原行，其他导航和筛选不会复用旧位置', () => {
+  const f = fixture({ data: catalog(120), records: { [favoriteKey]: [markId(110)] } });
+  const history = { state: { other: 1 }, replaceState(state) { this.state = state; } };
+  f.win.history = history;
+  const click = (target, props = {}) => f.win.fire('click', { target, button: 0, ...props });
+  const read = () => f.action(markId(110), 'read');
+  f.nodes.filter.value = 'sample';
+  search(f, '开端');
+  click(read(), { ctrlKey: true });
+  click(read(), { defaultPrevented: true });
+  assert.deepEqual(history.state, { other: 1 });
+  click(read());
+  f.storage.values.set(favoriteKey, JSON.stringify(Array.from({ length: 120 }, (_, i) => markId(i + 1))));
+  f.win.fire('pageshow', { persisted: true });
+  assert.equal(f.nodes.list.children.length, 120);
+  assert.equal(f.doc.activeElement, read());
+  assert.equal(read().scrollCalls.length, 1);
+  click(f.nodes.cancel);
+  assert.equal(history.state.pagehavenBookmarkResult, null);
+  click(read());
+  search(f, '另一条备注');
+  assert.equal(history.state.pagehavenBookmarkResult, null);
+  assert.equal(history.state.other, 1);
+  f.win.fire('pageshow', { persisted: true });
+  assert.equal(f.nodes.search.value, '另一条备注');
+  assert.equal(f.nodes.list.children.length, 0);
+});
 
 test('书架集中显示当前目录的旧页收藏，无需收藏作品，越界和旧目录只过滤不改写', () => {
   const f = fixture({ records: {
