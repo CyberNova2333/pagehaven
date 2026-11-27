@@ -9,6 +9,17 @@ import {
 } from './i18n';
 import './style.css'
 
+// VitePress 解码 hash 后才挂载页面。复制到一半的百分号编码仍应能打开正文。
+function clearInvalidFragment() {
+  try {
+    decodeURIComponent(window.location.hash)
+  } catch {
+    const url = new URL(window.location.href)
+    url.hash = ''
+    window.history.replaceState(window.history.state, '', url)
+  }
+}
+
 const theme: Theme = {
   extends: DefaultTheme,
   Layout,
@@ -16,6 +27,9 @@ const theme: Theme = {
     app.component('ApiExplorer', ApiExplorer)
     app.component('DiagramFrame', DiagramFrame)
     if (typeof window === 'undefined') return;
+    clearInvalidFragment()
+    window.addEventListener('popstate', clearInvalidFragment, true)
+    window.addEventListener('hashchange', clearInvalidFragment, true)
     setupLanguageSwitcherListener();
     checkAndApplyLanguageRedirect(siteData.value?.base || '/');
     // 动效加载失败时仍保留完整的阅读与外观切换功能。

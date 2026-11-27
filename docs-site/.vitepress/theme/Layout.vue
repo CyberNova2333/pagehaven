@@ -20,6 +20,22 @@ const toastMessage = ref("");
 const hasUndoAction = ref(false);
 let toastTimer = null;
 let previousPathWasHome = true;
+const unsavedPreferences = new Map();
+
+function readPreference(area, key) {
+  if (unsavedPreferences.has(key)) return unsavedPreferences.get(key);
+  try { return window[area].getItem(key); } catch { return null; }
+}
+
+function writePreference(area, key, value) {
+  try {
+    if (value === null) window[area].removeItem(key);
+    else window[area].setItem(key, value);
+    unsavedPreferences.delete(key);
+  } catch {
+    unsavedPreferences.set(key, value);
+  }
+}
 
 const isHome = computed(() => {
   return (
@@ -52,9 +68,9 @@ function triggerToast(message, showUndo = false, duration = 6500) {
 
 function evaluateRouteMode(isUserNavigation = false) {
   if (typeof window === "undefined") return;
-  const manual = localStorage.getItem(STORAGE_KEY_MANUAL);
+  const manual = readPreference("localStorage", STORAGE_KEY_MANUAL);
   const autoDisabled =
-    localStorage.getItem(STORAGE_KEY_AUTO_DISABLED) === "true";
+    readPreference("localStorage", STORAGE_KEY_AUTO_DISABLED) === "true";
 
   if (manual === "on") {
     applyMode(true);
@@ -86,9 +102,9 @@ function evaluateRouteMode(isUserNavigation = false) {
       // 若当前从官网进入文档部分，或首次进入文档，弹出 Toast
       if (
         isUserNavigation ||
-        !sessionStorage.getItem("cbnv_serious_toast_shown")
+        !readPreference("sessionStorage", "cbnv_serious_toast_shown")
       ) {
-        sessionStorage.setItem("cbnv_serious_toast_shown", "true");
+        writePreference("sessionStorage", "cbnv_serious_toast_shown", "true");
         triggerToast("检测到您正在读文档，已为您减少界面干扰。", true, 7000);
       }
     } else {
@@ -99,8 +115,8 @@ function evaluateRouteMode(isUserNavigation = false) {
 
 function undoSerious() {
   // 点击撤销：所有项目文档站都不会自动进入简约模式
-  localStorage.setItem(STORAGE_KEY_AUTO_DISABLED, "true");
-  localStorage.removeItem(STORAGE_KEY_MANUAL);
+  writePreference("localStorage", STORAGE_KEY_AUTO_DISABLED, "true");
+  writePreference("localStorage", STORAGE_KEY_MANUAL, null);
   applyMode(false);
   triggerToast("已撤销简约模式，后续阅读文档将默认保持质感呈现。", false, 4500);
 }
@@ -108,7 +124,7 @@ function undoSerious() {
 function toggleManual() {
   const next = !isSeriousMode.value;
   applyMode(next);
-  localStorage.setItem(STORAGE_KEY_MANUAL, next ? "on" : "off");
+  writePreference("localStorage", STORAGE_KEY_MANUAL, next ? "on" : "off");
   if (next) {
     triggerToast("已切换为简约模式，界面已精简为克制阅读风格。", false, 4500);
   } else {

@@ -5,7 +5,8 @@ import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
+import { chromium } from 'playwright';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -48,7 +49,7 @@ test('文档站：真实构建保留引用内容、静态链接与可查询的�
   const temp = await mkdtemp(join(tmpdir(), 'pagehaven-docs-test-'));
   t.after(() => rm(temp, { recursive: true, force: true }));
   const dist = join(temp, 'dist');
-  // 确保临时产物中的搜索模块按 ESM 加载；不执行浏览器应用脚本。
+  // 确保临时产物中的搜索模块按 ESM 加载。
   await writeFile(join(temp, 'package.json'), '{"type":"module"}\n');
   const bin = join(dirname(manifest), docsRequire(manifest).bin.vitepress);
   const build = spawnSync(process.execPath, [bin, 'build', '--outDir', dist], {
@@ -57,10 +58,12 @@ test('文档站：真实构建保留引用内容、静态链接与可查询的�
   assert.equal(build.status, 0, `${build.error ?? ''}\n${build.stdout}\n${build.stderr}`);
 
   const html = new Map();
+  assert.ok(existsSync(join(dist, 'favicon.svg')));
   for (const route of routes) {
     const file = route === '/' ? 'index.html' : route.endsWith('/') ? `${route.slice(1)}index.html` : `${route.slice(1)}.html`;
     const content = await readFile(join(dist, file), 'utf8');
     assert.match(content, /<h1\b/, `${route} 应包含正文而非空外壳`);
+    assert.match(content, /<link\b[^>]*rel="icon"[^>]*href="\/favicon\.svg"/);
     assert.doesNotMatch(content, /<!--\s*@include:/, `${route} 未解析引用正文`);
     html.set(route, content);
   }
@@ -97,4 +100,35 @@ test('文档站：真实构建保留引用内容、静态链接与可查询的�
     const localeRoutes = routes.filter((route) => route.startsWith('/en/') === (locale === 'en'));
     assert.deepEqual([...indexedRoutes].sort(), [...localeRoutes].sort(), `${locale} 索引应恰好覆盖该语言的全部 ${localeRoutes.length} 页，不混入另一语言`);
   }
+
+  await t.test('不完整的深链仍能打开文档并选择下一个接口条目', async () => {
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage({ locale: 'zh-CN' });
+      const errors = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      await page.addInitScript(() => {
+        for (const method of ['getItem', 'setItem', 'removeItem']) {
+          globalThis.Storage.prototype[method] = () => { throw new Error('存储不可用'); };
+        }
+      });
+      const files = new Set((await readdir(dist, { recursive: true })).map((name) => name.split(sep).join('/')));
+      await page.route('**/*', (route) => {
+        const url = new URL(route.request().url());
+        let file = url.pathname.slice(1);
+        if (url.pathname.endsWith('/')) file += 'index.html';
+        return url.origin === 'https://docs.invalid' && files.has(file)
+          ? route.fulfill({ path: join(dist, file) }) : route.fulfill({ status: 404 });
+      });
+      await page.goto('https://docs.invalid/api-reference/?lang=zh#unfinished%');
+      await page.waitForURL('https://docs.invalid/api-reference/?lang=zh');
+      await page.evaluate(() => { globalThis.location.hash = 'core-search-query'; });
+      await page.waitForFunction(() => globalThis.document.querySelector('.apifox-signature-code')?.textContent.includes('queryLines'));
+      await page.evaluate(() => { globalThis.location.hash = 'unfinished%'; });
+      await page.waitForURL('https://docs.invalid/api-reference/?lang=zh');
+      await page.getByRole('button', { name: '切换到质感模式', exact: true }).first().click();
+      await page.getByRole('button', { name: '切换到简约模式', exact: true }).first().waitFor();
+      assert.deepEqual(errors, []);
+    } finally { await browser.close(); }
+  });
 });

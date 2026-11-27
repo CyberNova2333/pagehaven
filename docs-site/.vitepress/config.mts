@@ -1,14 +1,25 @@
 // VitePress 双语文档配置（Tier A 四阶段渐进式信息架构 + 本地搜索隔离）
-import { defineConfig } from 'vitepress'
+import { defineConfig, type HeadConfig } from 'vitepress'
 import { guideSearchRefresh } from './guide-search-refresh.mjs'
+
+// 复用默认主题的偏好键。浏览器拒绝访问存储时，首屏直接使用系统配色。
+const appearanceHead: HeadConfig[] = [['script', { id: 'check-dark-mode' }, `(() => {
+  let choice = 'auto';
+  try { choice = localStorage.getItem('vitepress-theme-appearance') || 'auto'; } catch {}
+  if (choice === 'dark' || (choice === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches)) {
+    document.documentElement.classList.add('dark');
+  }
+})()`]]
 
 export default defineConfig({
   cleanUrls: true,
+  head: [['link', { rel: 'icon', href: '/favicon.svg', type: 'image/svg+xml' }]],
   vite: { plugins: [guideSearchRefresh()] },
   locales: {
     root: {
       label: '简体中文',
       lang: 'zh-CN',
+      head: appearanceHead,
       title: '页间 · Pagehaven 官方文档',
       description: '纯静态漫画库、多模式渐进阅读器与浏览器端 SQLite Wasm 台词检索引擎。',
       themeConfig: {
@@ -63,6 +74,7 @@ export default defineConfig({
     en: {
       label: 'English',
       lang: 'en-US',
+      head: appearanceHead,
       link: '/en/',
       title: 'Pagehaven Documentation',
       description: 'Pure-static comic archive, progressive multi-mode reader, and browser-side SQLite Wasm dialogue search engine.',
