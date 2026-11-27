@@ -76,7 +76,8 @@ function readerFixture({
     page.img = img;
     page.querySelector = (selector) => selector === 'img' ? img : null;
     page.getBoundingClientRect = () => ({ top: readerTop + i * (pageHeight + pageGap) - window.scrollY, left: 0, width: 1000, height: pageHeight });
-    img.getBoundingClientRect = () => page.getBoundingClientRect();
+    // 夹具使用相同尺寸，页和图片仍是两个独立的布局读取目标。
+    img.getBoundingClientRect = page.getBoundingClientRect;
     page.scrollIntoView = () => {
       scrolls.push(page.id);
       scrollTo(readerTop + i * (pageHeight + pageGap) - 64);
@@ -112,6 +113,7 @@ function readerFixture({
   document.getElementById = (id) => nodes.get(id) ?? null;
   document.createElement = (tag) => element('', tag.toUpperCase());
   window = element('window');
+  window.innerWidth = 1000;
   window.innerHeight = viewportHeight;
   window.scrollY = 0;
   window.getSelection = () => null;
@@ -706,6 +708,30 @@ test('长条：深链优先于旧进度，同页滚动保留气泡 hash，仅跨
   assert.equal(r.location.hash, '#p5');
 });
 
+test('长条：刚定位就转屏仍对准目标气泡，页首未滚动时也保留台词', () => {
+  const r = readerFixture({ mode: 'long', hash: '#p1b0', viewportHeight: 1280 });
+  const bubble = r.nodes.get('p1b0');
+  r.flushFrame();
+  assert.equal(r.window.scrollY, 0);
+  bubble.getBoundingClientRect = () => ({ top: 420 - r.window.scrollY, bottom: 440 - r.window.scrollY });
+  r.window.innerWidth = 1200;
+  r.window.innerHeight = 320;
+  r.window.fire('resize');
+  r.flush();
+  assert.equal(bubble.getBoundingClientRect().top, 150);
+  assert.equal(r.location.hash, '#p1b0');
+
+  r.window.innerHeight = 1280;
+  r.scrollTo(0);
+  const writes = r.writes.length;
+  r.window.innerWidth = 800;
+  r.window.innerHeight = 400;
+  r.window.fire('resize');
+  r.flush();
+  assert.equal(bubble.getBoundingClientRect().top, 190);
+  assert.equal(r.writes.length, writes);
+});
+
 test('长条：离开页面前保存尚未执行下一帧的滚动，文末记最后一页', () => {
   const r = readerFixture({ mode: 'long' });
   r.flush();
@@ -824,22 +850,28 @@ test('长条：1000页章节每次判页最多读取10个页位置，同页滚�
   const r = readerFixture({ mode: 'long', total: 1000 });
   r.flush();
   let reads = 0;
+  const measuredImages = [];
   for (const page of r.pages) {
     const measure = page.getBoundingClientRect;
     page.getBoundingClientRect = () => { reads++; return measure(); };
+    const measureImage = page.img.getBoundingClientRect;
+    page.img.getBoundingClientRect = () => { measuredImages.push(page.id); return measureImage(); };
   }
   r.scrollToPage(900);
   const firstReads = reads;
   assert.equal(r.current(), 900);
   assert.equal(r.progress().n, 900);
+  assert.deepEqual(measuredImages, ['p900']);
   assert.ok(reads > 0 && reads <= 10, `第900页判页读取了${reads}次`);
   const writes = r.writes.length;
   reads = 0;
+  measuredImages.length = 0;
   r.scrollTo(r.window.scrollY + 10);
   const samePageReads = reads;
   assert.equal(r.current(), 900);
   assert.equal(r.writes.length, writes);
   assert.equal(r.location.hash, '#p900');
+  assert.deepEqual(measuredImages, ['p900']);
   assert.ok(reads > 0 && reads <= 10, `同页滚动读取了${reads}次`);
   for (const n of [1, 500, 999, 1000]) {
     reads = 0;

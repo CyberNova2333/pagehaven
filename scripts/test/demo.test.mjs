@@ -810,6 +810,45 @@ async function tallChapterFixture(t) {
   return { context, page, origin, chapter, scrollToArt, waitForArt };
 }
 
+test('手机长条阅读：横竖屏切换保留正在看的画面和台词，继续滚动后从新位置续读', { timeout: 120_000 }, async (t) => {
+  const { page, origin, chapter, scrollToArt, waitForArt } = await tallChapterFixture(t);
+  const portrait = { width: 390, height: 844 };
+  const landscape = { width: 844, height: 390 };
+  await page.goto(origin + chapter + '#p2b0');
+  const bubble = page.locator('#p2b0.hl');
+  async function waitForBubble() {
+    await bubble.waitFor();
+    await page.waitForFunction(() => {
+      const box = globalThis.document.querySelector('#p2b0.hl')?.getBoundingClientRect();
+      return box && Math.abs((box.top + box.bottom) / 2 - globalThis.innerHeight / 2) < 2;
+    });
+  }
+  async function rotateTo(size) {
+    // 先让浏览器画出读者正在看的那一格，再旋转。同步读取到的滚动坐标可能还没有上屏。
+    await page.evaluate(() => new Promise((resolve) => {
+      globalThis.requestAnimationFrame(() => globalThis.requestAnimationFrame(resolve));
+    }));
+    await page.setViewportSize(size);
+  }
+  await waitForBubble();
+  await rotateTo(landscape);
+  await waitForBubble();
+  assert.equal(new URL(page.url()).hash, '#p2b0');
+  await scrollToArt(0.57);
+  await rotateTo(portrait);
+  await waitForArt(0.57);
+  assert.equal(await page.locator('#long-page-number').innerText(), '2');
+  assert.equal(new URL(page.url()).hash, '#p2b0');
+
+  await scrollToArt(0.68);
+  await rotateTo(landscape);
+  await waitForArt(0.68);
+  await page.goto(origin);
+  await page.getByRole('link', { name: '继续阅读：晚潮' }).tap();
+  await waitForArt(0.68);
+  assert.equal(new URL(page.url()).hash, '#p2');
+});
+
 test('手机长条高图：刷新、后退和换宽度续读都回到图内停留处，页码深链仍到页首', { timeout: 120_000 }, async (t) => {
   const { context, page, origin, chapter, scrollToArt, waitForArt } = await tallChapterFixture(t);
   // 首次加载失败的图片带有重试提示，刷新成功后同一格的文档坐标会改变。
