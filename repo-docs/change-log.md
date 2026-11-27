@@ -654,3 +654,11 @@ Synced through 4726570f34fd0171c5f3ecdfef58baafb5149179（本地验收包含本�
 `pnpm test` 共 848 项通过，0 失败，0 跳过。样本站运行 `pnpm run build` 生成 50 个静态文件，对同一产物运行 `DEPLOY_TARGET=all pnpm run check` 通过。
 
 Synced through 6c720723dea41f64ba860eebe92a6a709fd52145（本地验收包含本次未提交的作品筛选返回改动）。
+
+## 2026-11-26 · 搜索导航、发布请求与维护工具审查
+
+作品总表中个别记录损坏时，读者仍可打开其余作品。台词搜索使用经过核对的作品、期、话和页码生成站内链接。维护端现在会拒绝带凭据请求的重定向，分页读取中断也会明确报错。远程安装护栏前须核对维护者提供的 SHA-256。发布时临时下载的三个 CLI 已独立审查，其中 Makers 的依赖树仍有四条公告，详见[本地代码审查记录](../security_best_practices_report.md)。
+
+在 Node 22.23.4 上，`pnpm test` 共 858 项通过，0 失败，0 跳过。`pnpm run build` 在空书库和一话样本站分别生成 47 和 51 个文件，两份产物均通过 `DEPLOY_TARGET=all pnpm run check`。文档站生产构建通过。Chromium 回归覆盖了损坏的深链和禁用浏览器存储时的外观切换。
+
+Synced through d27986e138c9afc938691daca78d7aa0d35bbafd（本地验收包含本次未提交的审查修复）。

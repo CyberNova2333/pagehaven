@@ -32,7 +32,7 @@ Pagehaven decouples static site hosting from large binary storage: **one shared 
 
 1. **`pnpm run publish:r2`**: Validates safe object paths, uploads missing WebP images, versioned `db/gallery-<version>.sqlite` + `.chunks.json`, and immutable `manifest-<version>.json` to R2; archives previous pointer to `out/manifest-previous.json`.
 2. **`pnpm run release:prepare`**: Saves current production `manifest.json` ETag and fingerprint into `out/release-state.json`.
-3. **`pnpm run deploy:<target>`**: Invokes pinned CLIs (`wrangler@4`, `edgeone@1`, `esa-cli@1.0.13`) via `pnpm --package=... dlx`. Workers and ESA receive a temporary copy with a unique random deployment proof file, then `waitForDeployment` fetches and verifies that exact proof over HTTPS (ESA staging overrides DNS connection target while preserving Host, SNI, and TLS validation) before writing a receipt.
+3. **`pnpm run deploy:<target>`**: Resolves the configured CLI version ranges (`wrangler@4`, `edgeone@1`, `esa-cli@1.0.13`) via `pnpm --package=... dlx`. Workers and ESA receive a temporary copy with a unique random deployment proof file, then `waitForDeployment` fetches and verifies that exact proof over HTTPS (ESA staging overrides DNS connection target while preserving Host, SNI, and TLS validation) before writing a receipt.
 4. **`pnpm run release:activate`**: Requires identical `(version, fingerprint)` receipts from every planned target, then atomically updates R2 `manifest.json` using `If-Match: <etag>` (or `If-None-Match: *` on initial release).
 5. **`pnpm run push:search` & `pnpm run status`**: Computes newly added URLs between `manifest.json` and `manifest-previous.json`, submits batches (`<= 10,000`) to IndexNow if `seo.indexnow_key` is set, and updates `STATUS.md`.
 

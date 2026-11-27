@@ -34,7 +34,7 @@ Pagehaven 把“业务站点静态输出”与“大体积媒体/检索库”彻
 
 1. **`pnpm run publish:r2`**：校验安全对象路径后，把版本化检索库（`db/gallery-<version>.sqlite` + `.chunks.json`）、覆盖图与缺失图片上传到 R2 私有桶，并写出不可变版本清单 `manifest-<version>.json`；旧线上指针暂存为 `out/manifest-previous.json`。
 2. **`pnpm run release:prepare`**：记录当前线上 `manifest.json` 的 ETag 与构建指纹到 `out/release-state.json`（预览与仅上传模式不启用生产指针）。
-3. **`pnpm run deploy:<target>`**：使用固定版本的官方 CLI（`wrangler@4`、`edgeone@1`、`esa-cli@1.0.13`）经 `pnpm --package=... dlx` 执行。其中 `workers` 与 `esa` 会复制临时上传副本并写入**随机部署证明文件**，随后从目标 HTTPS 根地址（ESA staging 使用指定控制台 IP 但保留 Host、SNI 与 TLS 证书校验）请求该随机文件，核对无误才写入成功回执。
+3. **`pnpm run deploy:<target>`**：按各平台指定的版本范围下载官方 CLI（`wrangler@4`、`edgeone@1`、`esa-cli@1.0.13`）经 `pnpm --package=... dlx` 执行。其中 `workers` 与 `esa` 会复制临时上传副本并写入**随机部署证明文件**，随后从目标 HTTPS 根地址（ESA staging 使用指定控制台 IP 但保留 Host、SNI 与 TLS 证书校验）请求该随机文件，核对无误才写入成功回执。
 4. **`pnpm run release:activate`**：核对本次选定所有目标均已产出一模一样的版本与内容指纹回执后，使用 `If-Match: <etag>`（首次发布用 `If-None-Match: *`）原子切换 `manifest.json`。
 5. **`pnpm run push:search` 与 `pnpm run status`**：比对 `manifest.json` 与 `manifest-previous.json` 的新增页面 URL，分批（≤ 10,000/批）推送至 IndexNow（若已配置 `seo.indexnow_key`），并回写 `STATUS.md`。
 

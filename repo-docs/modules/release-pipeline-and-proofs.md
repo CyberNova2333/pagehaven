@@ -5,13 +5,16 @@
 ## 不可变上传与发布状态核对
 
 1. **R2 发布 (`publish:r2`)**：[R2 发布入口](../../scripts/publish-r2.mjs) 与 [发布计划](../../scripts/lib/publish-plan.mjs) 读取 `OUT_DIR` 中的 `manifest.json`，仅上传新增 WebP 图片与带版本号的 SQLite 及分块摘要，随后写出不可变 `manifest-<version>.json` 并把线上当前指针另存为 `OUT_DIR` 下的 `manifest-previous.json` 供后续 SEO 差分。
+   - 核对对象时必须读完全部分页。清单 XML 损坏、条数不符或翻页标记重复会终止本次核对。签名存储请求始终使用配置的端点。
 2. **三阶段指针控制 (`release.mjs`)**：[发布守卫](../../scripts/lib/release.mjs) 中的 `releasePlan` 校验目标有效性，并在 `environment === 'production'` 且存在真实部署目标时拒绝 `example.org`、`localhost` 等占位域名；若 `environment === 'preview'` 且选了 `github` 或 `all`，立即在上传前拒绝。`prepareRelease` 记录线上清单的 `ETag` 与内容指纹到 `release-state.json`；`activateRelease` 在全部选定目标回执均一致匹配 `(version, fingerprint)` 后，才用 `If-Match`（首次用 `If-None-Match: *`）原子切换生产 `manifest.json`。
+
+部署 CLI 由 `pnpm dlx` 在发布时单独解析。根工作区及文档站的锁文件审计都不包含这棵依赖树。
 
 ## 静态输出、预算检查与随机证明检验
 
 - **静态输出边界**：[静态输出检验](../../scripts/lib/static-output.mjs)（`redirectOutputPaths` 与 `metaRefresh`）保证重定向源为有效站内路径且输出文件严禁逃逸 `DIST_DIR`，同时对生成跳转页的 `lang` 与 `url` 做 HTML 属性转义。
 - **预算计算与预留**：[预算检查器](../../scripts/lib/deploy-budget.mjs) 遍历普通文件、拒绝符号链接与保留内部路径；对 `workers`（18,000）与 `esa`（2,000 文件 / `1,024,000,000` 字节）自动预留 1 个文件和 4,096 字节给本次部署证明，因此业务静态产物硬上限分别为 **17,999** 与 **1,999** 文件（`all` 需同时满足四端最严上限）。
-- **命令拼装与安全执行器**：[部署计划](../../scripts/lib/deploy-plan.mjs) 为固定版本官方 CLI（`wrangler@4`、`edgeone@1`、`esa-cli@1.0.13`）生成参数数组；[pnpm 运行器](../../scripts/lib/pnpm-runner.mjs) 区分 JavaScript 入口与原生二进制，绝不把原生 pnpm 交给 Node 也不经 shell 拼接命令；EdgeOne 部署前额外通过 [EdgeOne 助手](../../scripts/lib/edgeone.mjs) 用 `EDGEONE_PROJECT_ID` 核对同名唯一性。
+- **命令拼装与安全执行器**：[部署计划](../../scripts/lib/deploy-plan.mjs) 为部署范围单独解析官方 CLI（`wrangler@4`、`edgeone@1`、`esa-cli@1.0.13`）生成参数数组；[pnpm 运行器](../../scripts/lib/pnpm-runner.mjs) 区分 JavaScript 入口与原生二进制，绝不把原生 pnpm 交给 Node 也不经 shell 拼接命令；EdgeOne 部署前额外通过 [EdgeOne 助手](../../scripts/lib/edgeone.mjs) 用 `EDGEONE_PROJECT_ID` 核对同名唯一性。
 - **随机证明闭环**：[部署入口](../../scripts/deploy.mjs) 联合 [随机证明](../../scripts/lib/deploy-proof.mjs) 与 [上线核对](../../scripts/lib/deploy-ready.mjs) 为 Workers / ESA 建立临时上传副本并写入绑定 `(target, version, fingerprint, environment)` 的唯一随机文件；CLI 退出 0 后从目标 HTTPS 根地址（拒绝重定向；ESA staging 通过同包 Undici 连接器指定测试 IP 并保留 Host、SNI 与 TLS 证书校验）请求并比对一致才记录回执。
 
 ## 增量搜索推送与 CI/钩子策略守卫
