@@ -15,7 +15,7 @@ Pagehaven is a **pure-static comic library, multi-mode reader, and browser-side 
 
 ## Prerequisites
 
-- **Node.js**: `>=22.19.0` (matches `.nvmrc`)
+- **Node.js**: `^22.23.4 || >=24` (matches `.nvmrc`)
 - **pnpm**: `>=10.0.0` (lockfile maintained with `pnpm@12.6.0` using explicit `workspace:*` links)
 - **Standalone docs dependencies**: `docs-site/` uses its own `package.json` and lockfile, isolated from production audits
 

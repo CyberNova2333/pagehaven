@@ -45,7 +45,7 @@ flowchart LR
 
 ## 快速开始
 
-需准备 **Node.js `>=22.19.0`** 与 **pnpm `>=10.0.0`**（默认仓库以空白通用模板起步）：
+需准备 **Node.js `^22.23.4 || >=24`** 与 **pnpm `>=10.0.0`**（默认仓库以空白通用模板起步）：
 
 ```sh
 pnpm install --frozen-lockfile

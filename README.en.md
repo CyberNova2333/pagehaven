@@ -45,7 +45,7 @@ flowchart LR
 
 ## Quick Start
 
-Requires **Node.js `>=22.19.0`** and **pnpm `>=10.0.0`** (the template repository starts with an empty catalog):
+Requires **Node.js `^22.23.4 || >=24`** and **pnpm `>=10.0.0`** (the template repository starts with an empty catalog):
 
 ```sh
 pnpm install --frozen-lockfile
