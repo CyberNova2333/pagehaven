@@ -10,7 +10,7 @@ printf '%s' "$cmd" | grep -qE '(^|[;&| ])git([ ]+-[^ ]+([ ]+[^ -][^ ]*)?)*[ ]+pu
 printf '%s' "$cmd" | grep -qiE -- '--no-verify|hooksPath' && deny "禁止绕过护栏: git push 不得使用 --no-verify / 改 core.hooksPath。"
 PFX="($(python3 -c 'import json,sys;print("|".join(p.rstrip("/") for p in json.load(open(sys.argv[1]))["agent_branch_prefixes"]))' "$POLICY" 2>/dev/null || echo 'claude|codex|chatgpt|gpt|agent|deepseek|kimi'))"
 # 形态: refs/heads/claude/x | HEAD:claude/x | push [opts] <remote> [+]claude/x
-if printf '%s' "$cmd" | grep -qiE "refs/heads/$PFX[/_-]|:$PFX/|push([ ]+-[^ ]+)*[ ]+[A-Za-z0-9._-]+[ ]+\+?$PFX/"; then
+if printf '%s' "$cmd" | grep -qiE "refs/heads/${PFX}[/_-]|:$PFX/|push([ ]+-[^ ]+)*[ ]+[A-Za-z0-9._-]+[ ]+\+?$PFX/"; then
   deny "R5: 禁止向 claude/ codex/ chatgpt/ 这类 Agent 分支推送。请先 git switch -c <中性分支名>（或按约定直推 main）。"
 fi
 tmp=$(mktemp); trap 'rm -f "$tmp"' EXIT

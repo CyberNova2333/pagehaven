@@ -10,7 +10,7 @@
 #       hook timeout 120s(Claude hook 路径已不联网，120s 只是给大文件正则扫描留余量；hook 超时 = 无决策 = 放行，timeout 必须大于内部最慢路径)。
 # 注意: Anthropic 托管的 Anthropic 云端 云会话**不读** ~/.claude/settings.json(只读仓库 .claude/settings.json 与组织托管设置)，
 #       本脚本只对本机 CLI 部署有效。云部署见 README「需你决定」#1。
-import json, os, sys, subprocess
+import json, os, shlex, sys, subprocess, tempfile
 # 中文 Windows / GBK 区域设置下 Python 默认按本地编码读写标准流：统一走 UTF-8，
 # 否则读到的中文会乱码或抛错（抛错多半落进 fail-open 分支），输出 ✘ 等字符也会崩。
 for _s in (sys.stdin, sys.stdout, sys.stderr):
@@ -22,7 +22,7 @@ EXCLUDE_UNTRACKED = '--exclude-untracked' in sys.argv
 H = '/root/.claude/hooks'
 
 def cmd(name, timeout=120):
-    return {"type": "command", "command": "bash %s/%s" % (H, name), "timeout": timeout}
+    return {"type": "command", "command": "bash " + shlex.quote(os.path.join(H, name)), "timeout": timeout}
 
 HOOKS = {
   "PreToolUse": [
@@ -34,7 +34,7 @@ HOOKS = {
     {"matcher": "Read|Grep", "hooks": [cmd("forbid-read-path.sh", 30)]},
   ],
   "SessionStart": [
-    {"hooks": [{"type": "command", "command": "python3 %s/refresh-private.py" % H, "timeout": 120,
+    {"hooks": [{"type": "command", "command": "python3 " + shlex.quote(os.path.join(H, "refresh-private.py")), "timeout": 120,
                 "statusMessage": "刷新全所有者私有仓并集"}]},
   ],
 }
@@ -42,15 +42,19 @@ ATTRIB = {"sessionUrl": False}
 
 def load():
     try:
-        return json.load(open(SET, encoding='utf-8'))
-    except Exception:
+        with open(SET, encoding='utf-8') as source:
+            return json.load(source)
+    except FileNotFoundError:
         return {}
 
 def has_cmd(d, event, c):
-    want = os.path.basename(c.split()[-1])
+    want = os.path.basename(shlex.split(c)[-1])
     for grp in d.get('hooks', {}).get(event, []):
         for h in grp.get('hooks', []):
-            toks = h.get('command', '').split()
+            try:
+                toks = shlex.split(h.get('command', ''))
+            except ValueError:
+                continue
             if toks and os.path.basename(toks[-1]) == want:
                 return True
     return False
@@ -80,6 +84,7 @@ def git_exclude_if_untracked(path):
 
 def main():
     d = load()
+    before = json.dumps(d, sort_keys=True)
     hv = d.setdefault('hooks', {})
     for event, groups in HOOKS.items():
         hv.setdefault(event, [])
@@ -90,20 +95,21 @@ def main():
     for k, v in ATTRIB.items():
         if a.get(k) != v:
             a[k] = v
-    before = json.dumps(load(), sort_keys=True)
     if json.dumps(d, sort_keys=True) == before:
         print('%s 已含护栏 hooks，未改动' % SET)
     else:
         os.makedirs(os.path.dirname(SET), exist_ok=True)
-        tmp = SET + '.tmp'
-        json.dump(d, open(tmp, 'w', encoding='utf-8'), ensure_ascii=False, indent=2)
-        open(tmp, 'a', encoding='utf-8').write('\n')
-        os.replace(tmp, SET)
-        if SET.startswith(os.path.expanduser('~/.claude/')):
-            try:
-                os.chmod(SET, 0o600)
-            except Exception:
-                pass
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(SET))
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8') as output:
+                json.dump(d, output, ensure_ascii=False, indent=2)
+                output.write('\n')
+            if json.dumps(load(), sort_keys=True) != before:
+                raise SystemExit('设置文件在安装期间被修改，请重新运行安装')
+            os.replace(tmp, SET)
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
         print('%s 已注入护栏 hooks（幂等）; PreToolUse=%d SessionStart=%d' %
               (SET, len(hv.get('PreToolUse', [])), len(hv.get('SessionStart', []))))
     if EXCLUDE_UNTRACKED:

@@ -8,12 +8,13 @@
 #   * 不再按扩展名白名单挑文件(漏 .gitmodules/Dockerfile/无扩展名文件)，改为二进制嗅探(前 8KB 含 NUL 即跳过)。
 #   * 命中里的凭据脱敏，不把 token 打进终端/会话。
 import sys, os, re, json, subprocess, time
+from urllib.parse import urlsplit
 # 中文 Windows / GBK 区域设置下 Python 默认按本地编码读写标准流：统一走 UTF-8，
 # 否则读到的中文会乱码或抛错（抛错多半落进 fail-open 分支），输出 ✘ 等字符也会崩。
 for _s in (sys.stdin, sys.stdout, sys.stderr):
     if hasattr(_s, 'reconfigure'):
         _s.reconfigure(encoding='utf-8', errors='replace')
-P_PATH = '/root/.claude/policy/policy.json'
+P_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'policy', 'policy.json')
 P = json.load(open(P_PATH, encoding='utf-8'))
 RX = re.compile('|'.join(P['forbidden_patterns']), re.I)
 SECRETS = [re.compile(x) for x in P['secret_regexes']]
@@ -23,17 +24,22 @@ repo = sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith('--') els
 mode = 'history' if '--scan-history' in sys.argv[1:] else 'current'
 
 
-def git(*args, timeout=300, binary=False):
+def git(*args, timeout=300, binary=False, optional=False):
     try:
         r = subprocess.run(['git', '-C', repo, *args], capture_output=True, timeout=timeout)
+        if r.returncode:
+            if optional:
+                return ''
+            raise ValueError
         return r.stdout if binary else r.stdout.decode('utf-8', 'replace')
-    except Exception:
-        return b'' if binary else ''
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        print('# Git 无法完成 ' + args[0] + '，审计中止', file=sys.stderr)
+        sys.exit(2)
 
 
 def mask(s):
     if CRED.search(s) or any(r.search(s) for r in SECRETS):
-        return s[:8] + '…(凭据已脱敏)'
+        return '(凭据已脱敏)'
     return s
 
 
@@ -47,7 +53,7 @@ try:
     _pats = [str(x) for x in cache.get('patterns', [])]
     RX4 = re.compile('|'.join(_pats), re.I) if _pats else None
     if time.time() > exp:
-        print('# 警告: 私有仓缓存已过期，名单可能不全(先运行 refresh-private.py)', file=sys.stderr)
+        raise ValueError('cache expired')
 except Exception as e:
     print('# 私有仓缓存不可用(%s): 无法做 R1 审计，退出' % type(e).__name__, file=sys.stderr); sys.exit(2)
 
@@ -56,7 +62,7 @@ def scanbytes(s, tag):
     hits = [tag + ': ' + mask(m.group(0)) for m in RX.finditer(s)]
     hits += [tag + ' SECRET: ' + mask(m.group(0)) for r in SECRETS for m in r.finditer(s)]
     low = s.casefold()
-    hits += [tag + ' 私有仓名: ' + p for p in PRIV if p in low]
+    hits += [tag + ' 私有仓名: ' + p for p in PRIV if p not in own_names and p in low]
     if RX4:
         hits += [tag + ' 业务标识: ' + m.group(0) for m in RX4.finditer(s)]
     return hits
@@ -66,48 +72,56 @@ def is_text(b):
     return b'\0' not in b[:8192]
 
 
-url = git('remote', 'get-url', 'origin').strip()
-selfname = url.rstrip('/').rsplit('/', 1)[-1]
-selfname = selfname[:-4] if selfname.endswith('.git') else selfname
-selfname = selfname.casefold()
+url = git('remote', 'get-url', 'origin', optional=True).strip()
+remote_path = urlsplit(url).path if '://' in url else url.split(':', 1)[-1]
+parts = remote_path.rstrip('/').removesuffix('.git').casefold().split('/')
+own_names = {parts[-1], '/'.join(parts[-2:])} - {''}
 
-
-def keep(h):
-    return not (selfname and selfname in h.casefold())      # 豁免本仓库自身名(只在真的拿到了仓名时)
-
-
-hits = []; corpus = []
-msgs = git('log', '--all', '--format=%B'); corpus.append(msgs)
-hits += [h for h in scanbytes(msgs, 'MSG') if keep(h)]
-if mode == 'history':
-    for c in git('rev-list', '--all').splitlines():
-        if not c.strip():
+hits = []
+msgs = git('log', '--all', '--format=%B')
+corpus = [msgs]
+hits.extend(scanbytes(msgs, 'MSG'))
+commits = git('rev-list', '--all').splitlines() if mode == 'history' else ['HEAD']
+for commit in commits:
+    tree = git('ls-tree', '-rz', commit, binary=True)
+    for record in tree.split(b'\0'):
+        if not record:
             continue
-        for n in git('ls-tree', '-r', '--name-only', c).splitlines():
-            b = git('show', '%s:%s' % (c, n), binary=True)
-            if is_text(b):
-                t = b.decode('utf-8', 'replace'); corpus.append(n); corpus.append(t)
-                hits += [h for h in scanbytes(t, 'FILE(%s@%s)' % (n, c[:9])) if keep(h)]
-else:
-    for n in git('ls-tree', '-r', '--name-only', 'HEAD').splitlines():
-        b = git('show', 'HEAD:' + n, binary=True)
-        if is_text(b):
-            t = b.decode('utf-8', 'replace'); corpus.append(n); corpus.append(t)
-            hits += [h for h in scanbytes(t, 'FILE(%s)' % n) if keep(h)]
+        header, raw_path = record.split(b'\t', 1)
+        _, kind, oid = header.split()
+        name = os.fsdecode(raw_path)
+        label = name
+        for pattern in SECRETS:
+            label = pattern.sub('(凭据已脱敏)', label)
+        tag = 'FILE(%r@%s)' % (label, commit[:9])
+        corpus.append(name)
+        hits.extend(scanbytes(name, tag))
+        if kind != b'blob':
+            continue
+        body = git('cat-file', 'blob', oid.decode('ascii'), binary=True)
+        if is_text(body):
+            text = body.decode('utf-8', 'replace')
+            corpus.append(text)
+            hits.extend(scanbytes(text, tag))
 # R1 补充: 缓存里没有的 xxx-xxx 裸名 / 已知 owner 下的 owner/repo，交给引擎 --net 即时查(预算超出则整体刷新一次)
+incomplete = False
 try:
     import importlib.util
     spec = importlib.util.spec_from_file_location('guardcheck', os.path.join(os.path.dirname(os.path.abspath(P_PATH)), 'check.py'))
     gc = importlib.util.module_from_spec(spec); spec.loader.exec_module(gc); gc.NET = True
     alltext = '\n'.join(corpus)
-    st, note = gc.resolve_unknown(alltext, cache, gc.cache_private(cache))
+    st, note = gc.resolve_unknown(alltext, cache, gc.cache_private(cache) | own_names)
     if st == gc.VIOLATION:
         hits += ['RESOLVE ' + n for n in note]
-    elif st == gc.ERROR:
+    elif st != gc.PASS:
+        incomplete = True
         print('# 即时查询未完成: ' + ' '.join(note), file=sys.stderr)
 except Exception as e:
+    incomplete = True
     print('# 即时查询失败(%s)，只报告静态/缓存命中' % type(e).__name__, file=sys.stderr)
 seen = sorted(set(hits))
 if seen:
-    sys.stdout.write('\n'.join(seen[:60]) + '\n'); print('# 命中数:', len(seen), file=sys.stderr); sys.exit(1)
-print('# 干净：%s 模式无命中(自身仓名豁免: %s)' % (mode, selfname or '无'), file=sys.stderr); sys.exit(0)
+    sys.stdout.write('\n'.join(seen[:60]) + '\n'); print('# 命中数:', len(seen), file=sys.stderr); sys.exit(2 if incomplete else 1)
+if incomplete:
+    sys.exit(2)
+print('# 干净：%s 模式无命中' % mode, file=sys.stderr)

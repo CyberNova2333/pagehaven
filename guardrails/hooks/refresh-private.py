@@ -34,6 +34,8 @@
 # rev4 修复: 去掉写死的私有仓名种子; gh --jq 输出裸字符串(非 JSON)导致 me 永远取不到; user/repos 只翻第 1 页;
 #            user/repos 返回的组织仓被错记到 username 下; 路径全部来自 policy.json(bootstrap 只需改写 policy.json)。
 import json, subprocess, os, sys, re, urllib.request, urllib.error, time
+from api_transport import open_api
+from list_cache import collect_pages, write_private_json
 # 中文 Windows / GBK 区域设置下 Python 默认按本地编码读写标准流：统一走 UTF-8，
 # 否则读到的中文会乱码或抛错（抛错多半落进 fail-open 分支），输出 ✘ 等字符也会崩。
 for _s in (sys.stdin, sys.stdout, sys.stderr):
@@ -73,7 +75,7 @@ def api_once(url, tok):
         req = urllib.request.Request(url, headers={'Authorization': 'Bearer ' + tok,
                                                    'Accept': 'application/vnd.github+json',
                                                    'User-Agent': 'refresh-private'})
-        with urllib.request.urlopen(req, timeout=12) as resp:
+        with open_api(req, timeout=12) as resp:
             return 'resolved', json.load(resp)
     except urllib.error.HTTPError as e:
         if e.code in (403, 404):
@@ -100,17 +102,8 @@ def api_retry(url, tok):
 
 def api_pages(path, tok):
     """翻页拉全部；返回 (kind, list)。任一页 error => error。"""
-    out = []
-    for page in range(1, 11):                          # ≤1000 仓/owner
-        kind, r = api_retry('https://api.github.com/%s%sper_page=100&page=%d' % (path, '&' if '?' in path else '?', page), tok)
-        if kind != 'resolved':
-            return kind, out
-        if not isinstance(r, list):
-            return 'error', out
-        out.extend(r)
-        if len(r) < 100:
-            break
-    return 'resolved', out
+    return collect_pages(lambda page: api_retry(
+        'https://api.github.com/%s%sper_page=100&page=%d' % (path, '&' if '?' in path else '?', page), tok))
 
 
 # ---------- gh CLI (best-effort) ----------
@@ -133,16 +126,16 @@ def gh_json(args):
 
 
 def gh_list(path):
-    out = []
-    for page in range(1, 11):
-        r = gh_json(['%s%sper_page=100&page=%d' % (path, '&' if '?' in path else '?', page),
-                     '--jq', '[.[]|{name,full_name,private,fork}]'])
-        if not isinstance(r, list):
-            return None if page == 1 else out
-        out.extend(r)
-        if len(r) < 100:
-            break
-    return out
+    def fetch_page(page):
+        rows = gh_json(['%s%sper_page=100&page=%d' % (path, '&' if '?' in path else '?', page),
+                        '--jq', '[.[]|{name,full_name,private,fork}]'])
+        if rows is None and page == 1:
+            return 'skipped', None
+        return 'resolved', rows
+    status, items = collect_pages(fetch_page)
+    if status == 'error':
+        fail('gh 仓库列表不完整，不回写缓存')
+    return items if status == 'resolved' else None
 
 
 # ---------- collect ----------
@@ -260,7 +253,7 @@ def cnb_api_once(path, tok):
         req = urllib.request.Request(CNB_API + path, headers={'Authorization': 'Bearer ' + tok,
                                                               'accept': 'application/json',
                                                               'User-Agent': 'refresh-private'})
-        with urllib.request.urlopen(req, timeout=15) as resp:
+        with open_api(req, timeout=15) as resp:
             return 'resolved', json.load(resp)
     except urllib.error.HTTPError as e:
         if e.code in (403, 404):
@@ -281,18 +274,12 @@ def cnb_api_retry(path, tok):
 
 def cnb_pages(path, tok):
     """翻页拉全部；列表接口可能直接返回数组，也可能包在 list/items 里。"""
-    out = []
-    for page in range(1, 11):
-        kind, r = cnb_api_retry('%s%spage=%d&page_size=100' % (path, '&' if '?' in path else '?', page), tok)
-        if kind != 'resolved':
-            return kind, out
-        items = r if isinstance(r, list) else (r.get('list') or r.get('items') or []) if isinstance(r, dict) else None
-        if items is None:
-            return 'error', out
-        out.extend(items)
-        if len(items) < 100:
-            break
-    return 'resolved', out
+    def fetch_page(page):
+        status, result = cnb_api_retry('%s%spage=%d&page_size=100' % (path, '&' if '?' in path else '?', page), tok)
+        if isinstance(result, dict):
+            result = result.get('list', result.get('items'))
+        return status, result
+    return collect_pages(fetch_page)
 
 
 def cnb_collect(group_path, items):
@@ -362,11 +349,8 @@ if not EXPECTED and not priv:
 
 now = time.time()
 os.makedirs(os.path.dirname(CACHE), exist_ok=True)
-tmp = CACHE + '.tmp'
-json.dump({'generated_at': now, 'expires_at': now + TTL, 'status': 'fresh',
+write_private_json(CACHE, {'generated_at': now, 'expires_at': now + TTL, 'status': 'fresh',
            'sources': sources, 'covered_owners': sorted(covered),
            'private': sorted(priv), 'owners': sorted(owners), 'patterns': patterns, 'token_owners': token_owners,
-           'cnb_groups': cnb_groups},
-          open(tmp, 'w', encoding='utf-8'), ensure_ascii=False, indent=0)
-os.replace(tmp, CACHE)                                   # 原子替换，check.py 不会读到半截文件
+           'cnb_groups': cnb_groups})
 print('private=%d owners=%d patterns=%d sources=%s ttl=%ds' % (len(priv), len(owners), len(patterns), '+'.join(sources), TTL))

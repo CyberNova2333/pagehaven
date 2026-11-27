@@ -2,7 +2,7 @@
 # build-secure-token.py — 读取用户填好的 token-helper.cpp,把每个 token 用随机会话密钥
 # 做 XOR 流式加密,产出「只有密文」的新 cpp 交给交叉 g++ 编译。全程不打印任何 token 值。
 # 用法: python3 build-secure-token.py <填好token的cpp> <输出cpp> [--- 其余参数给 C]
-import re, os, secrets, sys
+import re, os, secrets, sys, tempfile
 # 中文 Windows / GBK 区域设置下 Python 默认按本地编码读写标准流：统一走 UTF-8，
 # 否则读到的中文会乱码或抛错（抛错多半落进 fail-open 分支），输出 ✘ 等字符也会崩。
 for _s in (sys.stdin, sys.stdout, sys.stderr):
@@ -82,8 +82,17 @@ int main(int argc,char** argv){
 '''
 
 tpl = tpl.replace("__ITEMS__", items).replace("__KEY__", keyarr)
-os.makedirs(os.path.dirname(os.path.abspath(OUT)) or ".", exist_ok=True)
-open(OUT, "w", encoding="utf-8").write(tpl)
+directory = os.path.dirname(os.path.abspath(OUT))
+os.makedirs(directory, exist_ok=True)
+# 生成物含恢复数据所需的全部材料。先写入仅所有者可读写的临时文件，再原子替换目标。
+fd, staged = tempfile.mkstemp(dir=directory)
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as generated:
+        generated.write(tpl)
+    os.replace(staged, OUT)
+finally:
+    if os.path.exists(staged):
+        os.unlink(staged)
 
 print("ENC_OK tokens=%d" % len(nonempty))
 print("key_bytes=%d out=%s" % (len(key), OUT))

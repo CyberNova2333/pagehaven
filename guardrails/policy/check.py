@@ -11,7 +11,7 @@
 # rev4 变更:
 #   * R1 私有仓名只来自 private-repos.json(动态缓存)，policy.json 里不再有私有仓名；
 #     content / commit / push 三个模式统一做 R1，缓存不可用一律 ERROR(fail closed)。
-#   * 命中回显脱敏: 凭据形态的命中只回显前 8 字符，守卫自己不再把 token 打进会话。
+#   * 命中回显脱敏: 凭据形态的命中只显示脱敏标记，守卫自己不再把 token 打进会话。
 #   * R6 指纹比较统一去掉 "SHA256:" 前缀(git %GK 带前缀，旧版永远比不中)。
 #   * push 模式接收 remote 名，只审 "远端还没有的提交"(--not --remotes=<remote>)，
 #     新分支/远端 SHA 本地不可见 时不再全历史重审。
@@ -34,7 +34,7 @@ for _s in (sys.stdin, sys.stdout, sys.stderr):
     if hasattr(_s, 'reconfigure'):
         _s.reconfigure(encoding='utf-8', errors='replace')
 
-POLICY_PATH = '/root/.claude/policy/policy.json'
+POLICY_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'policy.json')
 POLICY = json.load(open(POLICY_PATH, encoding='utf-8'))
 
 
@@ -70,9 +70,9 @@ def read_stdin():
 
 
 def mask(s):
-    """命中若是凭据形态，只回显前缀——deny 理由会进入 Agent 会话/transcript。"""
+    """命中若是凭据形态，只显示脱敏标记——deny 理由会进入 Agent 会话/transcript。"""
     if CRED_PREFIX.search(s) or any(r.search(s) for r in SECRETS):
-        return s[:8] + '…(凭据已脱敏,%d字符)' % len(s)
+        return '(凭据已脱敏)'
     return s
 
 
@@ -231,7 +231,7 @@ def resolve_unknown(text, d, priv):
     priv_hits = [n for n, v in res.items() if isinstance(v, dict) and v.get('status') == 'private']
     if priv_hits:
         return VIOLATION, ['私有仓名(即时查询): ' + ' '.join(priv_hits[:5])]
-    errs = [n for n in cands if not isinstance(res.get(n), dict) or res[n].get('status') == 'error']
+    errs = [n for n in cands if not isinstance(res.get(n), dict) or res[n].get('status') not in ('public', 'absent')]
     if errs:
         return ERROR, ['无法确认 %d 个裸名是否私有仓(CNB 令牌/GH_TOKEN_n/gh/网络 均不可用): %s' % (len(errs), ' '.join(errs[:5]))]
     return PASS, []

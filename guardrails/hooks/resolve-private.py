@@ -17,6 +17,8 @@
 #   * 被问到的来源都说看不到 -> absent(不是任何已知 owner 的私有仓 => 放行)；有来源报错 -> error(拦)。
 #   * 结果写入 <private_cache>.resolve.json 负缓存: public/absent 24h，private 也 24h(下一次 refresh 会把它并进正式名单)。
 import sys, os, re, json, time, subprocess, urllib.request, urllib.error
+from api_transport import open_api
+from list_cache import write_private_json
 # 中文 Windows / GBK 区域设置下 Python 默认按本地编码读写标准流：统一走 UTF-8，
 # 否则读到的中文会乱码或抛错（抛错多半落进 fail-open 分支），输出 ✘ 等字符也会崩。
 for _s in (sys.stdin, sys.stdout, sys.stderr):
@@ -68,8 +70,9 @@ def api(owner, repo, tok):
             req = urllib.request.Request('https://api.github.com/repos/%s/%s' % (owner, repo),
                                          headers={'Authorization': 'Bearer ' + tok, 'Accept': 'application/vnd.github+json',
                                                   'User-Agent': 'resolve-private'})
-            with urllib.request.urlopen(req, timeout=PER_CALL_TIMEOUT) as resp:
-                return 'private' if json.load(resp).get('private') else 'public'
+            with open_api(req, timeout=PER_CALL_TIMEOUT) as resp:
+                private = json.load(resp).get('private')
+                return ('private' if private else 'public') if isinstance(private, bool) else 'error'
         except urllib.error.HTTPError as e:
             if e.code in (403, 404):
                 if e.code == 403 and e.headers.get('X-RateLimit-Remaining') == '0':
@@ -105,7 +108,7 @@ def cnb_api(group_path, repo, tok):
             req = urllib.request.Request('%s/%s/%s' % (CNB_API, group_path, repo),
                                          headers={'Authorization': 'Bearer ' + tok, 'accept': 'application/json',
                                                   'User-Agent': 'resolve-private'})
-            with urllib.request.urlopen(req, timeout=PER_CALL_TIMEOUT) as resp:
+            with open_api(req, timeout=PER_CALL_TIMEOUT) as resp:
                 d = json.load(resp)
                 if not isinstance(d, dict) or not ('visibility_level' in d or 'visibility' in d):
                     return 'skip'          # 同一路径也可能是子组织(响应没有 visibility_level)：组织名不是仓名，不算私有仓
@@ -212,7 +215,7 @@ def main(names):
             neg[key] = {'status': r['status'], 'owner': r.get('owner', ''), 'ts': now}
     try:
         neg = {k: v for k, v in neg.items() if now - v.get('ts', 0) < NEG_TTL}
-        tmp = NEG + '.tmp'; json.dump(neg, open(tmp, 'w', encoding='utf-8')); os.replace(tmp, NEG)
+        write_private_json(NEG, neg)
     except Exception:
         pass
     print(json.dumps(out, ensure_ascii=False))

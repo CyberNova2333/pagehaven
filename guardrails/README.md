@@ -92,9 +92,9 @@ settings.json        # 本机 CLI 用的 Claude Code hooks 示例(env 已脱敏)
 
 ## 部署(两边都用 bootstrap.sh，装出来的目录结构完全一致：`/root/.claude/guardrails/`)
 ### 云端：Anthropic 云端 → Environment → Setup Script
-1. 把 `policy/bootstrap.sh` 整段粘进 Setup Script，改第一处 `PKG_URL_DEFAULT` 为 CDN 上的包地址(zip/tgz 均可)。
-2. Environment 环境变量：`PLATFORM_TOKEN`(托管平台 访问令牌，名单主来源，只需读组织/仓库)、`GUARD_SEED_B64`(`base64 -w0 private-seed.json`)；可选 `GH_TOKEN_1..N`(各 GitHub Owner 的 Metadata:Read PAT，只在仍有私有仓托管在 GitHub 时才需要)。
-3. Environment 网络白名单：CDN 域名 + `api.github.com`；配了 GitHub 来源时再加 `api.github.com`。
+1. 把 `policy/bootstrap.sh` 粘进 Setup Script，设置 HTTPS 包地址和从可信发布副本算出的 SHA-256。可填写脚本中的 `PKG_URL_DEFAULT`、`PKG_SHA256_DEFAULT`，或设置 `HOOK_PACKAGE_URL`、`HOOK_PACKAGE_SHA256`。更新远程包时同步更新摘要。本地 `file://` 包也可用同一变量核对。
+2. 在环境的秘密存储中设置 `CNB_TOKEN` 与 `GUARD_SEED_B64`。配置 GitHub 来源时，按所有者添加相应的只读 `GH_TOKEN_1..N`。
+3. 网络白名单包含安装包所在的 HTTPS 主机和 `api.cnb.cool`。配置 GitHub 来源时再加入 `api.github.com`。
 4. 脚本做的事(幂等，不漏装不重装)：装包 → 改写路径 → `core.hooksPath`(git 层，所有仓库自动生效) → 当前仓库 `.claude/settings.json` 合并 5 个 PreToolUse + SessionStart + `attribution.sessionUrl=false`(云端唯一会读的 Claude 层来源；按脚本名去重，仓库里已提交过护栏 settings 的不会再装；新写的文件进 `.git/info/exclude`) → 用户级 settings(云端忽略) → 刷新名单(拿不到环境变量就留给 SessionStart) → doctor。
    下载/解包失败脚本退出 1(环境创建失败)——没有护栏就不该让 Agent 跑。
 5. 云端已知限制：GitHub 代理只放挂载仓库、只允许推 `claude/…`(与 R5 相斥，云端推不出东西，按设计)；环境变量与 Setup Script 对环境使用者/Agent 可读。
@@ -102,7 +102,10 @@ settings.json        # 本机 CLI 用的 Claude Code hooks 示例(env 已脱敏)
 ```
 HOOK_PACKAGE_URL=file:///sdcard/guardrails-rev4-package.zip bash bootstrap.sh     # 再跑一次 = 升级(种子/映射/缓存保留)
 cp private-seed.json sanitize-map.json /root/.claude/guardrails/ && chmod 600 /root/.claude/guardrails/{private-seed.json,sanitize-map.json}
-g++ -O2 -o /root/.claude/guardrails/token-helper policy/token-helper.cpp   # 先手填 token；chmod 700；由它把 PLATFORM_TOKEN(与可选的 GH_TOKEN_1..N)写进 Claude Code 的环境
+# 优先由环境的秘密存储注入令牌。需要本机兼容助手时，使用仓库外的私有目录，填好的输入、生成源码和二进制都按凭据保管。
+umask 077
+python3 policy/build-secure-token.py /私有目录/token-input.cpp /私有目录/helper.cpp
+g++ -O2 -o /私有目录/token-helper /私有目录/helper.cpp
 # 产物 URL 不写死在包里：构建时用 GUARD_PKG_URL 注入（build-secure-token.py 读它）；不设则只是不导出 PKG_URL_DEFAULT
 #   例：GUARD_PKG_URL=https://<你的发布地址>/guardrails-rev4-package.zip python3 policy/build-secure-token.py policy/token-helper.cpp /tmp/gen.cpp
 apt-get install -y openssh-client                                            # ssh-keygen 是 R6 验签的硬依赖
