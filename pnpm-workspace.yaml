@@ -2,6 +2,7 @@ packages:
   - packages/*
 
 overrides:
+  '@edgeone/makers-sdk>minimatch': 11.0.1
   source-map-js: 1.2.2
   eslint>minimatch: 11.0.1
   '@eslint/config-array>minimatch': 11.0.1

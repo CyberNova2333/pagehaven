@@ -7,35 +7,17 @@
 // 那在 CI 里只会挂住。命令行本身是文档约定（ARCHITECTURE §3 三平台矩阵），抽成纯函数是为了
 // 能逐个参数单测，而不用真跑一次部署。
 //
-// 部署 CLI 通过 `pnpm --package=<包>@<版本> dlx <命令>` 临时拉取：它们只在发布时用一次，不值得
-// 进 package.json 常驻；钉大版本是让「哪个 CLI」成为可复现的事实，而不是碰上什么装什么。
-//
-// 三个目标的差别（§3）：
-//   · cloudflare：wrangler 从环境读 CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID，命令行只给项目名与目录；
-//   · edgeone：CLI 的 CI 用法是 `makers deploy <目录> -n <项目名> -e production`；token 不走命令行参数
-//     （进程参数对同机进程可见），而是经 CLI 认的 EDGEONE_PAGES_API_TOKEN 环境变量给——这是从 CLI 包里
-//     查到的回退路径（`-t` 缺省时读该变量），README 没写，首次真实部署时验证；
-//   · github：脚本先校验 dist 里的基线文件，再由 deploy.mjs 把 dist 推到 GITHUB_PAGES_REPO 的
-//     gh-pages 分支（GitHub Pages 的发布源）——GitHub Pages 没有响应头、没有重定向，缺了这几个
-//     文件站点就不完整（铁律 2）。
-//
-// EdgeOne 的 `-n` 只认项目名（EdgeOne 允许多个同名项目，CLI 按 Name 过滤取第一个）：
-// 名字不是权威定位，部署前由 deploy.mjs 用 Pages API 按 EDGEONE_PROJECT_ID 核对名字与同名唯一性；
-// 把项目 ID 塞进 -n 会被 CLI 当成名字，静默新建一个以那串字符为名的项目。
-// 首次部署先 DEPLOY_ENV=preview、核对 CLI 输出的项目名与 URL，再切 production。
-//
-// DEPLOY_ENV（可选，production | preview，默认 production）：CONTRIBUTING §二.3 要求平台层改动先向
-// preview 真实部署一次，这个开关就是给那一步用的。cloudflare 用 --branch 区分（等于项目的 production
-// branch 才是生产，其它名字都是预览），edgeone 用 -e。
+// ESA 和 Cloudflare 的部署 CLI 通过 pnpm dlx 启动。Makers 由工作区锁定的 SDK 按项目 ID 上传。
+// GitHub Pages 校验静态基线后，由 deploy.mjs 直接推送 gh-pages。
 
 import { DEPLOY_TARGETS, isDeploymentName } from '@gallery/platform';
 import { isIP } from 'node:net';
+import { edgeoneApiTarget } from './edgeone.mjs';
 import { deploymentRoot } from './deploy-ready.mjs';
 
 export const TARGETS = DEPLOY_TARGETS;
 export const DEPLOY_ENVS = ['production', 'preview'];
 export const WRANGLER_SPEC = 'wrangler@4';
-export const EDGEONE_CLI_SPEC = 'edgeone@1';
 // 此版本的官方 CLI 支持环境凭据和 --no-preview，防止预览访问令牌进入日志。
 export const ESA_CLI_SPEC = 'esa-cli@1.0.13';
 /** 没有这三个文件 GitHub Pages 就不完整：.nojekyll 防 _ 开头的路径被吞、404 页、首页。 */
@@ -49,7 +31,7 @@ export const CLOUDFLARE_PREVIEW_BRANCH = 'preview';
 
 const REQUIRED_ENV = {
   cloudflare: ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID'],
-  // EdgeOne 三件套：ID 是权威定位（部署前由 lib/edgeone.mjs 校验），名字只是 CLI -n 的参数
+  // EdgeOne 三件套：ID 是权威定位（部署前由 lib/edgeone.mjs 校验），同时核对项目名
   edgeone: ['EDGEONE_API_TOKEN', 'EDGEONE_PROJECT_ID', 'EDGEONE_PROJECT_NAME'],
   github: [],
   workers: ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_WORKER_NAME', 'WORKERS_DEPLOY_URL'],
@@ -74,7 +56,7 @@ export function requiredEnv(target) {
 /**
  * config + env → 部署命令行；缺凭据或目标不对 → 问题列表。
  * @param {{ target: string, config: import('@gallery/platform').SiteConfig, env: Record<string, string|undefined>, distDir: string }} input
- * @returns {DeployCommand | { ok: false, problems: string[] }}
+ * @returns {DeployCommand | { ok: true, sdkEnv: string, region: string, display: string } | { ok: false, problems: string[] }}
  */
 export function planDeployCommand({ target, config, env, distDir }) {
   if (target === 'github') {
@@ -129,24 +111,10 @@ export function planDeployCommand({ target, config, env, distDir }) {
     return { ok: true, pnpmArgs, display: `pnpm ${pnpmArgs.join(' ')}`, env: {}, unsetEnv: [] };
   }
 
-  // edgeone：CLI 的 -n 只认项目名（源码里按 Name 过滤取第一个，同名项目并存时会发错）。
-  // 所以名字不是凭据、只是参数；项目 ID 由 deploy.mjs 在部署前用 Pages API 校验，
-  // 校验不过就一个字节都不传。project ID 不能进 -n：CLI 会把它当名字，静默新建同名项目。
-  const pnpmArgs = [`--package=${EDGEONE_CLI_SPEC}`, 'dlx', 'edgeone', 'makers', 'deploy', distDir, '-n', env.EDGEONE_PROJECT_NAME, '-e', deployEnv];
-  const shown = pnpmArgs.map((a, i) => (pnpmArgs[i - 1] === '-n' ? '***' : a));
-  return {
-    ok: true,
-    pnpmArgs,
-    display: `pnpm ${shown.join(' ')}`,
-    env: {
-      // CLI 在 CI=true 时已是非交互；再显式声明一次，避免任何提示把流水线挂住（CLI 包里查到的开关）
-      EDGEONE_NON_INTERACTIVE: '1',
-      EDGEONE_PAGES_API_TOKEN: env.EDGEONE_API_TOKEN,
-    },
-    // CLI 包里有按 EDGEONE_PROJECT_ID 取 ProjectId 的路径：部署命令只用 -n（名字），
-    // ID 与区域不能让 CLI 顺手读到；原始 token 变量也不透传，只经上面那一个通道给
-    unsetEnv: ['EDGEONE_API_TOKEN', 'EDGEONE_PROJECT_ID', 'EDGEONE_PROJECT_NAME', 'EDGEONE_API_REGION', 'EDGEONE_API_BASE_URL'],
-  };
+  const api = edgeoneApiTarget(env.EDGEONE_API_REGION, env.EDGEONE_API_BASE_URL);
+  if (!api.ok) return { ok: false, problems: [api.problem] };
+  const sdkEnv = deployEnv === 'preview' ? 'Preview' : 'Production';
+  return { ok: true, sdkEnv, region: api.key, display: `Makers SDK 上传静态目录至 ${sdkEnv}` };
 }
 
 /**

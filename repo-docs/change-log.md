@@ -662,3 +662,13 @@ Synced through 6c720723dea41f64ba860eebe92a6a709fd52145（本地验收包含本�
 在 Node 22.23.4 上，`pnpm test` 共 858 项通过，0 失败，0 跳过。`pnpm run build` 在空书库和一话样本站分别生成 47 和 51 个文件，两份产物均通过 `DEPLOY_TARGET=all pnpm run check`。文档站生产构建通过。Chromium 回归覆盖了损坏的深链和禁用浏览器存储时的外观切换。
 
 Synced through d27986e138c9afc938691daca78d7aa0d35bbafd（本地验收包含本次未提交的审查修复）。
+
+## 2026-11-27 · Makers 改用锁定的 SDK 发布
+
+Makers 现在按已核对的项目 ID 上传静态目录，等待同一部署在目标环境中成功后才写回执。官方 SDK 要求项目已做过生产部署才能发预览，项目缺少该记录时会停止预览。根工作区的依赖审计现在覆盖发布 SDK，并已加入检查流水线。[发布流程](modules/release-pipeline-and-proofs.md) · [依赖审查记录](../security_best_practices_report.md)
+
+本地分别构建空书库和一话样本站，两份产物均通过 `DEPLOY_TARGET=all pnpm run check`。SDK 生成的两个 ZIP 各有 46 和 50 个文件，逐字节比对均与构建产物相符。GitHub Pages 专用的 `.nojekyll` 留在原始目录。根工作区及文档站分别审计，均为零条已知公告。本地模拟覆盖生产与预览环境、上传失败、部署身份不符和失败回执清理。
+
+Node 22.23.4 上的全量回归共 865 项通过，0 失败、0 跳过。业务和文档工作区均通过冻结安装，文档站生产构建通过。
+
+Synced through d03ced4acc940b2edfb40e0788ff1d54fd328435（含本地尚未提交的 Makers 改动）。

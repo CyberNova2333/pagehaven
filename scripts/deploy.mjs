@@ -4,7 +4,7 @@
 // deploy:<target> —— 将同一静态产物交给已注册目标（ARCHITECTURE §3 平台矩阵）。
 //
 // 命令行与校验规则在 scripts/lib/deploy-plan.mjs（纯函数，有单测）；这里只读配置与环境、打印、执行。
-//   · cloudflare / edgeone：起对应 CLI，stdio 直通——CLI 的报错原样透出，脚本不翻译也不吞；
+//   · cloudflare：起对应 CLI，stdio 直通——CLI 的报错原样透出，脚本不翻译也不吞；
 //     DEPLOY_DRY_RUN=1 只打印命令（凭据打码）不执行；DEPLOY_ENV=preview 发预览（默认 production）。
 //   · github：先校验 dist 里的基线文件，再把 dist 推到 GITHUB_PAGES_REPO 的 gh-pages 分支
 //     （GitHub Pages 从该分支发布）；凭据是 GITHUB_PAGES_REPO / GITHUB_PAGES_TOKEN / RELEASE_SIGNING_KEY，
@@ -12,16 +12,7 @@
 //   · workers / esa：临时上传副本、独立预览、目标预算与本次随机部署标记核对。
 // 只在 CI 里真跑；凭据缺失是配置错误，退出 1（铁律 7）。
 //
-// EdgeOne 的项目定位有两层（scripts/lib/edgeone.mjs）：
-//   · EDGEONE_PROJECT_ID 是权威定位：部署前用 Pages API 按 ID 核对名字、按名字核对同名唯一性，
-//     任何不一致都拒绝部署（一个字节都不传）；
-//   · CLI 的 `-n` 只接受项目名（源码里按 Name 过滤取第一个，同名项目并存时会发错），
-//     EDGEONE_PROJECT_NAME 只是「已核对过的名字」；把 ID 塞进 -n 会静默新建同名项目。
-//   交给 CLI 的环境也不原样透传：EDGEONE_PROJECT_ID / EDGEONE_API_REGION 等被 unsetEnv 删掉，
-//   token 只经 EDGEONE_PAGES_API_TOKEN 一个口子给。
-//
-// 首次真实部署要人验证的点：给一个已 build 好的目录时 CLI 是否只上传不再自行 build；
-// dist 里的 edgeone.json 是否被识别；EDGEONE_API_REGION 与 token 的签发区域是否一致。
+// Makers 先核对直传项目，再由冻结安装的 SDK 上传目录并等待成功终态。
 import { spawnSync } from 'node:child_process';
 import { resolvePnpmCommand } from './lib/pnpm-runner.mjs';
 import { readFile, mkdtemp, cp, rm, writeFile } from 'node:fs/promises';
@@ -31,7 +22,7 @@ import { join, relative, sep, dirname, resolve } from 'node:path';
 import { renderWorkersDeployConfig, renderEsaDeployConfig } from '@gallery/platform';
 import { loadSiteConfig } from './lib/config.mjs';
 import { TARGETS, GITHUB_BASELINE_FILES, planDeployCommand, checkGithubBaseline } from './lib/deploy-plan.mjs';
-import { verifyEdgeoneProject } from './lib/edgeone.mjs';
+import { verifyEdgeoneProject, deployMakers } from './lib/edgeone.mjs';
 import { waitForGithubPagesBuild } from './lib/github-pages-ready.mjs';
 import { readManifest } from './lib/manifest.mjs';
 import { releasePlan, releaseFingerprint, deploymentReceipt } from './lib/release.mjs';
@@ -137,7 +128,7 @@ try {
     process.exit(1);
   }
   note(plan.display);
-  if (process.env.DEPLOY_ENV === 'preview') note('DEPLOY_ENV=preview：发到预览环境，核对 CLI 打出的项目名与 URL 后再发 production');
+  if (process.env.DEPLOY_ENV === 'preview') note('DEPLOY_ENV=preview：发到预览环境，请在平台控制台核对预览结果');
   if (process.env.DEPLOY_DRY_RUN === '1') {
     if (target === 'workers' || target === 'esa') createDeploymentProof(await deploymentInput(target, environment));
     ok('DEPLOY_DRY_RUN=1：只打印命令，不执行');
@@ -146,8 +137,6 @@ try {
 
   const receipt = await deploymentInput(target, environment);
 
-  // EdgeOne：CLI 的 -n 只认名字，而 EdgeOne 允许多个同名项目。部署前按项目 ID 校验名字、
-  // 按名字校验同名唯一性；任何不一致都拒绝部署（一个字节都不传）。
   if (target === 'edgeone') {
     const problems = await verifyEdgeoneProject({
       token: process.env.EDGEONE_API_TOKEN,
@@ -161,7 +150,14 @@ try {
       fail('EdgeOne 项目校验未通过：拒绝部署（一个字节都没传）');
       process.exit(1);
     }
-    note(`EdgeOne 项目校验通过：${process.env.EDGEONE_PROJECT_NAME}（${process.env.EDGEONE_PROJECT_ID}）`);
+    note('EdgeOne 项目校验通过，开始上传静态目录');
+    await deployMakers({
+      token: process.env.EDGEONE_API_TOKEN, projectId: process.env.EDGEONE_PROJECT_ID,
+      region: plan.region, sdkEnv: plan.sdkEnv, distDir: DIST_DIR,
+    });
+    await recordDeployment(receipt);
+    ok('deploy:edgeone 完成');
+    process.exit(0);
   }
 
   const childEnv = { ...process.env };

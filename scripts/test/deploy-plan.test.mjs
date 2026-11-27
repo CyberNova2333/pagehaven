@@ -1,25 +1,24 @@
 // 部署命令拼装与基线校验的单测 + deploy 脚本 cloudflare / edgeone 两条路的端到端（不真部署）。
 //
 // 纯函数部分逐个参数比对：命令行是文档约定（ARCHITECTURE §3），改一个参数都该有测试红。
-// 脚本部分验「凭据缺失退 1、DEPLOY_DRY_RUN 只打印、日志里不出现 token」，再用一个假的 npm_execpath
-// 启动本地 pnpm 替身：看交给 CLI 的参数与环境（token 只经 EDGEONE_PAGES_API_TOKEN 给、原始 secrets 不透传）
-// 与退出码的透传——真跑 CLI 要连外部服务，那是首次真实部署时人做的事。github 那条路在 deploy-github.test.mjs。
+// Cloudflare 使用本地 pnpm 替身。Makers 保留真实 SDK，只替换 API 和上传传输。
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import yaml from 'js-yaml';
+import { edgeoneApiTarget } from '../lib/edgeone.mjs';
 import { loadSiteConfig } from '../lib/config.mjs';
 import { deploymentReceipt, releaseFingerprint } from '../lib/release.mjs';
 import {
   TARGETS,
   DEPLOY_ENVS,
   WRANGLER_SPEC,
-  EDGEONE_CLI_SPEC,
   GITHUB_BASELINE_FILES,
   CLOUDFLARE_PRODUCTION_BRANCH,
   requiredEnv,
@@ -61,36 +60,27 @@ test('planDeployCommand cloudflare：wrangler@4 pages deploy，项目名取配�
   assert.equal(CLOUDFLARE_PRODUCTION_BRANCH, 'main');
 });
 
-test('planDeployCommand edgeone：-n 只取项目名（不是项目 ID）；token 走环境变量不进命令行；ID 与区域不透传', () => {
-  const env = {
-    EDGEONE_API_TOKEN: 'secret-token-xyz',
-    EDGEONE_PROJECT_ID: 'makers-abc123',
-    EDGEONE_PROJECT_NAME: 'proj-name',
-  };
+test('planDeployCommand edgeone：按区域和环境准备 SDK，摘要不包含凭据和项目标识', () => {
+  const env = { EDGEONE_API_TOKEN: 'secret-token-xyz', EDGEONE_PROJECT_ID: 'makers-abc123', EDGEONE_PROJECT_NAME: 'proj-name' };
   const plan = planDeployCommand({ target: 'edgeone', config, env, distDir: DIST });
-  assert.equal(plan.ok, true);
-  assert.deepEqual(plan.pnpmArgs, [`--package=${EDGEONE_CLI_SPEC}`, 'dlx', 'edgeone', 'makers', 'deploy', DIST, '-n', 'proj-name', '-e', 'production']);
-  assert.ok(!plan.pnpmArgs.includes('makers-abc123'), '项目 ID 不能进 -n：CLI 会把它当名字，静默新建同名项目');
-  assert.equal(EDGEONE_CLI_SPEC, 'edgeone@1');
-  assert.equal(plan.display, `pnpm --package=edgeone@1 dlx edgeone makers deploy ${DIST} -n *** -e production`);
-  assert.ok(!plan.pnpmArgs.includes('-t') && !plan.pnpmArgs.includes('secret-token-xyz'), 'token 不进命令行');
-  assert.deepEqual(plan.env, { EDGEONE_NON_INTERACTIVE: '1', EDGEONE_PAGES_API_TOKEN: 'secret-token-xyz' });
-  assert.deepEqual(plan.unsetEnv, ['EDGEONE_API_TOKEN', 'EDGEONE_PROJECT_ID', 'EDGEONE_PROJECT_NAME', 'EDGEONE_API_REGION', 'EDGEONE_API_BASE_URL']);
+  assert.deepEqual(plan, { ok: true, region: 'china', sdkEnv: 'Production', display: 'Makers SDK 上传静态目录至 Production' });
+  env.EDGEONE_API_REGION = 'global';
+  assert.equal(planDeployCommand({ target: 'edgeone', config, env, distDir: DIST }).region, 'global');
 });
 
-test('planDeployCommand：DEPLOY_ENV=preview → cloudflare --branch preview、edgeone -e preview；非法值是问题；空串当没设', () => {
+test('planDeployCommand：DEPLOY_ENV=preview → cloudflare --branch preview、Makers Preview；非法值是问题；空串当没设', () => {
   assert.deepEqual(DEPLOY_ENVS, ['production', 'preview']);
   const cf = planDeployCommand({ target: 'cloudflare', config, env: { CLOUDFLARE_API_TOKEN: 'tok', CLOUDFLARE_ACCOUNT_ID: 'acc', DEPLOY_ENV: 'preview' }, distDir: DIST });
   assert.equal(cf.ok, true);
   assert.deepEqual(cf.pnpmArgs.slice(-3), ['--branch', 'preview', '--commit-dirty=true']);
   const eo = planDeployCommand({ target: 'edgeone', config, env: { EDGEONE_API_TOKEN: 't', EDGEONE_PROJECT_ID: 'makers-p', EDGEONE_PROJECT_NAME: 'p', DEPLOY_ENV: 'preview' }, distDir: DIST });
   assert.equal(eo.ok, true);
-  assert.deepEqual(eo.pnpmArgs.slice(-2), ['-e', 'preview']);
+  assert.equal(eo.sdkEnv, 'Preview');
   const bad = planDeployCommand({ target: 'edgeone', config, env: { EDGEONE_API_TOKEN: 't', EDGEONE_PROJECT_ID: 'makers-p', EDGEONE_PROJECT_NAME: 'p', DEPLOY_ENV: 'staging' }, distDir: DIST });
   assert.equal(bad.ok, false);
   assert.match(bad.problems[0], /DEPLOY_ENV 只能是 production \| preview，现在是 "staging"/);
   const empty = planDeployCommand({ target: 'edgeone', config, env: { EDGEONE_API_TOKEN: 't', EDGEONE_PROJECT_ID: 'makers-p', EDGEONE_PROJECT_NAME: 'p', DEPLOY_ENV: '' }, distDir: DIST });
-  assert.deepEqual(empty.pnpmArgs.slice(-2), ['-e', 'production']);
+  assert.equal(empty.sdkEnv, 'Production');
 });
 
 test('planDeployCommand：缺凭据逐个点名；github 不由命令部署；未知目标', () => {
@@ -179,25 +169,6 @@ function cleanEnv() {
   return env;
 }
 
-/** 假 Pages API：deploy 脚本部署前会按 ID / 名字各查一次，这里固定返回同一个直传项目。 */
-async function edgeoneApiServer(t) {
-  const project = { ProjectId: 'makers-abc123', Name: 'proj-name', Provider: 'Upload', Area: 'global' };
-  const server = createServer((req, res) => {
-    let body = '';
-    req.on('data', (d) => (body += d));
-    req.on('end', () => {
-      const json = JSON.parse(body || '{}');
-      const projects = json.ProjectIds ? [project] : [project];
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ Code: 0, Data: { Response: { Projects: projects } } }));
-    });
-  });
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  // fetch 默认 keep-alive：不主动断掉空闲连接，server.close() 会一直等
-  t.after(() => new Promise((r) => { server.closeAllConnections(); server.close(() => r()); }));
-  return `http://127.0.0.1:${server.address().port}/v1`;
-}
-
 function run(args, env) {
   const r = spawnSync(process.execPath, [SCRIPT, ...args], { cwd: ROOT, encoding: 'utf8', env: { ...cleanEnv(), ...env } });
   return { status: r.status, out: (r.stdout || '') + (r.stderr || '') };
@@ -207,9 +178,9 @@ function run(args, env) {
  * 异步 spawn：假 Pages API 就住在测试进程里，spawnSync 会把事件循环卡住，
  * 服务器答不了话、子进程等回应——死锁。
  */
-function runAsync(args, env) {
+function runAsync(args, env, nodeArgs = []) {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [SCRIPT, ...args], { cwd: ROOT, env: { ...cleanEnv(), ...env } });
+    const child = spawn(process.execPath, [...nodeArgs, SCRIPT, ...args], { cwd: ROOT, env: { ...cleanEnv(), ...env } });
     let out = '';
     child.stdout.on('data', (d) => (out += d));
     child.stderr.on('data', (d) => (out += d));
@@ -260,12 +231,12 @@ test('deploy 脚本：未知目标退 2；dist 不存在退 1；缺凭据退 1�
 
   const eo = run(['edgeone'], { DIST_DIR: dist, EDGEONE_API_TOKEN: 'secret-token-xyz', EDGEONE_PROJECT_ID: 'makers-abc123', EDGEONE_PROJECT_NAME: 'proj-name', DEPLOY_DRY_RUN: '1' });
   assert.equal(eo.status, 0, eo.out);
-  assert.match(eo.out, /edgeone@1 dlx edgeone makers deploy .+ -n \*\*\* -e production/);
+  assert.match(eo.out, /Makers SDK 上传静态目录至 Production/);
   assert.doesNotMatch(eo.out, /secret-token-xyz|makers-abc123|proj-name| -t /, '日志里不出现凭据，命令行没有 -t');
 
   const preview = run(['edgeone'], { DIST_DIR: dist, EDGEONE_API_TOKEN: 'x', EDGEONE_PROJECT_ID: 'makers-p', EDGEONE_PROJECT_NAME: 'p', DEPLOY_DRY_RUN: '1', DEPLOY_ENV: 'preview' });
   assert.equal(preview.status, 0, preview.out);
-  assert.match(preview.out, / -e preview\n/);
+  assert.match(preview.out, /Makers SDK 上传静态目录至 Preview\n/);
   assert.match(preview.out, /DEPLOY_ENV=preview：发到预览环境/);
 
   const eoMissing = run(['edgeone'], { DIST_DIR: dist, EDGEONE_API_TOKEN: 'x' });
@@ -276,7 +247,6 @@ test('deploy 脚本：未知目标退 2；dist 不存在退 1；缺凭据退 1�
 test('deploy 脚本：通过 pnpm JavaScript 入口启动本地替身——交给 CLI 的参数与环境；token 只经环境变量给；退出码原样透传', { timeout: 30_000 }, async (t) => {
   const tmp = await mkdtemp(join(tmpdir(), 'gallery-deploy-'));
   t.after(() => rm(tmp, { recursive: true, force: true }));
-  const apiBase = await edgeoneApiServer(t);
   const dist = join(tmp, 'dist');
   await mkdir(dist);
   await writeFile(join(dist, 'index.html'), '<!doctype html>');
@@ -288,7 +258,7 @@ test('deploy 脚本：通过 pnpm JavaScript 入口启动本地替身——交�
   await writeFile(
     fakeNpm,
     [
-      "const keys = ['EDGEONE_API_TOKEN', 'EDGEONE_PROJECT_ID', 'EDGEONE_PROJECT_NAME', 'EDGEONE_API_REGION', 'EDGEONE_API_BASE_URL', 'EDGEONE_PAGES_API_TOKEN', 'EDGEONE_NON_INTERACTIVE', 'CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID'];",
+      "const keys = ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID'];",
       "console.log('FAKE_NPM ' + JSON.stringify({ argv: process.argv.slice(2), env: Object.fromEntries(keys.map((k) => [k, process.env[k]])) }));",
       'process.exit(Number(process.env.FAKE_NPM_EXIT || 0));',
       '',
@@ -296,22 +266,6 @@ test('deploy 脚本：通过 pnpm JavaScript 入口启动本地替身——交�
   );
   // JSON.stringify 会丢掉值为 undefined 的键：seen().env 里只剩真的交给了 CLI 的那些
   const seen = (out) => JSON.parse(out.split('\n').find((l) => l.startsWith('FAKE_NPM ')).slice('FAKE_NPM '.length));
-
-  const eo = await runAsync(['edgeone'], {
-    DIST_DIR: dist,
-    OUT_DIR: outDir,
-    npm_execpath: fakeNpm,
-    EDGEONE_API_TOKEN: 'secret-token-xyz',
-    EDGEONE_PROJECT_ID: 'makers-abc123',
-    EDGEONE_PROJECT_NAME: 'proj-name',
-    EDGEONE_API_BASE_URL: apiBase,
-  });
-  assert.equal(eo.status, 0, eo.out);
-  assert.match(eo.out, /deploy:edgeone 完成/);
-  const e = seen(eo.out);
-  assert.deepEqual(e.argv, ['--package=edgeone@1', 'dlx', 'edgeone', 'makers', 'deploy', dist, '-n', 'proj-name', '-e', 'production']);
-  assert.deepEqual(e.env, { EDGEONE_PAGES_API_TOKEN: 'secret-token-xyz', EDGEONE_NON_INTERACTIVE: '1' }, 'ID / 名字 / 区域 / 原始 token 都不透传给 CLI');
-  assert.deepEqual(JSON.parse(await readFile(join(outDir, 'deployed-edgeone.json'), 'utf8')), deploymentReceipt(manifest, 'edgeone', 'production'));
 
   const cf = await runAsync(['cloudflare'], { DIST_DIR: dist, OUT_DIR: outDir, npm_execpath: fakeNpm, CLOUDFLARE_API_TOKEN: 'tok', CLOUDFLARE_ACCOUNT_ID: 'acc' });
   assert.equal(cf.status, 0, cf.out);
@@ -326,19 +280,12 @@ test('deploy 脚本：通过 pnpm JavaScript 入口启动本地替身——交�
   assert.deepEqual(JSON.parse(await readFile(join(outDir, 'deployed-cloudflare.json'), 'utf8')), deploymentReceipt(manifest, 'cloudflare', 'preview'));
   await releaseInput(dist, outDir);
 
-  const failed = await runAsync(['edgeone'], {
-    DIST_DIR: dist,
-    OUT_DIR: outDir,
-    npm_execpath: fakeNpm,
-    EDGEONE_API_TOKEN: 'x',
-    EDGEONE_PROJECT_ID: 'makers-abc123',
-    EDGEONE_PROJECT_NAME: 'proj-name',
-    EDGEONE_API_BASE_URL: apiBase,
-    FAKE_NPM_EXIT: '3',
+  const failed = await runAsync(['cloudflare'], {
+    DIST_DIR: dist, OUT_DIR: outDir, npm_execpath: fakeNpm, CLOUDFLARE_API_TOKEN: 'tok', CLOUDFLARE_ACCOUNT_ID: 'acc', FAKE_NPM_EXIT: '3',
   });
   assert.equal(failed.status, 3, failed.out);
-  assert.match(failed.out, /deploy:edgeone 失败，CLI 退出码 3/);
-  await assert.rejects(readFile(join(outDir, 'deployed-edgeone.json')), { code: 'ENOENT' }, '失败不能留下上次成功的部署凭据');
+  assert.match(failed.out, /deploy:cloudflare 失败，CLI 退出码 3/);
+  await assert.rejects(readFile(join(outDir, 'deployed-cloudflare.json')), { code: 'ENOENT' });
 });
 
 test('deploy 脚本：缺少完整清单或 dist 标记不匹配时，在启动 CLI 前拒绝', async (t) => {
@@ -377,4 +324,99 @@ test('deploy 脚本：preview 产物不能用于 production，旧标记缺少环
     assert.doesNotMatch(rejected.out, /MODULE_NOT_FOUND/);
     await assert.rejects(readFile(join(outDir, 'deployed-cloudflare.json')), { code: 'ENOENT' });
   }
+});
+
+test('Makers 使用冻结安装的 SDK 打包静态目录，只为本次项目与环境的成功部署写回执', { timeout: 45_000 }, async (t) => {
+  const work = await mkdtemp(join(tmpdir(), 'pagehaven-makers-test-'));
+  t.after(() => rm(work, { recursive: true, force: true }));
+  const dist = join(work, 'static site');
+  const outDir = join(work, 'out');
+  await mkdir(join(dist, 'series'), { recursive: true });
+  await writeFile(join(dist, 'series', 'index.html'), '本期目录');
+  await writeFile(join(dist, 'index.html'), '漫画书库');
+  await writeFile(join(dist, 'edgeone.json'), '{"headers":[]}');
+  await writeFile(join(dist, '.env'), 'fixture-only');
+  await writeFile(join(work, 'outside.txt'), 'fixture-only');
+  const project = { ProjectId: 'makers-abc123', Name: 'proj-name', Provider: 'Upload', IsTld: 1, PresetDomain: 'test.example.org' };
+  const deployment = { ProjectId: project.ProjectId, DeploymentId: 'deploy-test-id', Status: 'Success', PreviewUrl: 'test.example.org' };
+  let outcome = {};
+  let hasProduction = true;
+  let uploadStatus = 200;
+  let createdEnv;
+  let archive;
+  const actions = [];
+  const server = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const bytes = Buffer.concat(chunks);
+    if (req.url === '/archive') {
+      archive = bytes;
+      res.writeHead(uploadStatus).end();
+      return;
+    }
+    const body = JSON.parse(bytes);
+    actions.push(body);
+    const records = {
+      DescribePagesProjects: { Projects: [project] },
+      DescribePagesCosTempToken: { Bucket: 'test-bucket', Region: 'test-region', TargetPath: '/fixture', Credentials: { TmpSecretId: 'temp-id', TmpSecretKey: 'temp-key', Token: 'temp-token' } },
+      CreatePagesDeployment: { DeploymentId: deployment.DeploymentId },
+      DescribePagesDeployments: { Deployments: body.DeploymentIds ? [{ ...deployment, Env: createdEnv, ...outcome }] : (hasProduction ? [{ Env: 'Production' }] : []) },
+    };
+    if (body.Action === 'CreatePagesDeployment') createdEnv = body.Env;
+    if (!Object.hasOwn(records, body.Action) || req.headers.authorization !== 'Bearer test-sdk-token') {
+      res.writeHead(400).end();
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ Code: 0, Data: { Response: records[body.Action] } }));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); }));
+  const receipt = join(outDir, 'deployed-edgeone.json');
+  async function runMakers(environment) {
+    actions.length = 0;
+    archive = undefined;
+    const manifest = await releaseInput(dist, outDir, environment);
+    const region = environment === 'preview' ? 'global' : 'china';
+    const result = await runAsync(['edgeone'], {
+      EDGEONE_API_TOKEN: 'test-sdk-token', EDGEONE_PROJECT_ID: project.ProjectId, EDGEONE_PROJECT_NAME: project.Name,
+      EDGEONE_API_REGION: region, EDGEONE_API_BASE_URL: `http://127.0.0.1:${server.address().port}/v1`,
+      TEST_MAKERS_SDK_ENDPOINT: edgeoneApiTarget(region).baseUrl,
+      DIST_DIR: dist, OUT_DIR: outDir, DEPLOY_ENV: environment,
+    }, ['--import', join(ROOT, 'scripts/test-support/makers-transport.mjs')]);
+    assert.doesNotMatch(result.out, /test-sdk-token|makers-abc123|proj-name|test\.example\.org|temp-token/);
+    return { ...result, manifest };
+  }
+  for (const [environment, sdkEnv] of [['production', 'Production'], ['preview', 'Preview']]) {
+    const result = await runMakers(environment);
+    assert.equal(result.status, 0, result.out);
+    assert.deepEqual(JSON.parse(await readFile(receipt, 'utf8')), deploymentReceipt(result.manifest, 'edgeone', environment));
+    assert.equal(createdEnv, sdkEnv);
+    assert.equal(actions.find((item) => item.Action === 'CreatePagesDeployment').ProjectId, project.ProjectId);
+    assert.deepEqual(actions.find((item) => item.DeploymentIds).DeploymentIds, [deployment.DeploymentId]);
+    // 使用 SDK 自身的 ZIP 依赖检查真实上传字节。
+    const JSZip = createRequire(import.meta.resolve('@edgeone/makers-sdk'))('jszip');
+    const zip = await JSZip.loadAsync(archive);
+    assert.deepEqual(Object.keys(zip.files).filter((key) => !zip.files[key].dir).sort(),
+      ['edgeone.json', 'index.html', 'release.json', 'series/index.html']);
+    assert.equal(await zip.file('series/index.html').async('string'), '本期目录');
+  }
+  for (outcome of [{ Status: 'Failed' }, { DeploymentId: 'other-deploy' }, { ProjectId: 'other-project' }, { Env: 'Preview' }, { Code: 1 }]) {
+    const failed = await runMakers('production');
+    assert.equal(failed.status, 1, failed.out);
+    await assert.rejects(readFile(receipt), { code: 'ENOENT' });
+  }
+  uploadStatus = 403;
+  const rejected = await runMakers('production');
+  assert.equal(rejected.status, 1, rejected.out);
+  assert.ok(!actions.some((item) => item.Action === 'CreatePagesDeployment'));
+  await assert.rejects(readFile(receipt), { code: 'ENOENT' });
+  uploadStatus = 200;
+  hasProduction = false;
+  const preview = await runMakers('preview');
+  assert.equal(preview.status, 1, preview.out);
+  assert.match(preview.out, /预览需要该项目已有生产部署/);
+  assert.equal(archive, undefined);
+  assert.ok(!actions.some((item) => item.Action === 'CreatePagesDeployment'));
+  await assert.rejects(readFile(receipt), { code: 'ENOENT' });
 });

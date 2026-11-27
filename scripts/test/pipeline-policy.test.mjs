@@ -59,7 +59,7 @@ test('检查和上传之前的关键步骤必须独立、顺序执行并阻断�
   for (const file of ['checks.yml', 'release.yml']) {
     const id = file === 'checks.yml' ? 'check' : 'release';
     const commands = file === 'checks.yml'
-      ? ['pnpm install --frozen-lockfile', 'pnpm --dir docs-site install --frozen-lockfile', 'pnpm --dir docs-site audit --audit-level=moderate', 'pnpm test']
+      ? ['pnpm install --frozen-lockfile', 'pnpm --dir docs-site install --frozen-lockfile', 'pnpm audit --audit-level=moderate', 'pnpm --dir docs-site audit --audit-level=moderate', 'pnpm test']
       : ['pnpm run build', 'pnpm run check', 'pnpm run publish:r2'];
     for (const command of commands) {
       for (const mode of ['missing', 'skip', 'continue', 'swallow', 'reorder']) {

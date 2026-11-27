@@ -37,7 +37,7 @@
   - 提交正文须包含 `文档:`（或 `文档：`）说明及 `Co-authored-by: <Name> <email>` 署名；
   - `pre-commit` 与 `pre-push`（`tools/repo_maintenance_guard.py`）扫描暂存区私密凭据、大文件与路径合规性。
 - **GitHub Actions 流水线校验**：
-  - `.github/workflows/checks.yml` 在 `main` 推送与手动调度时依次冻结安装业务与文档依赖、执行 `pnpm --dir docs-site audit --audit-level=moderate` 并运行完整 `pnpm test` 与 `pnpm run check`；
+  - `.github/workflows/checks.yml` 在 `main` 推送与手动调度时依次冻结安装业务与文档依赖、分别对根工作区和文档站执行 moderate 级别的依赖审计 并运行完整 `pnpm test` 与 `pnpm run check`；
   - `scripts/lib/pipeline-policy.mjs` 直接审计 `.github/workflows/{checks,release,archive,docs-pages}.yml`，禁止把任何自动部署命令塞入常规推送阶段，确保所有生产发布与文档部署只能由显式手动触发启动。
 
 ## 四级本地验证矩阵

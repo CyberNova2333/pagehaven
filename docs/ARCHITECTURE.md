@@ -89,9 +89,8 @@ GitHub 项目站的 `/仓库名/` 子路径仍不在本轮支持范围；使用�
 | 预览 | 独立 preview | staging；CI 按控制台测试 IP 连接，保留正式域名的 Host 与 TLS 校验 | 未配置，继续拒绝 | 独立预览 Worker，禁止覆盖生产 |
 | 发布入口 | GitHub Actions 手动工作流 | 同左 | 同左 | 同左 |
 
-部署工具运行契约（2026-11-10）：Makers、ESA、Workers 与旧 Pages 目标统一使用
-`pnpm --package=<固定版本范围> dlx <明确的可执行名>` 临时运行 CLI，分别选择
-`edgeone@1` / `edgeone`、`esa-cli@1.0.13` / `esa-cli`、`wrangler@4` / `wrangler`。
+部署工具运行契约（2026-11-27）：Makers 从根工作区冻结安装的官方 SDK 读取静态目录，按项目 ID 提交，并等待对应环境的部署成功才记录回执。SDK 要求项目已有生产部署才能发预览。新项目的首次生产部署仍由维护者决定。
+ESA、Workers 与旧 Pages 目标使用 `pnpm --package=<版本范围> dlx <可执行名>`，分别运行 `esa-cli@1.0.13` 和 `wrangler@4`。
 GitHub Pages 继续直接校验并发布静态目录，不经包管理器下载部署 CLI。
 启动器区分 pnpm 的 JavaScript 入口与原生可执行文件，不调用 shell；包管理器不可用时明确失败。
 本地执行测试不代替真实平台预览验收。
@@ -124,7 +123,7 @@ Pages 读取权限，页面发布来源必须是 `gh-pages` 根目录。
 
 | | Cloudflare Pages | EdgeOne Makers | GitHub Pages |
 |---|---|---|---|
-| 部署 | `wrangler pages deploy dist` | `edgeone makers deploy`（上传 dist；`edgeone pages` 为兼容命令） | 流水线把 dist 推到 `gh-pages` 分支（`GITHUB_PAGES_REPO` / `GITHUB_PAGES_TOKEN`），Pages 发布源指到该分支 |
+| 部署 | `wrangler pages deploy dist` | Makers SDK 按项目 ID 上传 dist | 流水线把 dist 推到 `gh-pages` 分支（`GITHUB_PAGES_REPO` / `GITHUB_PAGES_TOKEN`），Pages 发布源指到该分支 |
 | 配置生成物 | `dist/_headers`、`dist/_redirects` | `edgeone.json`（headers ≤ 30，redirects/rewrites ≤ 100） | 无；`.nojekyll`、`CNAME`、`404.html`，重定向用 `<meta http-equiv="refresh">` |
 | 函数入口 | `functions/`（Workers 运行时，`export default { fetch }`） | `edge-functions/`（isolate，`onRequest`）、`cloud-functions/`（真 Node） | 无 |
 | 可选增强分页 | 同源浏览器模块，纯静态可用 | 同左 | 同左；不依赖自定义响应头或函数 |
@@ -145,8 +144,7 @@ Comimi 原生仅支持单页与双页；条漫、文字层和 bbox 高亮继续�
 发布按钮通过 GitHub Actions 原生 `environment: ${{ inputs.deploy_env }}`（`production` / `preview`）与按步骤最小授权注入的独立 Secrets（凭据类）及 Variables（非机密 ID/域名/地址，兼容 `vars.X || secrets.X`）传入环境参数，生产启用还需配置 `RELEASE_SIGNING_KEY`（Ed25519 SSH 签名私钥）；构建前由 `release:check --require-secrets` 预检。检查与归档不再依赖外部邮件密钥。
 密钥变量：`R2_ACCOUNT_ID` `R2_ACCESS_KEY_ID`
 `R2_SECRET_ACCESS_KEY` `R2_BUCKET` `CLOUDFLARE_API_TOKEN` `CLOUDFLARE_ACCOUNT_ID` `EDGEONE_API_TOKEN`
-`EDGEONE_PROJECT_ID`（**项目 ID**，形如 `makers-…`，是权威定位）、`EDGEONE_PROJECT_NAME`（只作 CLI 的
-`-n` 参数）、`EDGEONE_API_REGION`（token 签发区域：`china` | `global`）。EdgeOne 允许多个同名项目，
+`EDGEONE_PROJECT_ID`（上传目标）、`EDGEONE_PROJECT_NAME`（部署前核对名称）、`EDGEONE_API_REGION`（token 签发区域：`china` | `global`）。EdgeOne 允许多个同名项目，
 所以 `deploy:edgeone` 先用 Pages API 按 ID 核对名字、按名字核对同名唯一性，不一致就拒绝部署；可选
 `EDGEONE_SECRET_ID` `EDGEONE_SECRET_KEY` `EDGEONE_ZONE_ID`（云 API 密钥对 + 站点 ID，
 只给 `purge` 用，与 Makers 的 token 不是一回事）、`ESA_ACCESS_KEY_ID` `ESA_ACCESS_KEY_SECRET` `ESA_SITE_ID`（阿里云 ESA `PurgeCaches` 清缓存，可选 `ESA_API_ENDPOINT`）。
@@ -569,9 +567,7 @@ OCR 草稿通过工作流工件保留，可在浏览器下载校对；发布不�
   - sha256 只有一份实现（`db/chunks.js`），取块层转发它：构建端算、浏览器端验，算法必须逐字节一致。
 - 首次真实部署时必须由人验证（CI 替代不了，CONTRIBUTING §二.3 第三级）：
   1. EdgeOne：`EDGEONE_PROJECT_ID` 填项目 ID（makers-…）、`EDGEONE_PROJECT_NAME` 填项目名、
-     `EDGEONE_API_REGION` 与 token 签发区域一致；先 preview 核对 CLI 输出的项目名与 URL；
-     项目须是「直接上传」类型；给已 build 的目录时 CLI 是否只上传不再自行 build；dist 里的
-     `edgeone.json` 是否被识别（不识别则把 `deploy.mjs` 的 cwd 改为 dist 再试）；`-a` 取值。
+     `EDGEONE_API_REGION` 与 token 签发区域一致；在已有生产部署的直传项目上，先用 preview 核对控制台中的项目、环境、静态页面和 `edgeone.json` 规则。
   2. Cloudflare：Pages 项目已建（direct upload）、production branch 为 main、token 有 Pages 编辑权限。
   3. 对象存储：PUT 的 `Content-Type` / `Cache-Control` 落成对象元数据且经 CDN 读到（尤其
      `chunks.json` 为 octet-stream、`db/*` 不被智能压缩）；S3 客户端的 `forcePathStyle` 与

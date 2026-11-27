@@ -34,7 +34,7 @@ Pagehaven 把“业务站点静态输出”与“大体积媒体/检索库”彻
 
 1. **`pnpm run publish:r2`**：校验安全对象路径后，把版本化检索库（`db/gallery-<version>.sqlite` + `.chunks.json`）、覆盖图与缺失图片上传到 R2 私有桶，并写出不可变版本清单 `manifest-<version>.json`；旧线上指针暂存为 `out/manifest-previous.json`。
 2. **`pnpm run release:prepare`**：记录当前线上 `manifest.json` 的 ETag 与构建指纹到 `out/release-state.json`（预览与仅上传模式不启用生产指针）。
-3. **`pnpm run deploy:<target>`**：按各平台指定的版本范围下载官方 CLI（`wrangler@4`、`edgeone@1`、`esa-cli@1.0.13`）经 `pnpm --package=... dlx` 执行。其中 `workers` 与 `esa` 会复制临时上传副本并写入**随机部署证明文件**，随后从目标 HTTPS 根地址（ESA staging 使用指定控制台 IP 但保留 Host、SNI 与 TLS 证书校验）请求该随机文件，核对无误才写入成功回执。
+3. **`pnpm run deploy:<target>`**：Makers 使用冻结安装的官方 SDK 上传静态目录，并等待目标部署成功。Makers 预览需要项目已有生产部署。Cloudflare 和 ESA 使用 `wrangler@4` 和 `esa-cli@1.0.13`。其中 `workers` 与 `esa` 会复制临时上传副本并写入**随机部署证明文件**，随后从目标 HTTPS 根地址（ESA staging 使用指定控制台 IP 但保留 Host、SNI 与 TLS 证书校验）请求该随机文件，核对无误才写入成功回执。
 4. **`pnpm run release:activate`**：核对本次选定所有目标均已产出一模一样的版本与内容指纹回执后，使用 `If-Match: <etag>`（首次发布用 `If-None-Match: *`）原子切换 `manifest.json`。
 5. **`pnpm run push:search` 与 `pnpm run status`**：比对 `manifest.json` 与 `manifest-previous.json` 的新增页面 URL，分批（≤ 10,000/批）推送至 IndexNow（若已配置 `seo.indexnow_key`），并回写 `STATUS.md`。
 
@@ -61,7 +61,7 @@ Pagehaven 把“业务站点静态输出”与“大体积媒体/检索库”彻
 | --- | --- | --- | --- |
 | 对象存储发布（R2） | `R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY` | `R2_ACCOUNT_ID`、`R2_BUCKET`、`R2_ENDPOINT`（可选） | 仅注入 `release:check`、`verify:manifest`、`release:prepare`、`publish:r2`、`release:activate` 与 `status` 步骤 |
 | Cloudflare Workers / Pages | `CLOUDFLARE_API_TOKEN` | `CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_WORKER_NAME`、`WORKERS_DEPLOY_URL`（`workers` 预览另需 `CLOUDFLARE_PREVIEW_WORKER_NAME`、`WORKERS_PREVIEW_DEPLOY_URL`） | 仅注入 `deploy:workers` / `deploy:cloudflare` 及 preflight 步骤 |
-| EdgeOne Pages | `EDGEONE_API_TOKEN` | `EDGEONE_PROJECT_ID`、`EDGEONE_PROJECT_NAME`、`EDGEONE_API_REGION`（可选，默认 `china`） | `deploy.mjs` 先按项目 ID 核对唯一项目名，CLI 令牌经 `EDGEONE_PAGES_API_TOKEN` 环境变量传入（不走命令行明文） |
+| EdgeOne Pages | `EDGEONE_API_TOKEN` | `EDGEONE_PROJECT_ID`、`EDGEONE_PROJECT_NAME`、`EDGEONE_API_REGION`（可选，默认 `china`） | 核对项目名称和直传类型后，由 SDK 使用该令牌按 ID 上传 |
 | 阿里云 ESA Pages | `ESA_ACCESS_KEY_ID`、`ESA_ACCESS_KEY_SECRET` | `ESA_PROJECT_NAME`、`ESA_DEPLOY_URL`（预览另需 `ESA_PREVIEW_IP`） | `esa-cli@1.0.13` 搭配 `--no-preview`，预览通过 `deploy-ready` 指定测试 IP 连接校验 |
 | 应急 CDN 清缓存（`purge`） | `EDGEONE_SECRET_ID`、`EDGEONE_SECRET_KEY`、`ESA_ACCESS_KEY_ID`、`ESA_ACCESS_KEY_SECRET` | `EDGEONE_ZONE_ID`、`ESA_SITE_ID`（可选 `EDGEONE_API_ENDPOINT`、`ESA_API_ENDPOINT`、`PURGE_DRY_RUN=1`） | 仅手动运行 `pnpm run purge` 时按需提供，缺凭据自动跳过，双端互不阻断 |
 | GitHub Pages 与写回签名 | `RELEASE_SIGNING_KEY`、`GITHUB_PAGES_TOKEN`（同仓库可省略，自动回退 `github.token`） | `GITHUB_PAGES_REPO`（可选，默认 `github.repository`） | 校验 `.nojekyll`、`404.html`、`index.html` 后以 SSH 签名提交推至 `gh-pages`，并在发布末签名写回 `STATUS.md` / `data/text` |

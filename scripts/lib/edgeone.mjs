@@ -1,17 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // This file is part of Pagehaven · 页间 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
-// EdgeOne Pages API 的只读校验（纯函数 + fetch，供 deploy.mjs 在部署前调用）。
+// Makers 直传项目的预检、静态目录上传与部署结果核对。
 //
-// 为什么需要这一层：CLI 的 `makers deploy -n` 只按**项目名**解析（源码里 DescribePagesProjects
-// 按 Name 过滤、取第一个同名项目；找不到就 CreatePagesProject 新建同名项目），而 EdgeOne 允许
-// 同名项目并存。于是「部署到哪个项目」在 CLI 这一侧是不可控的。
-// 这里的策略是：EDGEONE_PROJECT_ID 是权威定位，部署前用 API 按 ID 核对名字、按名字核对唯一性，
-// 任何不一致都拒绝部署（一个字节都不传），CLI 的 `-n` 只承担「传递已核对过的名字」。
-//
+// 按 ID 核对名称和直传类型，再按名称核对唯一性。上传端使用同一项目 ID。
 // 区域注意：API 端点由 **token 的签发区域** 决定，不是项目的 Area。
 // 腾讯云登录拿到的 token 走 china（ap-guangzhou）；global 账号的 token 走 ap-singapore。
-// 项目自己可以是 global 区——两者互不影响（当前画廊项目就是 token=china、Area=global）。
+// 项目自己可以是 global 区——两者互不影响。
 
+import { basename } from 'node:path';
 import { combineFetchSignal } from './fetch-signal.mjs';
 import { isApiEndpoint } from './api-endpoint.mjs';
 import { redactText } from './redact.mjs';
@@ -76,9 +72,10 @@ export async function describePagesProjects({
   if (!target.ok) return { ok: false, problems: [target.problem] };
   if (!token) return { ok: false, problems: ['缺 EDGEONE_API_TOKEN（EdgeOne 的 API Token，不是登录态 token 文件）'] };
 
-  const body = { Action: 'DescribePagesProjects' };
-  if (projectIds?.length) body.ProjectIds = projectIds;
-  if (name) body.Filters = [{ Name: 'Name', Values: [name] }];
+  const filters = [];
+  if (projectIds?.length) filters.push({ Name: 'ProjectId', Values: projectIds });
+  if (name) filters.push({ Name: 'Name', Values: [name] });
+  const body = { Action: 'DescribePagesProjects', Offset: 0, Limit: 100, Filters: filters };
 
   const scrub = (text) => redactText(text, { literals: [token, ...(projectIds ?? []), name] });
   const safeBaseUrl = redactText(target.baseUrl, { redactUrls: false, literals: [token] });
@@ -99,6 +96,9 @@ export async function describePagesProjects({
   }
   const response = res.json?.Data?.Response ?? res.json?.Data;
   const projects = Array.isArray(response?.Projects) ? response.Projects : [];
+  if (response?.TotalCount > projects.length) {
+    return { ok: false, problems: ['Pages API 的项目查询结果不完整，无法核对唯一性'] };
+  }
   return { ok: true, projects };
 }
 
@@ -118,7 +118,7 @@ export async function verifyEdgeoneProject({
   timeoutMs = DEFAULT_EDGEONE_TIMEOUT_MS,
 }) {
   if (!projectId) return ['缺 EDGEONE_PROJECT_ID（EdgeOne 项目 ID，形如 makers-…）'];
-  if (!projectName) return ['缺 EDGEONE_PROJECT_NAME（EdgeOne 项目名，只用于 CLI 的 -n）'];
+  if (!projectName) return ['缺 EDGEONE_PROJECT_NAME（EdgeOne 项目名，用于部署前核对）'];
 
   const scrubProblems = (items) => items.map((item) => redactText(item, { literals: [token, projectId, projectName] }));
 
@@ -134,7 +134,7 @@ export async function verifyEdgeoneProject({
     problems.push('EDGEONE_PROJECT_ID 对应的项目名与 EDGEONE_PROJECT_NAME 不一致');
   }
   if (hit.Provider && hit.Provider !== 'Upload') {
-    problems.push(`EDGEONE_PROJECT_ID 对应项目的 Provider 是 ${hit.Provider}，CLI deploy 只支持直传（Upload）项目`);
+    problems.push(`EDGEONE_PROJECT_ID 对应项目的 Provider 是 ${hit.Provider}，Makers 只支持直传（Upload）项目`);
   }
 
   const byName = await describePagesProjects({ token, region, baseUrl, name: projectName, fetchImpl, signal, timeoutMs });
@@ -145,10 +145,42 @@ export async function verifyEdgeoneProject({
   } else if (sameName.length > 1) {
     problems.push(
       `存在 ${sameName.length} 个与 EDGEONE_PROJECT_NAME 同名的项目（已省略项目 ID）：` +
-        'EdgeOne 允许同名，CLI 的 -n 只按名字取第一个，拒绝部署以免发错项目',
+        '请核对同名项目后再部署',
     );
   } else if (sameName[0].ProjectId !== projectId) {
     problems.push('EDGEONE_PROJECT_NAME 对应的项目 ID 与 EDGEONE_PROJECT_ID 不一致');
   }
   return problems;
+}
+
+function sdkFailureType(error) {
+  const types = ['AuthError', 'RateLimitError', 'TimeoutError', 'UploadError', 'DeploymentTimeoutError', 'ValidationError', 'NotFoundError'];
+  return types.includes(error?.name) ? error.name : '请求失败';
+}
+
+/** 上传已构建的目录，只接受本次提交在目标项目和环境中的成功终态。 */
+export async function deployMakers({ token, projectId, region, sdkEnv, distDir }) {
+  // SDK 会把名为 .edgeone 的目录当作框架构建产物，并读取其父目录的配置。
+  if (basename(distDir) === '.edgeone') throw new Error('Makers 静态产物目录不能命名为 .edgeone');
+  const { Makers, ValidationError } = await import('@edgeone/makers-sdk');
+  let submitted;
+  let result;
+  try {
+    const client = new Makers({ token, region });
+    submitted = await client.deployments.deploy({ projectId, env: sdkEnv, artifact: { directory: distDir } });
+    result = await client.deployments.wait({ projectId, deploymentId: submitted.deploymentId });
+  } catch (error) {
+    const reason = error instanceof ValidationError && error.message.includes('Preview deployment requires an existing production deployment')
+      ? '预览需要该项目已有生产部署'
+      : sdkFailureType(error);
+    // 发布入口只打印外层消息与栈。SDK 原始异常可能带临时凭据或签名地址。
+    throw new Error(`Makers 部署未获确认（${reason}），请在平台控制台核对`, { cause: error });
+  }
+  if (!submitted.deploymentId || result.deploymentId !== submitted.deploymentId || result.projectId !== projectId || result.env !== sdkEnv) {
+    throw new Error('Makers 返回的部署、项目或环境与本次提交不符');
+  }
+  if (result.status !== 'Success' || (result.code != null && result.code !== 0)) {
+    const status = ['Failed', 'Timeout', 'Cancelled', 'Invalid'].includes(result.status) ? result.status : '未成功';
+    throw new Error(`Makers 部署未成功（${status}）`);
+  }
 }

@@ -51,6 +51,7 @@ function checkAutomaticWorkflow(workflow, problems) {
   orderedSteps(steps, [
     'pnpm install --frozen-lockfile',
     'pnpm --dir docs-site install --frozen-lockfile',
+    'pnpm audit --audit-level=moderate',
     'pnpm --dir docs-site audit --audit-level=moderate',
     'pnpm run check', 'pnpm test', 'pnpm run build', 'pnpm run check',
   ], label, problems);

@@ -1,24 +1,24 @@
 // EdgeOne 项目定位校验（scripts/lib/edgeone.mjs）的单测。
 //
-// 为什么值得单测：CLI 的 -n 只按名字取第一个，EdgeOne 又允许多个同名项目；
-// 这层校验是「不把站点发到别人项目」的唯一防线，用假 fetch 把各种异常形状钉死。
+// 按 ID 上传前还须核对项目名称、直传类型和配置的一致性。
+// 本地模拟两次查询及其异常结果。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { verifyEdgeoneProject, describePagesProjects, edgeoneApiTarget } from '../lib/edgeone.mjs';
 
 const PROJECT = { ProjectId: 'makers-abc123', Name: 'gallery', Provider: 'Upload', Area: 'global' };
 
-/** 假 fetch：按请求体里有 ProjectIds 还是 Filters 决定返回哪一组项目。 */
-function fakeFetch({ byId = [PROJECT], byName = [PROJECT], code = 0, message = 'ok' } = {}) {
+/** 假 fetch：按项目 ID 或名称过滤器 决定返回哪一组项目。 */
+function fakeFetch({ byId = [PROJECT], byName = [PROJECT], code = 0, message = 'ok', total } = {}) {
   const calls = [];
   const fetchImpl = async (url, init) => {
     assert.equal(init.redirect, 'error');
     const body = JSON.parse(init.body);
     calls.push({ url, body });
-    const projects = body.ProjectIds ? byId : byName;
+    const projects = body.Filters.some((f) => f.Name === 'ProjectId') ? byId : byName;
     return {
       status: 200,
-      json: async () => ({ Code: code, Message: message, Data: { Response: { Projects: projects } } }),
+      json: async () => ({ Code: code, Message: message, Data: { Response: { Projects: projects, TotalCount: total ?? projects.length } } }),
     };
   };
   fetchImpl.calls = calls;
@@ -45,18 +45,18 @@ test('verifyEdgeoneProject：ID 与名字一致、同名唯一、直传类型 �
   assert.equal(fetchImpl.calls.length, 2);
   assert.deepEqual(fetchImpl.calls.map((c) => c.body.Action), ['DescribePagesProjects', 'DescribePagesProjects']);
   assert.deepEqual(fetchImpl.calls.map((c) => c.body.Region), ['ap-guangzhou', 'ap-guangzhou']);
-  assert.deepEqual(fetchImpl.calls[0].body.ProjectIds, ['makers-abc123']);
+  assert.deepEqual(fetchImpl.calls[0].body.Filters, [{ Name: 'ProjectId', Values: ['makers-abc123'] }]);
   assert.deepEqual(fetchImpl.calls[1].body.Filters, [{ Name: 'Name', Values: ['gallery'] }]);
 });
 
-test('verifyEdgeoneProject：同名项目多个 → 拒绝（CLI 的 -n 只会取第一个），且不泄露项目标识', async () => {
+test('verifyEdgeoneProject：同名项目多个 → 拒绝，且不泄露项目标识', async () => {
   const fetchImpl = fakeFetch({
     byName: [PROJECT, { ...PROJECT, ProjectId: 'makers-other', Name: 'gallery' }],
   });
   const problems = await verifyEdgeoneProject({ token: 't-secret', region: 'china', projectId: 'makers-abc123', projectName: 'gallery', fetchImpl });
   assert.equal(problems.length, 1);
   assert.match(problems[0], /存在 2 个与 EDGEONE_PROJECT_NAME 同名的项目（已省略项目 ID）/);
-  assert.match(problems[0], /拒绝部署以免发错项目/);
+  assert.match(problems[0], /请核对同名项目/);
   assert.doesNotMatch(problems[0], /makers-abc123|makers-other|gallery|t-secret/);
 });
 
@@ -73,7 +73,7 @@ test('verifyEdgeoneProject：ID 的名字与 EDGEONE_PROJECT_NAME 不符 / 按 I
 
   const notUpload = fakeFetch({ byId: [{ ...PROJECT, Provider: 'Repo' }], byName: [{ ...PROJECT, Provider: 'Repo' }] });
   const p3 = await verifyEdgeoneProject({ token: 't-secret', projectId: 'makers-abc123', projectName: 'gallery', fetchImpl: notUpload });
-  assert.match(p3.join('\n'), /EDGEONE_PROJECT_ID 对应项目的 Provider 是 Repo，CLI deploy 只支持直传（Upload）项目/);
+  assert.match(p3.join('\n'), /EDGEONE_PROJECT_ID 对应项目的 Provider 是 Repo，Makers 只支持直传（Upload）项目/);
 
   const wrongName = fakeFetch({
     byId: [PROJECT],
@@ -89,7 +89,7 @@ test('verifyEdgeoneProject：缺 ID / 缺名字 / 缺 token 直接点名', async
     '缺 EDGEONE_PROJECT_ID（EdgeOne 项目 ID，形如 makers-…）',
   ]);
   assert.deepEqual(await verifyEdgeoneProject({ token: 't', projectId: 'makers-x', projectName: '' }), [
-    '缺 EDGEONE_PROJECT_NAME（EdgeOne 项目名，只用于 CLI 的 -n）',
+    '缺 EDGEONE_PROJECT_NAME（EdgeOne 项目名，用于部署前核对）',
   ]);
   const p = await verifyEdgeoneProject({ token: '', projectId: 'makers-x', projectName: 'g' });
   assert.match(p.join('\n'), /缺 EDGEONE_API_TOKEN/);
@@ -115,4 +115,9 @@ test('describePagesProjects：Code 109 提示 token 区域对不上；HTTP 非 2
   const r4 = await describePagesProjects({ token: 'secret-tok', region: 'global', projectIds: ['makers-secret'], fetchImpl: leaking });
   assert.equal(r4.ok, false);
   assert.doesNotMatch(r4.problems[0], /secret-tok|makers-secret/);
+});
+
+test('校验项目时名单不完整就停止', async () => {
+  const issues = await verifyEdgeoneProject({ token: 't', projectId: PROJECT.ProjectId, projectName: PROJECT.Name, fetchImpl: fakeFetch({ total: 2 }) });
+  assert.match(issues.join('\n'), /查询结果不完整/);
 });

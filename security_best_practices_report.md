@@ -1,13 +1,16 @@
 # Pagehaven 本地代码审查记录
 
-2026-11-26，以本地 `main` 的 `d27986e` 和当前工作树为基线。仓库内优先级最高的两处修复位于带凭据的维护请求和独立护栏安装器。另有一项第三方发布工具风险仍开放。
+2026-11-26，以本地 `main` 的 `d27986e` 和当前工作树为基线。仓库内优先级最高的两处修复位于带凭据的维护请求和独立护栏安装器。11 月 27 日已从项目的 Makers 发布路径移除原先命中四条公告的 CLI。
 
-## 开放项
+## D1 复查 · 已从本项目发布依赖中移除
 
-**D1 高 · Makers 发布 CLI 的传递依赖。** 根工作区和文档站的锁定依赖均为零公告。Makers 发布时另用 `pnpm dlx` 下载 CLI。以项目的 pnpm 12.6.0 单独解析三个 CLI，Makers 当前解析到 `edgeone@1.7.7`，四条公告均位于它的依赖树；另外两个 CLI 的这次解析没有命中。此次核对只解析依赖和查询公告，未向平台发送发布请求。[项目调用处](scripts/lib/deploy-plan.mjs#L135) · [CLI 发布元数据](https://registry.npmjs.org/edgeone/1.7.7)
+11 月 26 日单独审计发布工具时，`edgeone@1.7.7` 命中两条高危和两条中危公告。高危来自 `extract-zip@2.0.1`，中危来自 `esbuild@0.19.12` 和 `minimatch@9.0.9`。[解压公告一](https://github.com/advisories/GHSA-jmr9-qjv8-65gv) · [解压公告二](https://github.com/advisories/GHSA-7pqw-9j4j-h8q3) · [esbuild 公告](https://github.com/advisories/GHSA-67mh-4wv8-2f99) · [minimatch 公告](https://github.com/advisories/GHSA-g3hv-75wg-m249)
 
-- 两条高危公告涉及 `extract-zip@2.0.1` 对归档中符号链接的处理，公告均未列出已修补版本。项目传给 CLI 的参数是本地构建目录，审查未确认部署命令内部会处理不受信任的压缩包。[公告一](https://github.com/advisories/GHSA-jmr9-qjv8-65gv) · [公告二](https://github.com/advisories/GHSA-7pqw-9j4j-h8q3)
-- 两条中危公告分别涉及 `esbuild@0.19.12` 的开发服务器和 `minimatch@9.0.9` 的模式匹配。仓库的 Makers 发布命令调用 `makers deploy`。后续验收应以届时解析的依赖树为准，检查上游是否已移除或修补命中包，并验证本项目的部署参数仍然有效。[esbuild 公告](https://github.com/advisories/GHSA-67mh-4wv8-2f99) · [minimatch 公告](https://github.com/advisories/GHSA-g3hv-75wg-m249)
+11 月 27 日，发布脚本改用锁定的官方 `@edgeone/makers-sdk@0.3.0`。其打包模块使用的 `minimatch` 单独锁定为已修补的 `11.0.1`。根工作区冻结依赖包含完整的 SDK 依赖树，检查流水线在 moderate 及以上公告出现时报告失败。[Makers SDK 部署契约](https://pages.edgeone.ai/document/deployment) · [工作区依赖覆盖](pnpm-workspace.yaml) · [上传与回执核对](scripts/lib/edgeone.mjs)
+
+本地回归使用真实 SDK 打包并读取 ZIP 内的首页、章节和平台配置。网络传输由回环服务模拟，覆盖生产与预览、失败终态、返回的部署身份不符，以及首次预览缺少生产部署。真实账号权限、目标页面和线上规则仍待平台预览验收。[本地回归](scripts/test/deploy-plan.test.mjs)
+
+从冻结锁文件追踪 SDK 的 86 个包版本，上述公告对应的包只出现已修补的 `minimatch@11.0.1`。根工作区和文档站分别审计，均为零条已知公告。空书库与漫画样本站实际构建出 47 和 51 个文件。SDK 按目录规则忽略 GitHub Pages 专用的 `.nojekyll`，两个上传包中的其余 46 和 50 个文件与各自构建产物逐字节相同。
 
 ## 已修复的安全与完整性问题
 
@@ -35,7 +38,7 @@
 
 第三方包以锁文件及公告审计覆盖。仓库内已有的第三方分发文件未作逐行源码审计。生产 CDN、真实账号权限、缓存传播和运行中的旧护栏不在本地结论内。已生成的兼容助手及其源码仍须按凭据保管，托管环境可直接注入运行时秘密。验收命令及结果同步记入[指南变更记录](repo-docs/change-log.md)。
 
-## 本地验证
+## 11 月 26 日本地验证
 
 | 验证项 | 实际结果 |
 | --- | --- |
@@ -43,4 +46,4 @@
 | 完整静态构建 `pnpm run build` | 空书库产出 47 个文件，一部作品、一期、一话的样本站产出 51 个文件。 |
 | 项目守卫 `DEPLOY_TARGET=all pnpm run check` | 分别检查上述两份产物，全部通过。 |
 | 文档站 | VitePress 生产构建通过。Chromium 验证了损坏片段后的正常导航和禁用存储时的阅读外观。 |
-| 依赖公告 | 主工作区与文档站锁定依赖分别为 0 条。三个独立发布 CLI 中，仅 Makers 命中公告，详情见 D1。 |
+| 依赖公告 | 主工作区与文档站锁定依赖分别为 0 条。当时临时解析的三个发布 CLI 中，仅 Makers 命中公告。次日修复见 D1。 |

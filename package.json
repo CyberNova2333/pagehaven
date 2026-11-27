@@ -39,6 +39,7 @@
     "status": "node scripts/write-status.mjs"
   },
   "devDependencies": {
+    "@edgeone/makers-sdk": "0.3.0",
     "@eslint/js": "^10.0.0",
     "@gallery/core": "workspace:*",
     "@gallery/platform": "workspace:*",
