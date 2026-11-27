@@ -72,6 +72,7 @@ document.querySelector('#preview-logo').addEventListener('error', (event) => {
 async function request(method = 'GET', body) {
   const response = await fetch('/api/settings', {
     method,
+    redirect: 'error',
     headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {}),
     cache: 'no-store',

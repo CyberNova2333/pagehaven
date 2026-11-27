@@ -173,6 +173,32 @@ test('listAllKeys：存储报错原样抛出（鉴权失败不能被当成「空
   await assert.rejects(listAllKeys(fakeClient([denied]), 'bkt', 'img/'), /AccessDenied/);
 });
 
+test('列对象只接受完整清单，翻页标记经 XML 解码且不能重复', async () => {
+  const page = (fields) => jsonResponse('<ListBucketResult>' + fields + '</ListBucketResult>');
+  for (const response of [
+    jsonResponse('<ListBucketResult><IsTruncated>false</IsTruncated>'),
+    page('<KeyCount>0</KeyCount>'), page('<IsTruncated>true</IsTruncated>'),
+    page('<IsTruncated>false</IsTruncated><KeyCount>1</KeyCount>'),
+  ]) {
+    await assert.rejects(listAllObjects(fakeClient([response]), 'bkt', 'img/'), /对象清单/);
+  }
+  const next = (token) => page('<IsTruncated>true</IsTruncated><NextContinuationToken>' + token + '</NextContinuationToken>');
+  const client = fakeClient([next('a&amp;b'), next('c'), next('a&amp;b')]);
+  await assert.rejects(listAllKeys(client, 'bkt', 'img/'), /分页标记/);
+  assert.equal(client.calls.length, 3);
+  assert.deepEqual(client.calls[1].opts.query.at(-1), ['continuation-token', 'a&b']);
+});
+
+test('存储签名请求固定到指定端点', async () => {
+  let options;
+  const storage = createStorage({
+    endpoint: 'https://storage.example', accessKeyId: 'test-id', secretAccessKey: 'test-value',
+    fetchImpl: async (_url, init) => { options = init; return new Response(null); },
+  });
+  await storage.request('PUT', 'bkt', 'db/catalog.json', { body: '{}' });
+  assert.equal(options.redirect, 'error');
+});
+
 test('headObject：存在 → { size, etag }；404 → null；其他错误照抛', async () => {
   const ok = fakeClient([jsonResponse('', { 'content-length': '12345', etag: '"abc"' })]);
   assert.deepEqual(await headObject(ok, 'bkt', 'img/x.avif'), { size: 12345, etag: '"abc"' });

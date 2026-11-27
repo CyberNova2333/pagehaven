@@ -12,6 +12,7 @@ const PROJECT = { ProjectId: 'makers-abc123', Name: 'gallery', Provider: 'Upload
 function fakeFetch({ byId = [PROJECT], byName = [PROJECT], code = 0, message = 'ok' } = {}) {
   const calls = [];
   const fetchImpl = async (url, init) => {
+    assert.equal(init.redirect, 'error');
     const body = JSON.parse(init.body);
     calls.push({ url, body });
     const projects = body.ProjectIds ? byId : byName;
@@ -32,6 +33,9 @@ test('edgeoneApiTarget：china / global 的端点与 Region；未知值报问题
   assert.equal(edgeoneApiTarget(undefined).ok, true, '缺省用 china');
   assert.equal(edgeoneApiTarget('mars').ok, false);
   assert.match(edgeoneApiTarget('mars').problem, /EDGEONE_API_REGION 只能是 china \| global/);
+  assert.equal(edgeoneApiTarget('constructor').ok, false);
+  assert.equal(edgeoneApiTarget('china', 'http://example.org/v1').ok, false);
+  assert.equal(edgeoneApiTarget('china', 'http://127.0.0.1:4321/v1').ok, true);
 });
 
 test('verifyEdgeoneProject：ID 与名字一致、同名唯一、直传类型 → 通过；两次查询都带 Region', async () => {

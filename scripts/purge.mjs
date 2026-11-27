@@ -26,6 +26,7 @@ import { loadSiteConfig } from './lib/config.mjs';
 import { signTc3 } from './lib/tc3-sign.mjs';
 import { signAcs3 } from './lib/acs3-sign.mjs';
 import { combineFetchSignal } from './lib/fetch-signal.mjs';
+import { isApiEndpoint } from './lib/api-endpoint.mjs';
 import { redactText } from './lib/redact.mjs';
 import { step, ok, fail, note, warn } from './lib/log.mjs';
 
@@ -69,8 +70,8 @@ function parseEndpoint(raw, envKey, defaultUrl) {
   } catch {
     throw expectedError(`${envKey} 不是合法 URL`);
   }
-  if (!['http:', 'https:'].includes(endpoint.protocol) || endpoint.pathname !== '/' || endpoint.search || endpoint.hash) {
-    throw expectedError(`${envKey} 只能是协议 + 主机名（签名按根路径与规范查询串算，带路径或查询串会导致签名错误）：${raw}`);
+  if (endpoint.pathname !== '/' || !isApiEndpoint(endpoint)) {
+    throw expectedError(`${envKey} 只能是协议 + 主机名，远程端点必须使用 HTTPS，本机测试可使用 HTTP`);
   }
   return endpoint;
 }
@@ -192,6 +193,7 @@ async function purgeEdgeone(env, { prefix, targets }) {
   const { Host: _host, ...sendHeaders } = headers;
   const secrets = [env.EDGEONE_SECRET_ID, env.EDGEONE_SECRET_KEY, env.EDGEONE_ZONE_ID];
   const res = await fetch(endpoint, {
+    redirect: 'error',
     method: 'POST',
     headers: sendHeaders,
     body: payload,
@@ -238,6 +240,7 @@ async function purgeEsa(env, { prefix, targets }) {
   const secrets = [env.ESA_ACCESS_KEY_ID, env.ESA_ACCESS_KEY_SECRET, siteId];
   const url = `${endpoint.origin}/?${queryString}`;
   const res = await fetch(url, {
+    redirect: 'error',
     method: 'POST',
     headers: sendHeaders,
     signal: combineFetchSignal(undefined, PURGE_TIMEOUT_MS),

@@ -18,7 +18,9 @@
 //
 // 存储的直连端点只在这里拼（scripts/ 允许；packages/ 不许出现，check 守卫会拦）。
 import { createHash, createHmac } from 'node:crypto';
+import sax from 'sax';
 import { combineFetchSignal } from './fetch-signal.mjs';
+import { isApiEndpoint } from './api-endpoint.mjs';
 import { redactText } from './redact.mjs';
 
 /** 写凭据所需的四个环境变量；与发布流水线里传给 publish:r2 / status 的一致。 */
@@ -136,7 +138,7 @@ export function createStorage({
   fetchImpl = fetch,
 }) {
   const base = new URL(endpoint);
-  if (!/^https?:$/.test(base.protocol)) throw new Error(`存储端点必须是 http(s)：${base.protocol}`);
+  if (!isApiEndpoint(base)) throw new Error('存储端点必须是 http(s) 地址，远程端点需要 HTTPS，本机可使用 HTTP');
   // 端点自带的路径前缀要保留（换别家 S3 兼容存储时可能挂在子路径下）
   const basePath = base.pathname.replace(/\/$/, '');
 
@@ -186,6 +188,7 @@ export function createStorage({
     try {
       res = await fetchImpl(url, {
         method,
+        redirect: 'error',
         headers: all,
         body: bytes.length ? bytes : undefined,
         ...(fetchSignal ? { signal: fetchSignal } : {}),
@@ -225,24 +228,51 @@ export function r2ClientFromEnv(env = process.env) {
   return { client, bucket: env.R2_BUCKET, accountId, endpoint };
 }
 
-/** ListObjectsV2 的响应是 XML：只认 Contents / Key / Size / NextContinuationToken 这几个。 */
+/** 只取 ListObjectsV2 的列表字段，整页 XML 解析完成后才交给调用者。 */
 function parseListXml(xml) {
-  const tag = (name, s) => s.match(new RegExp(`<${name}>([\\s\\S]*?)</${name}>`))?.[1];
-  const unescape = (s) =>
-    s.replace(/&(lt|gt|quot|apos|amp|#\d+|#x[0-9a-f]+);/gi, (_, e) => {
-      const named = { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' }[e.toLowerCase()];
-      if (named) return named;
-      return String.fromCodePoint(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10));
-    });
-  const contents = [...xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)].map((m) => ({
-    key: unescape(tag('Key', m[1]) ?? ''),
-    size: Number(tag('Size', m[1]) ?? 0),
-  }));
-  return {
-    contents,
-    isTruncated: (tag('IsTruncated', xml) ?? '').trim() === 'true',
-    nextToken: tag('NextContinuationToken', xml),
+  const parser = sax.parser(true, { strictEntities: true });
+  const path = [];
+  const contents = [];
+  const page = {};
+  let item;
+  let field;
+  let rootSeen = false;
+  const invalid = () => { throw new Error('对象清单响应不完整或字段无效'); };
+  parser.onerror = parser.ondoctype = invalid;
+  parser.onopentag = ({ name }) => {
+    if (field) invalid();
+    path.push(name);
+    if (path.length === 1) {
+      if (rootSeen || name !== 'ListBucketResult') invalid();
+      rootSeen = true;
+    } else if (path.length === 2 && name === 'Contents') {
+      item = {};
+    } else if ((path.length === 2 && ['IsTruncated', 'NextContinuationToken', 'KeyCount'].includes(name))
+      || (path.length === 3 && item && ['Key', 'Size'].includes(name))) {
+      const target = item ?? page;
+      if (Object.hasOwn(target, name)) invalid();
+      field = name;
+      target[field] = '';
+    }
   };
+  parser.ontext = parser.oncdata = (text) => {
+    if (field) (item ?? page)[field] += text;
+  };
+  parser.onclosetag = (name) => {
+    if (path.length === 2 && name === 'Contents') {
+      const size = item.Size?.trim() ?? '0';
+      if (!item.Key || !/^\d+$/.test(size) || !Number.isSafeInteger(Number(size))) invalid();
+      contents.push({ key: item.Key, size: Number(size) });
+      item = undefined;
+    }
+    field = undefined;
+    path.pop();
+  };
+  parser.write(xml).close();
+  const truncated = page.IsTruncated?.trim();
+  if (!['true', 'false'].includes(truncated)) invalid();
+  if (page.KeyCount !== undefined && (!/^\d+$/.test(page.KeyCount.trim()) || Number(page.KeyCount) !== contents.length)) invalid();
+  return { contents, isTruncated: truncated === 'true', nextToken: page.NextContinuationToken };
 }
 
 /**
@@ -255,6 +285,7 @@ function parseListXml(xml) {
  */
 export async function listAllObjects(client, bucket, prefix) {
   const objects = [];
+  const usedTokens = new Set();
   let token;
   do {
     const query = [
@@ -280,6 +311,10 @@ export async function listAllObjects(client, bucket, prefix) {
     const page = parseListXml(await res.text());
     objects.push(...page.contents);
     token = page.isTruncated ? page.nextToken : undefined;
+    if (page.isTruncated) {
+      if (!token || usedTokens.has(token)) throw new Error('对象清单分页标记缺失或重复');
+      usedTokens.add(token);
+    }
   } while (token);
   return objects;
 }

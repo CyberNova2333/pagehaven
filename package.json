@@ -39,13 +39,14 @@
     "status": "node scripts/write-status.mjs"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.0",
     "@gallery/core": "workspace:*",
     "@gallery/platform": "workspace:*",
-    "@eslint/js": "^10.0.0",
     "eslint": "^10.0.0",
     "globals": "^17.0.0",
     "js-yaml": "^4.1.0",
     "playwright": "1.65.1",
+    "sax": "1.6.1",
     "undici": "8.12.2",
     "yaml": "2.9.1"
   },

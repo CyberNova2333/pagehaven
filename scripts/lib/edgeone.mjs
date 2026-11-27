@@ -13,6 +13,7 @@
 // 项目自己可以是 global 区——两者互不影响（当前画廊项目就是 token=china、Area=global）。
 
 import { combineFetchSignal } from './fetch-signal.mjs';
+import { isApiEndpoint } from './api-endpoint.mjs';
 import { redactText } from './redact.mjs';
 
 export const EDGEONE_API_REGIONS = {
@@ -28,17 +29,22 @@ export const DEFAULT_EDGEONE_TIMEOUT_MS = 15_000;
 /** EDGEONE_API_REGION → 端点；未知区域返回问题。baseUrl 可覆盖（测试用假服务器）。 */
 export function edgeoneApiTarget(region, baseUrl) {
   const key = String(region || DEFAULT_EDGEONE_API_REGION).toLowerCase();
-  const target = EDGEONE_API_REGIONS[key];
+  const target = Object.hasOwn(EDGEONE_API_REGIONS, key) && EDGEONE_API_REGIONS[key];
   if (!target) {
     return { ok: false, problem: `EDGEONE_API_REGION 只能是 ${Object.keys(EDGEONE_API_REGIONS).join(' | ')}，现在是 ${JSON.stringify(region)}` };
   }
-  return { ok: true, key, baseUrl: baseUrl || target.baseUrl, region: target.region };
+  const endpoint = baseUrl || target.baseUrl;
+  if (!URL.canParse(endpoint) || !isApiEndpoint(new URL(endpoint))) {
+    return { ok: false, problem: 'Pages API 端点需要 HTTPS 或本机 HTTP 地址' };
+  }
+  return { ok: true, key, baseUrl: endpoint, region: target.region };
 }
 
 async function postPagesApi({ token, target, body, fetchImpl, signal, timeoutMs = DEFAULT_EDGEONE_TIMEOUT_MS }) {
   const fetchSignal = combineFetchSignal(signal, timeoutMs);
   const res = await fetchImpl(target.baseUrl, {
     method: 'POST',
+    redirect: 'error',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify({ ...body, Region: target.region }),
     ...(fetchSignal ? { signal: fetchSignal } : {}),

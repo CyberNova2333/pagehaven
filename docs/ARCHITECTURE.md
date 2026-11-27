@@ -69,6 +69,8 @@ Cloudflare Workers 或 Makers Cloud Functions，且永远可选。
 
 ## 3. 平台矩阵
 
+存储签名请求、Makers 项目核对和 Makers/ESA 清缓存请求只发送到配置的 HTTPS 端点，本机模拟服务可使用 HTTP。遇到 HTTP 重定向时，本次操作报错，由维护者核对端点后重试。
+
 本地并行构建可为每个任务设置独占的 `BUILD_WORK_DIR`。平台配置生成到该任务目录，Workers 与 ESA 模板的 `assets.directory` 相对此次模板定位该任务的静态产物。Makers 与 GitHub Pages 继续读取同一次构建的公开目录。
 
 ### 四平台扩展矩阵（2026-11-02，工作区实现，尚未部署验收）
