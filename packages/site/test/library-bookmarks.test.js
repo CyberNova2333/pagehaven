@@ -187,6 +187,8 @@ test('备注保存锁定原目标页，取消和超长输入不写入，移除�
   assert.equal(f.nodes.editor.hidden, false);
   assert.match(f.nodes.feedback.textContent, /最多 200/);
   assert.deepEqual(f.storage.writes, writes);
+  f.nodes.editor.fire('keydown', { key: 'Escape', keyCode: 229 });
+  assert.equal(f.nodes.editor.hidden, false, '只提供兼容键码的输入法也保留草稿');
   f.nodes.editor.fire('keydown', { key: 'Escape' });
   assert.equal(f.nodes.editor.hidden, true);
   f.action(markId(1), 'remove').fire('click');

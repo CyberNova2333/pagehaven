@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // This file is part of Pagehaven · 页间 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
+import { isImeKey } from './ime-key.js';
 import { foldText, isSearchableQuery } from '@gallery/core/fold-text';
 
 const GROUP_SIZE = 40;
@@ -12,6 +13,7 @@ export function mountChapterFind(reader) {
   const panel = form.closest('#chapter-find-popover');
   const compactView = doc.defaultView.matchMedia('(max-width: 48rem), (hover: none)');
   const input = form.querySelector('#chapter-find-input');
+  const clear = form.querySelector('#chapter-find-clear');
   const expand = form.querySelector('#chapter-find-expand');
   const count = form.querySelector('#chapter-find-count');
   const prev = form.querySelector('#chapter-find-prev');
@@ -35,6 +37,7 @@ export function mountChapterFind(reader) {
   let revision = 0;
   let pending;
   let normalizeText;
+  let imeEnter = false;
 
   function updateCount() {
     count.hidden = !input.value.trim();
@@ -126,6 +129,7 @@ export function mountChapterFind(reader) {
   async function search() {
     const current = ++revision;
     const query = input.value.trim();
+    clear.hidden = !input.value;
     hits = [];
     cursor = -1;
     groupStart = 0;
@@ -206,19 +210,27 @@ export function mountChapterFind(reader) {
     }
   });
   input.addEventListener('input', refresh);
+  clear.addEventListener('click', () => {
+    input.value = '';
+    refresh();
+    input.focus({ preventScroll: true });
+  });
   input.addEventListener('keydown', (event) => {
-    if (!event.isComposing && event.key === 'Enter' && event.shiftKey) {
+    // 原生隐式提交发生在按下回车和松键之间，submit 事件本身没有 isComposing。
+    imeEnter = event.key === 'Enter' && isImeKey(event);
+    if (event.key === 'Enter' && event.shiftKey && !imeEnter) {
       event.preventDefault();
       void submit(-1);
     }
   });
+  input.addEventListener('keyup', () => { imeEnter = false; });
   form.addEventListener('submit', (event) => {
     event.preventDefault();
-    void submit(1);
+    if (!imeEnter) void submit(1);
   });
   prev.addEventListener('click', () => jump(cursor <= 0 ? -1 : cursor - 1));
   next.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' && event.shiftKey && panel.classList.contains('browsing-hits')) {
+    if (!isImeKey(event) && event.key === 'Enter' && event.shiftKey && panel.classList.contains('browsing-hits')) {
       event.preventDefault();
       jump(cursor - 1);
     }

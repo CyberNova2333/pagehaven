@@ -431,6 +431,12 @@ for (const panel of ['toc', 'settings']) {
     const instance = await activate(f);
     instance.setPanel('share');
     f.nodes.get(panel).hidden = false;
+    for (const ime of [{ isComposing: true }, { keyCode: 229 }]) {
+      const candidate = f.key('Escape', element('panel-input', true), ime);
+      assert.equal(candidate.defaultPrevented, false);
+      assert.equal(candidate.stopped, true, '保留输入法的默认行为，同时避开上游窗口快捷键');
+      assert.equal(f.nodes.get(panel).hidden, false);
+    }
     const event = f.key('Escape', element('panel-input', true));
     assert.equal(event.defaultPrevented, true);
     assert.equal(event.stopped, true);

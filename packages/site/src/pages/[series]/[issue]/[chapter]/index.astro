@@ -158,12 +158,16 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
           <span class="chapter-find-icon" aria-hidden="true">⌕</span>
           <input
             id="chapter-find-input"
-            type="search"
+            type="text"
+            role="searchbox"
+            inputmode="search"
+            enterkeyhint="search"
             name="q"
             autocomplete="off"
             placeholder={boxCount > 0 ? '输入本话台词关键词…' : '搜索全作台词…'}
             aria-label="搜索漫画内容"
           />
+          <button id="chapter-find-clear" type="button" class="chapter-find-step" aria-label="清空搜索词" title="清空搜索词" hidden>×</button>
           {showSearch && <input type="hidden" name="series" value={series.id} />}
           <button id="chapter-find-expand" class="btn" type="button" aria-controls="chapter-find-list">返回结果</button>
           <span id="chapter-find-count" class="chapter-find-count" hidden></span>
@@ -376,6 +380,9 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
       var immersiveMql = typeof window.matchMedia === 'function'
         ? window.matchMedia('(min-height: 500px) and (hover: hover) and (pointer: fine)')
         : null;
+
+      // 基础阅读器先于模块运行，输入法结束选词时也可能只标记键码 229。
+      function isImeKey(e) { return e.isComposing || e.keyCode === 229; }
 
       function isImmersiveConfig() {
         return !enhancement && settings.mode !== 'long' && settings.fit === 'screen';
@@ -1066,7 +1073,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
           if (!longJump.open) jumpForm.reset();
         });
         longJump.addEventListener('keydown', function (e) {
-          if (e.key !== 'Escape' || !longJump.open) return;
+          if (e.key !== 'Escape' || !longJump.open || isImeKey(e)) return;
           e.preventDefault();
           longJump.open = false;
           jumpSummary.focus({ preventScroll: true });
@@ -1088,7 +1095,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
       }
       if (findInput) {
         findInput.addEventListener('keydown', function (e) {
-          if (e.key !== 'Escape') return;
+          if (e.key !== 'Escape' || isImeKey(e)) return;
           openPanel(findPopover, false);
           if (findBtn) findBtn.focus({ preventScroll: true });
           e.preventDefault();
@@ -1302,7 +1309,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
       });
       document.addEventListener('keydown', function (e) {
         if (enhancement) return;
-        if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+        if (e.defaultPrevented || isImeKey(e) || e.altKey || e.ctrlKey || e.metaKey) return;
         if (e.key === 'Escape' && (!toc.hidden || !settingsPanel.hidden || bookmarksPopoverOpen || (findPopover && !findPopover.hidden) || (copyPopover && !copyPopover.hidden))) {
           var returnTo = !toc.hidden ? tocBtn : (!settingsPanel.hidden ? settingsBtn : ((findPopover && !findPopover.hidden) ? findBtn : (bookmarksPopoverOpen ? bookmarksBtn : null)));
           closeAll();
@@ -1585,7 +1592,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
     flex: none;
     user-select: none;
   }
-  .chapter-find input[type="search"] {
+  #chapter-find-input {
     flex: 1 1 auto;
     min-width: 0;
     height: 100%;
@@ -1596,7 +1603,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
     font-size: 13px;
     outline: none;
   }
-  .chapter-find input[type="search"]::placeholder { color: var(--fg-subtle); }
+  #chapter-find-input::placeholder { color: var(--fg-subtle); }
   .chapter-find-count {
     font: 500 11.5px/1 var(--font-mono);
     font-variant-numeric: tabular-nums;
@@ -1630,7 +1637,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
   }
   .reader .browsing-hits .toc-head { margin: 0; padding: 0; border: 0; }
   .browsing-hits .toc-head strong, .browsing-hits .chapter-find-icon,
-  .browsing-hits #chapter-find-input, .browsing-hits .chapter-find-summary,
+  .browsing-hits #chapter-find-input, .browsing-hits #chapter-find-clear, .browsing-hits .chapter-find-summary,
   .browsing-hits .chapter-find-list, .browsing-hits .chapter-find-more { display: none; }
   .browsing-hits .chapter-find { width: auto; height: auto; padding: 0; border: 0; background: transparent; box-shadow: none; }
   .browsing-hits #chapter-find-expand { display: inline-flex; min-height: 40px; }

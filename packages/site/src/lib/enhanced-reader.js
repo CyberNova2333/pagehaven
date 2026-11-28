@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // This file is part of Pagehaven · 页间 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // 可选分页组件只负责呈现；原阅读器仍统一管理模式、hash 与首页读取的进度。
+import { isImeKey } from './ime-key.js';
 import { FAVORITES_PREFIX, getReaderBookmarkStore } from './bookmarks.js';
 import { readerBrandOptions, applyReaderBranding } from './reader-branding.js';
 import { createStorageRefresh } from './storage-refresh.js';
@@ -214,6 +215,8 @@ export function mountEnhancedReader(reader, {
   function keydown(event) {
     // 上游在 ready 之前已绑定 window；加载阶段仍由标准阅读器接收 document 按键。
     if (!active) { if (viewer) event.stopPropagation(); return; }
+    // 上游的窗口快捷键也应让输入法处理这次按键，保留浏览器默认行为。
+    if (isImeKey(event)) { event.stopPropagation(); return; }
     const key = event.key.toLowerCase();
     const toc = doc.getElementById('toc');
     const settings = doc.getElementById('settings');

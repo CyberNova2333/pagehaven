@@ -1459,3 +1459,72 @@ test('手机书架：从漫画返回时找回筛选后的书签、已展开的�
   assert.equal(await fresh.locator('#bookmark-filter').inputValue(), '');
   assert.equal(await fresh.locator('#bookmark-list > li').count(), 50);
 });
+
+test('中文输入：取消候选时保留阅读器、书架备注草稿和话内搜索', { timeout: 120_000 }, async (t) => {
+  const demo = await startDemo({ port: 0 });
+  t.after(demo.close);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const ime = await page.context().newCDPSession(page);
+  async function cancelCandidate(input, draft) {
+    await input.fill(draft);
+    await input.press('End');
+    await ime.send('Input.imeSetComposition', { text: 'deng', selectionStart: 4, selectionEnd: 4 });
+    assert.equal(await input.inputValue(), draft + 'deng');
+    await page.keyboard.press('Escape');
+    assert.equal(await input.isVisible(), true, '取消候选时输入框仍然可见');
+    assert.equal(await input.evaluate((field) => field === field.ownerDocument.activeElement), true);
+    // 没有系统候选窗的 Chromium 用输入法协议结束组合，撤去尚未上屏的拼音。
+    await ime.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 });
+    assert.equal(await input.inputValue(), draft);
+  }
+
+  await page.addInitScript(() => globalThis.localStorage.setItem('gallery:reader:settings', JSON.stringify({ mode: 'long' })));
+  await page.goto('http://127.0.0.1:' + demo.port + '/beacon/v1/signal/#p2b0');
+  await page.locator('#p2b0.hl').waitFor();
+  await page.locator('#long-jump summary').tap();
+  await page.getByRole('button', { name: '添加备注' }).tap();
+  await cancelCandidate(page.locator('#reader-bookmark-note'), '回港');
+  await page.getByRole('button', { name: '保存书签和备注' }).tap();
+  assert.equal(await page.locator('[data-bookmark-current-note]').innerText(), '回港');
+
+  const trigger = page.getByRole('button', { name: '搜索台词', exact: true });
+  await trigger.tap();
+  const query = page.getByRole('searchbox', { name: '搜索漫画内容' });
+  const clear = page.getByRole('button', { name: '清空搜索词' });
+  await query.fill('回');
+  await clear.tap();
+  assert.equal(await clear.isVisible(), false);
+  await cancelCandidate(query, '回港');
+  await clear.tap();
+  assert.equal(await query.inputValue(), '');
+  assert.equal(await query.evaluate((field) => field === field.ownerDocument.activeElement), true);
+  await query.fill('今');
+  await ime.send('Input.imeSetComposition', { text: '晚', selectionStart: 1, selectionEnd: 1 });
+  await page.locator('#chapter-find-list button').first().waitFor();
+  await page.keyboard.press('Enter');
+  await ime.send('Input.insertText', { text: '晚' });
+  assert.equal(await query.inputValue(), '今晚');
+  assert.equal(await page.locator('#chapter-find-count').innerText(), '0/1');
+  assert.equal(new URL(page.url()).hash, '#p2b0', '确认候选词保留原页，等待读者主动跳转');
+  await query.press('Escape');
+  assert.equal(await query.isVisible(), false);
+  assert.equal(await trigger.evaluate((button) => button === button.ownerDocument.activeElement), true);
+  assert.equal(new URL(page.url()).hash, '#p2b0');
+  await trigger.tap();
+  await query.press('Enter');
+  await page.locator('#p1b0.hl').waitFor();
+  await page.getByRole('button', { name: '返回结果' }).press('Escape');
+
+  await page.locator('#long-jump summary').tap();
+  await page.getByRole('link', { name: '查看全部书签' }).tap();
+  const edit = page.getByRole('button', { name: '编辑备注' });
+  await edit.tap();
+  const note = page.locator('#library-bookmark-note');
+  await cancelCandidate(note, '准备补充的备注');
+  await note.press('Escape');
+  assert.equal(await note.isVisible(), false);
+  await edit.tap();
+  assert.equal(await note.inputValue(), '回港', '普通 Esc 仍会取消未保存的修改');
+});

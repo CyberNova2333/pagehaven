@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // This file is part of Pagehaven · 页间 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
+import { isImeKey } from './ime-key.js';
 import { getReaderBookmarkStore, FAVORITES_PREFIX, NOTE_PREFIX, MAX_NOTE_LENGTH } from './bookmarks.js';
 import { createStorageRefresh } from './storage-refresh.js';
 
@@ -87,7 +88,7 @@ export function mountReaderBookmarks(reader, root) {
   };
   const onCancel = () => { closeEditor(); edit.focus({ preventScroll: true }); };
   const onKey = (event) => {
-    if (event.key !== 'Escape') return;
+    if (event.key !== 'Escape' || isImeKey(event)) return;
     event.preventDefault();
     event.stopPropagation();
     onCancel();
