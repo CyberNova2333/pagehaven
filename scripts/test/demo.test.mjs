@@ -70,6 +70,69 @@ test('本地样本站：手机视口从台词跳到气泡，翻页后由首页�
   assert.deepEqual(failures, []);
 });
 
+test('台词链接：从画面复制气泡，在新浏览器直接定位，剪贴板受限时可手动复制', { timeout: 120_000 }, async (t) => {
+  const demo = await startDemo({ port: 0 });
+  t.after(demo.close);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const origin = 'http://127.0.0.1:' + demo.port;
+  const chapter = origin + '/beacon/v1/signal/';
+  const page = await browser.newPage({ viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true });
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
+  await page.goto(chapter + '?from=shelf#p2');
+  await page.locator('#p2[data-image-state="loaded"]').waitFor();
+  await page.locator('#p2b0').tap();
+  const share = page.getByRole('button', { name: '复制台词链接' });
+  assert.equal(await share.isVisible(), true);
+  const view = () => page.evaluate(() => [globalThis.location.href, globalThis.history.length, globalThis.scrollY]);
+  const before = await view();
+  await share.tap();
+  await page.getByRole('button', { name: '链接已复制' }).waitFor();
+  const link = await page.evaluate(() => navigator.clipboard.readText());
+  assert.equal(link, chapter + '#p2b0');
+  assert.deepEqual(await view(), before);
+
+  const recipient = await browser.newPage();
+  await recipient.goto(link);
+  await recipient.locator('#p2.current #p2b0.hl').waitFor();
+  assert.equal(await recipient.locator('#p2b0').innerText(), '看，回港的信号！');
+  await recipient.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
+  await recipient.locator('#p2b0').evaluate((box) => {
+    globalThis.getSelection().setBaseAndExtent(box.firstChild, 2, box.firstChild, 4);
+    box.dispatchEvent(new globalThis.MouseEvent('mouseup', { bubbles: true }));
+  });
+  assert.equal(await recipient.locator('#text-copy-preview').innerText(), '回港');
+  await recipient.getByRole('button', { name: '复制文字', exact: true }).click();
+  await recipient.getByRole('button', { name: '已复制 ✓' }).waitFor();
+  assert.equal(await recipient.evaluate(() => navigator.clipboard.readText()), '回港');
+  await recipient.getByRole('button', { name: '复制台词链接' }).click();
+  await recipient.getByRole('button', { name: '链接已复制' }).waitFor();
+  assert.equal(await recipient.evaluate(() => navigator.clipboard.readText()), link);
+
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = () => new Promise((_, reject) => { globalThis.rejectCopy = reject; });
+    globalThis.document.execCommand = () => false;
+  });
+  await page.locator('#text-copy-link').tap();
+  await page.locator('#page-prev').tap();
+  await page.locator('#p1b0').tap();
+  await page.evaluate(() => {
+    globalThis.rejectCopy(new Error('旧气泡的复制请求已拒绝'));
+    navigator.clipboard.writeText = async () => { throw new Error('读者已禁用剪贴板'); };
+  });
+  const manual = page.getByRole('textbox', { name: '手动复制台词链接' });
+  assert.equal(await manual.isVisible(), false);
+  await share.tap();
+  await manual.waitFor();
+  assert.deepEqual(await manual.evaluate((el) => [
+    el.value, el.value.slice(el.selectionStart, el.selectionEnd), el === el.ownerDocument.activeElement,
+  ]), [chapter + '#p1b0', chapter + '#p1b0', true]);
+  await page.getByRole('button', { name: '关闭文字浮窗' }).tap();
+  await page.locator('#p1b0').tap();
+  assert.equal(await manual.isVisible(), false);
+  assert.equal(await share.isVisible(), true);
+});
+
 test('首页精选作品：首次一键开读，从另一标签翻页后可直接续读，无脚本也能打开第一话', { timeout: 120_000 }, async (t) => {
   const demo = await startDemo({ port: 0 });
   t.after(demo.close);
@@ -1147,7 +1210,7 @@ test('桌面沉浸阅读器：图片默认顶满视口高度，上下操作栏�
   await page.locator('#text-copy-popover').waitFor({ state: 'visible' });
   assert.equal(await page.locator('#text-copy-preview').innerText(), '今晚，灯塔会亮吗？');
   await page.locator('#text-copy-btn').click();
-  await page.waitForFunction(() => /已复制|Ctrl\+C/.test(globalThis.document.querySelector('#text-copy-btn').textContent));
+  await page.waitForFunction(() => /已复制|请手动复制文字/.test(globalThis.document.querySelector('#text-copy-btn').textContent));
   await page.locator('#text-copy-close').click();
   await page.locator('#text-copy-popover').waitFor({ state: 'hidden' });
 

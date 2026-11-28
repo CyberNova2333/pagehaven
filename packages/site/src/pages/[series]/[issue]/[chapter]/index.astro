@@ -197,8 +197,10 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
       <div id="text-copy-popover" class="text-copy-popover card" hidden role="region" aria-label="识别文字复制">
         <div class="text-copy-body">
           <p id="text-copy-preview" class="text-copy-preview"></p>
+          <textarea id="text-copy-manual" rows="2" readonly hidden></textarea>
           <div class="text-copy-actions">
-            <button id="text-copy-btn" type="button" class="btn btn-primary text-copy-btn">复制文字</button>
+            <button id="text-copy-btn" type="button" class="btn btn-primary text-copy-btn" aria-live="polite">复制文字</button>
+            <button id="text-copy-link" type="button" class="btn text-copy-btn" aria-live="polite" hidden>复制台词链接</button>
             <button id="text-copy-close" type="button" class="icon-btn text-copy-close" aria-label="关闭文字浮窗">×</button>
           </div>
         </div>
@@ -373,8 +375,11 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
       var copyPopover = document.getElementById('text-copy-popover');
       var copyPreview = document.getElementById('text-copy-preview');
       var copyBtn = document.getElementById('text-copy-btn');
+      var copyLink = document.getElementById('text-copy-link');
+      var copyManual = document.getElementById('text-copy-manual');
       var copyClose = document.getElementById('text-copy-close');
-      var copyResetTimer = 0;
+      var copyRevision = 0;
+      var copyAnchor = null;
       var copyCurrentText = '';
       var copyActiveBox = null;
       var immersiveMql = typeof window.matchMedia === 'function'
@@ -406,25 +411,34 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
         return false;
       }
       function hideCopyPopover() {
+        copyRevision++;
         if (copyPopover) copyPopover.hidden = true;
         if (copyActiveBox) {
           copyActiveBox.classList.remove('copy-active');
           copyActiveBox = null;
         }
         copyCurrentText = '';
-        if (copyResetTimer) { clearTimeout(copyResetTimer); copyResetTimer = 0; }
-        if (copyBtn) copyBtn.textContent = '复制文字';
       }
       function showCopyPopover(text, anchorRect, boxEl) {
         if (!copyPopover || !copyPreview || !text) return;
+        copyRevision++;
+        var sel = window.getSelection();
+        if (boxEl && sel && !sel.isCollapsed && (!boxEl.contains(sel.anchorNode) || !boxEl.contains(sel.focusNode))) boxEl = null;
         if (copyActiveBox && copyActiveBox !== boxEl) copyActiveBox.classList.remove('copy-active');
         copyActiveBox = boxEl || null;
         if (copyActiveBox) copyActiveBox.classList.add('copy-active');
         copyCurrentText = text;
         copyPreview.textContent = text;
-        if (copyResetTimer) { clearTimeout(copyResetTimer); copyResetTimer = 0; }
-        if (copyBtn) copyBtn.textContent = '复制文字';
+        copyPreview.hidden = false;
+        copyManual.hidden = true;
+        copyBtn.textContent = '复制文字';
+        copyLink.textContent = '复制台词链接';
+        copyLink.hidden = !boxEl;
         copyPopover.hidden = false;
+        copyAnchor = anchorRect;
+        positionCopyPopover(anchorRect);
+      }
+      function positionCopyPopover(anchorRect) {
         if (anchorRect && copyPopover.style && typeof copyPopover.getBoundingClientRect === 'function') {
           var vw = window.innerWidth || 1280;
           var vh = window.innerHeight || 800;
@@ -1120,45 +1134,58 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
           });
         }
       }
-      if (copyBtn) {
-        var copyToClipboard = function (text) {
-          if (!text) return Promise.resolve(false);
-          if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-            return navigator.clipboard.writeText(text).then(function () { return true; }, function () { return false; });
-          }
-          return Promise.resolve(false);
-        };
-        var fallbackCopy = function (text) {
+      if (copyBtn && copyLink) {
+        async function copyFromPopover(button, payload) {
+          if (!payload) return;
+          var revision = ++copyRevision;
+          var isLink = button === copyLink;
+          var copied = false;
           try {
-            var ta = document.createElement('textarea');
-            ta.value = text;
-            ta.setAttribute('readonly', '');
-            ta.style.position = 'fixed';
-            ta.style.opacity = '0';
-            document.body.appendChild(ta);
-            ta.select();
-            var ok = typeof document.execCommand === 'function' && document.execCommand('copy');
-            document.body.removeChild(ta);
-            return Boolean(ok);
-          } catch (e) {
-            return false;
+            if (navigator.clipboard) {
+              await navigator.clipboard.writeText(payload);
+              copied = true;
+            }
+          } catch { /* 浏览器可能只允许通过选区复制。 */ }
+          if (revision !== copyRevision) return;
+          if (!copied) {
+            copyManual.value = payload;
+            copyManual.setAttribute('aria-label', isLink ? '手动复制台词链接' : '手动复制文字');
+            copyPreview.hidden = true;
+            copyManual.hidden = false;
+            copyManual.focus({ preventScroll: true });
+            copyManual.select();
+            try { copied = document.execCommand('copy'); } catch { /* 保留选区供手动复制。 */ }
           }
-        };
+          if (copied) {
+            if (!copyManual.hidden) button.focus({ preventScroll: true });
+            copyManual.hidden = true;
+            copyPreview.hidden = false;
+          }
+          copyLink.textContent = '复制台词链接';
+          copyBtn.textContent = '复制文字';
+          if (copied) {
+            button.textContent = isLink ? '链接已复制' : '已复制 ✓';
+            setTimeout(function () {
+              if (revision === copyRevision) button.textContent = isLink ? '复制台词链接' : '复制文字';
+            }, 1500);
+          } else {
+            button.textContent = isLink ? '请手动复制链接' : '请手动复制文字';
+          }
+          positionCopyPopover(copyAnchor);
+        }
         copyBtn.addEventListener('mousedown', function (e) { e.preventDefault(); });
         copyBtn.addEventListener('click', function () {
-          var sel = window.getSelection ? window.getSelection() : null;
-          var picked = sel && sel.toString ? sel.toString().trim() : '';
-          var payload = picked || copyCurrentText;
-          if (!payload) return;
-          copyToClipboard(payload).then(function (ok) {
-            var done = ok || fallbackCopy(payload);
-            copyBtn.textContent = done ? '已复制 ✓' : '请按 Ctrl+C';
-            if (copyResetTimer) clearTimeout(copyResetTimer);
-            copyResetTimer = setTimeout(function () {
-              copyResetTimer = 0;
-              copyBtn.textContent = '复制文字';
-            }, 1500);
-          });
+          var sel = window.getSelection();
+          var picked = sel && copyPreview.contains(sel.anchorNode) && copyPreview.contains(sel.focusNode)
+            ? sel.toString().trim() : '';
+          copyFromPopover(copyBtn, picked || copyCurrentText);
+        });
+        copyLink.addEventListener('mousedown', function (e) { e.preventDefault(); });
+        copyLink.addEventListener('click', function () {
+          if (!copyActiveBox) return;
+          var url = new URL(reader.dataset.url, location.origin);
+          url.hash = copyActiveBox.id;
+          copyFromPopover(copyLink, url.href);
         });
       }
       if (copyClose) {
@@ -1724,13 +1751,16 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
     box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18);
   }
   .text-copy-body {
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
+    display: grid;
+    gap: 6px;
+  }
+  #text-copy-manual {
+    width: 100%;
+    box-sizing: border-box;
+    resize: none;
   }
   .text-copy-preview {
     margin: 0;
-    flex: 1 1 auto;
     min-width: 0;
     font-size: 13.5px;
     line-height: 1.5;
@@ -1745,7 +1775,6 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    flex: none;
   }
   .text-copy-btn {
     min-height: 28px;
