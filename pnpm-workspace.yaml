@@ -5,6 +5,7 @@ overrides:
   '@edgeone/makers-sdk>minimatch': 11.0.1
   source-map-js: 1.2.2
   eslint>minimatch: 11.0.1
+  eslint>cross-spawn: 7.1.0
   '@eslint/config-array>minimatch': 11.0.1
   astro>sharp: '-'
 

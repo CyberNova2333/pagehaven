@@ -2,6 +2,10 @@
 
 2026-11-26，以本地 `main` 的 `d27986e` 和当前工作树为基线。仓库内优先级最高的两处修复位于带凭据的维护请求和独立护栏安装器。11 月 27 日已从项目的 Makers 发布路径移除原先命中四条公告的 CLI。
 
+## D2 复查 · ESLint 的 cross-spawn 安全更新
+
+2026-12-01，依赖审计报告 [GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)（CVE-2026-137199，Windows 批处理命令注入）。现有 ESLint 依赖树的 `cross-spawn@7.0.6` 通过最小范围的 `eslint>cross-spawn: 7.1.0` override 更新；其他依赖不变。使用 npm 官方 registry 冻结安装，并执行根工作区及独立文档站的 `pnpm audit --audit-level=moderate`，均无已知漏洞。未降低审计阈值或忽略公告；本地验证环境为 Linux，未在 Windows 上执行漏洞场景。
+
 ## D1 复查 · 已从本项目发布依赖中移除
 
 11 月 26 日单独审计发布工具时，`edgeone@1.7.7` 命中两条高危和两条中危公告。高危来自 `extract-zip@2.0.1`，中危来自 `esbuild@0.19.12` 和 `minimatch@9.0.9`。[解压公告一](https://github.com/advisories/GHSA-jmr9-qjv8-65gv) · [解压公告二](https://github.com/advisories/GHSA-7pqw-9j4j-h8q3) · [esbuild 公告](https://github.com/advisories/GHSA-67mh-4wv8-2f99) · [minimatch 公告](https://github.com/advisories/GHSA-g3hv-75wg-m249)
