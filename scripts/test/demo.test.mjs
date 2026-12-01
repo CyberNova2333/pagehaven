@@ -981,7 +981,21 @@ test('从台词接着读长图：刷新和前进后退恢复各次停留处，�
   }
   await page.goto(origin + '/search/?q=回港');
   await page.getByRole('link', { name: '看，回港的信号！' }).tap();
-  await atBubble();
+  const first = await (await page.waitForFunction(() => {
+    const doc = globalThis.document;
+    const bubble = doc.getElementById('p2b0');
+    if (!bubble?.classList.contains('hl')) return false;
+    const rect = bubble.getBoundingClientRect();
+    if (Math.abs((rect.top + rect.bottom) / 2 - globalThis.innerHeight / 2) >= 2) return false;
+    const image = doc.querySelector('#p2 img').getBoundingClientRect();
+    return {
+      offset: Math.round((doc.querySelector('.topbar').getBoundingClientRect().bottom - image.top) / image.height * 10000),
+      record: JSON.parse(globalThis.localStorage.getItem('gallery:progress:beacon/v1/signal')),
+    };
+  })).jsonValue();
+  assert.ok(first.offset > 0);
+  assert.equal(first.record.n, 2);
+  assert.ok(Math.abs(first.record.longOffset - first.offset) <= 2, '画面首次出现时已保存实际图内偏移');
   await scrollToArt(0.65);
   await page.reload();
   await atPosition(0.65);

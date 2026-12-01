@@ -797,13 +797,19 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
       function validLongOffset(offset) {
         return Number.isInteger(offset) && offset > 0 && offset < 10000;
       }
+      function longOffsetForPosition(pos) {
+        // 仍能看到图尾时保留这一格。已经滚到页脚时，下次回来显示图的最后一屏。
+        var pixels = pos.offset >= pos.height ? pos.height - pos.viewportHeight : pos.offset;
+        return pos.height > pos.viewportHeight && pixels > 0 ? Math.min(9999, Math.round(pixels / pos.height * 10000)) : 0;
+      }
       function checkpointLongPage() {
         if (settings.mode !== 'long' || restoringLong) return;
         var pos = updateLongPage();
-        // 仍能看到图尾时保留这一格。已经滚到页脚时，下次回来显示图的最后一屏。
-        var pixels = pos.offset >= pos.height ? pos.height - pos.viewportHeight : pos.offset;
-        var offset = pos.height > pos.viewportHeight && pixels > 0 ? Math.min(9999, Math.round(pixels / pos.height * 10000)) : 0;
+        var offset = longOffsetForPosition(pos);
         if (offset !== savedLongOffset) saveProgress(cur, offset);
+        rememberLongCheckpoint(pos, offset);
+      }
+      function rememberLongCheckpoint(pos, offset) {
         var position = { n: cur, longOffset: offset };
         // 同一标签能多次打开同一条台词。后退、前进使用各自历史条目的停留处。
         var previous = history.state?.pagehavenBubble;
@@ -907,8 +913,11 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
               }
             }
             highlight(n, b, longOffset === undefined);
-            // 目标已经可见，离开本页时首页就应能从这里续读。
-            saveProgress(n, longOffset);
+            // 气泡深链没有传入偏移；以完成定位后的实际画面为准，同帧保存本机及标签进度。
+            var position = longImagePosition(n);
+            var offset = longOffsetForPosition(position);
+            saveProgress(n, offset);
+            rememberLongCheckpoint(position, offset);
             // 程序触发的 scroll 可能晚于定位到达；此帧内仍不得覆盖恢复目标。
             longRestoreFrame = window.requestAnimationFrame(function () {
               if (restoreId !== longRestoreId) return;
