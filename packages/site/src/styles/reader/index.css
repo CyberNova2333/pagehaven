@@ -1,0 +1,14 @@
+/* SPDX-License-Identifier: AGPL-3.0-only
+ * This file is part of Pagehaven · 页间; see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md. */
+/* 保留阅读器原始级联顺序；全局引入，避免给每个台词框添加作用域属性。 */
+@import "./chapter.css";
+@import "./toolbar.css";
+@import "./find.css";
+@import "./copy.css";
+@import "./controls.css";
+@import "./panels.css";
+@import "./pages.css";
+@import "./modes.css";
+@import "./responsive.css";
+@import "./enhanced.css";
+@import "./immersive.css";

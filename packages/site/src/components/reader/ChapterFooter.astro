@@ -1,0 +1,12 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Pagehaven · 页间 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
+import { urlForKey } from '../../lib/gallery.js';
+const { issue, prev, next, nextChapterUrl } = Astro.props;
+---
+
+<nav class="chapter-nav chapter-nav-bottom" aria-label="上一话 / 下一话">
+  {prev ? <a rel="prev" href={urlForKey(prev.key)}>← 上一话：{prev.title}</a> : <span></span>}
+  <a href={issue.url}>目录</a>
+  {next ? <a rel="next" href={nextChapterUrl}>下一话：{next.title} →</a> : <span></span>}
+</nav>

@@ -1,0 +1,17 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Pagehaven · 页间 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
+const { total } = Astro.props;
+---
+
+<div class="long-tools" id="long-tools">
+  <details class="long-jump" id="long-jump">
+    <summary>第 <span id="long-page-number">1</span> / {total} 页 · 跳页与书签</summary>
+    <div class="long-jump-panel" id="long-jump-panel">
+      <form>
+        <label>目标页码 <input type="number" min="1" max={total} step="1" required inputmode="numeric" enterkeyhint="go" /></label>
+        <button class="btn" type="submit">跳转</button>
+      </form>
+    </div>
+  </details>
+</div>

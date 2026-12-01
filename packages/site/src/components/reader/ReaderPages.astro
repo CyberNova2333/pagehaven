@@ -1,0 +1,49 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Pagehaven · 页间 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
+import { boxStyle, imageUrl, isDot } from '../../lib/gallery.js';
+const { chapter, boxesByN, hosts } = Astro.props;
+---
+
+<div class="reader-stage">
+  <button id="stage-left" type="button" class="stage-nav stage-nav-left" aria-label="上一页" title="上一页（←）">
+    <span aria-hidden="true">‹</span>
+  </button>
+  <div class="reader-pages">
+    {
+      chapter.pages.map((p) => {
+        const boxes = boxesByN.get(p.n) ?? [];
+        return (
+          <section class="page" id={`p${p.n}`} data-n={p.n}>
+            <p class="page-num muted">第 {p.n} 页</p>
+            <div class="image-feedback" hidden>
+              <p class="image-message" role="status"></p>
+              <button class="image-retry btn" type="button" aria-label={`重试第 ${p.n} 页图片`} hidden>重试本页</button>
+            </div>
+            <div class="frame" style={`aspect-ratio:${p.w}/${p.h};--page-ratio:${p.w}/${p.h}`}>
+              <img
+                src={imageUrl(hosts[0], p.keys.webp)}
+                loading="lazy"
+                decoding="async"
+                draggable="false"
+                width={p.w}
+                height={p.h}
+                alt={`${chapter.title} 第 ${p.n} 页`}
+              />
+              {boxes.length > 0 && (
+                <div class="text-layer">
+                  {boxes.map((b) => (
+                    <span class:list={['box', { dot: isDot(b) }]} id={`p${p.n}b${b.i}`} style={boxStyle(b)} data-tn={b.tn}>{b.t}</span>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
+        );
+      })
+    }
+  </div>
+  <button id="stage-right" type="button" class="stage-nav stage-nav-right" aria-label="下一页" title="下一页（→）">
+    <span aria-hidden="true">›</span>
+  </button>
+</div>

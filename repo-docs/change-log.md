@@ -780,3 +780,11 @@ Synced through c4017764ecbb0654681b3c5943539edd3e21dd92（含本次阅读器模�
 验证：单页深链重入及增强双页缓存恢复的负向复现失败、新实现通过；reader* 专项 99/99，最终全量 pnpm test 913/913、check、build、构建后 check、两工作区 moderate 安全审计均通过。实际 BFCache 回归继续显式使用完整 Chromium 158.0.8127.18，其他测试沿用锁定 Headless Shell；锁定完整 Chromium 159 尚未安装，本次未触发远端 CI。内联脚本 46094 字节、gzip 12400 字节，保持既有预算。
 
 Synced through b70e66e447e0095bb56ff4c5b9e724f4c8cb00b5（含本次阅读器模块化第四批）。
+
+## 2026-12-01 · 章节 Astro 组件与全局样式分片
+
+将章节路由收敛为 123 行构建期数据及组装入口，抽出标题/页尾导航、工具栏、漫画页、设置、搜索/复制浮窗和长条工具 8 个纯静态 Astro 组件；保留原 DOM ID、层级、气泡编号、功能开关及同步脚本。11 个全局 CSS 分片经 index.css 按原顺序构建期内联，不新增 CSS 请求或逐节点作用域属性。阅读器 JavaScript 无改动。
+
+验证：真实样本构建的两段内联 CSS 与 5af4f7c 基线逐字节一致；手机、平板及桌面 11 种布局场景的计算样式、采样几何位置和阅读状态一致，无 JS 的 3 种 DOM 树一致。高亮过渡终态复核通过；新增 9 场景持久回归及实际构建开关组合断言通过。全量 pnpm test 914/914、check、build、构建后 check、业务和文档 moderate 安全审计均通过。BFCache 用例仍显式使用完整 Chromium 158.0.8127.18，其他浏览器回归沿用锁定 Headless Shell；锁定完整 Chromium 159 尚未安装，未验证 Firefox、WebKit 或实际托管部署。
+
+Synced through 5af4f7c2d2a0d295c0bfd9747ff43e5ad35d52f0（含本次阅读器模块化第五批）。

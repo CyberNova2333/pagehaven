@@ -1,0 +1,53 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Pagehaven · 页间 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
+const { total, boxCount, showSearch, next, nextChapterUrl } = Astro.props;
+---
+
+<div class="progress" aria-hidden="true"><span id="progress-fill"></span></div>
+<div id="hud-top-hint" class="hud-hint hud-hint-top" aria-hidden="true"></div>
+<div id="hud-bottom-hint" class="hud-hint hud-hint-bottom" aria-hidden="true"></div>
+<div class="pager" role="toolbar" aria-label="阅读控制">
+  <div class="pager-group pager-left">
+    <div class="mode-switch" role="group" aria-label="阅读模式">
+      <button id="mode-single" type="button" class="mode-btn" data-mode="single" aria-pressed="true">单页</button>
+      <button id="mode-double" type="button" class="mode-btn" data-mode="double" aria-pressed="false">双页</button>
+      <button id="mode-long" type="button" class="mode-btn" data-mode="long" aria-pressed="false">长条</button>
+    </div>
+    <button id="fit-btn" type="button" class="toolbar-btn fit-btn" aria-pressed="true" title="切换适应屏幕 / 适应宽度">适应屏幕</button>
+  </div>
+
+  <div class="pager-group pager-center">
+    <button id="page-prev" type="button" class="toolbar-btn page-step-btn" disabled aria-label="上一页" title="已是第一页">‹</button>
+    <span class="page-indicator">
+      <input id="page-input" type="number" min="1" max={total} value="1" inputmode="numeric" aria-label="页码" />
+      <span class="page-slash" aria-hidden="true">/</span>
+      <span class="page-total">{total}</span>
+    </span>
+    <button id="page-next" type="button" class="toolbar-btn page-step-btn" disabled={total <= 1} aria-label="下一页" title={total <= 1 ? '已是最后一页' : '下一页'}>›</button>
+    {next && <a class="toolbar-btn next-chapter" rel="next" href={nextChapterUrl} aria-label={`下一话：${next.title}`} title={next.title}>下一话</a>}
+  </div>
+
+  <div class="pager-group pager-right">
+    {(boxCount > 0 || showSearch) && (
+      <button id="chapter-find-btn" type="button" class="toolbar-btn" aria-label="搜索台词" aria-controls="chapter-find-popover" aria-expanded="false" title="搜索台词（/）">
+        <span aria-hidden="true">⌕</span><span class="btn-label">搜索</span>
+      </button>
+    )}
+    <button id="bookmarks-btn" type="button" class="toolbar-btn bookmarks-btn" aria-controls="reader-bookmarks" aria-expanded="false" title="本页书签与备注">
+      <span class="bookmarks-star" aria-hidden="true">☆</span><span class="btn-label">书签</span>
+    </button>
+    {boxCount > 0 && (
+      <label class="toolbar-btn text-toggle" title="切换覆盖显示全部台词文字层">
+        <input type="checkbox" id="text-toggle" />
+        <span>台词</span>
+      </label>
+    )}
+    <span class="pager-sep" aria-hidden="true"></span>
+    <button id="toc-btn" aria-controls="toc" aria-expanded="false" type="button" class="toolbar-btn" aria-label="目录" title="目录（t）">
+      <span aria-hidden="true">☰</span><span class="btn-label">目录</span>
+    </button>
+    <button id="settings-btn" aria-controls="settings" aria-expanded="false" type="button" class="icon-btn" aria-label="阅读设置" title="阅读设置">⚙</button>
+    <button id="fullscreen-btn" type="button" class="icon-btn" aria-label="全屏" title="全屏（f）">⛶</button>
+  </div>
+</div>

@@ -1,0 +1,48 @@
+/* SPDX-License-Identifier: AGPL-3.0-only
+ * This file is part of Pagehaven · 页间; see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md. */
+.text-copy-popover {
+  position: fixed;
+  top: 16px;
+  left: 16px;
+  z-index: 42;
+  max-width: min(24rem, calc(100vw - 24px));
+  padding: 10px 12px;
+  background: color-mix(in srgb, var(--canvas-default) 96%, transparent);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18);
+}
+.text-copy-body {
+  display: grid;
+  gap: 6px;
+}
+#text-copy-manual {
+  width: 100%;
+  box-sizing: border-box;
+  resize: none;
+}
+.text-copy-preview {
+  margin: 0;
+  min-width: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--fg-default);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
+}
+.text-copy-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.text-copy-btn {
+  min-height: 28px;
+  padding: 3px 10px;
+  font-size: 12.5px;
+}
+.text-copy-close {
+  width: 28px;
+  height: 28px;
+}

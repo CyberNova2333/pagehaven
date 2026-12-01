@@ -1,0 +1,17 @@
+/* SPDX-License-Identifier: AGPL-3.0-only
+ * This file is part of Pagehaven · 页间; see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md. */
+.reader .frame, .reader .enhanced-stage { filter: brightness(var(--reader-brightness, 1)); }
+.reader { position: relative; }
+.reader:not(.js) #enhanced-option { display: none; }
+.reader .enhanced-stage { width: 100%; height: min(80svh, 64rem); min-height: 20rem; }
+.reader .enhanced-stage .comimi-root { width: 100%; max-width: none; height: 100%; aspect-ratio: auto; margin: 0; direction: ltr; }
+.reader .enhanced-stage .reader-about { color: var(--comimi-fg); line-height: 1.6; padding: 1rem; }
+.reader .enhanced-stage .reader-about h3, .reader .enhanced-stage .reader-about p { margin: 0; }
+.reader .enhanced-stage .reader-about h3 { font-size: 16px; }
+.reader .enhanced-stage .reader-about p { font-size: 14px; }
+.reader .enhanced-stage .reader-about a { color: inherit; text-decoration: underline; font-size: 14px; }
+.reader .enhanced-stage[hidden], .reader .enhanced-status[hidden] { display: none; }
+.reader .enhanced-stage[data-loading] { position: absolute; left: 0; right: 0; visibility: hidden; pointer-events: none; }
+.reader.js.enhanced-active .reader-stage { display: none; }
+.reader.js.enhanced-active .page, .reader.js.enhanced-active .page.current { display: none; }
+.hud-hint { display: none; }

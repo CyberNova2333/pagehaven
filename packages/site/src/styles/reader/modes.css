@@ -1,0 +1,111 @@
+/* SPDX-License-Identifier: AGPL-3.0-only
+ * This file is part of Pagehaven · 页间; see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md. */
+/* JS 接管后：单页 / 双页 / 长条 + 左右翻页按钮 + 适应屏幕 */
+.reader .stage-nav { display: none; }
+.reader.js .pager { display: flex; }
+.reader.js .page { display: none; }
+.reader.js .page.current { display: block; margin: 0; }
+.reader.js .page-num { display: none; }
+.reader.js .frame { cursor: pointer; }
+.reader.js .reader-stage { display: block; }
+.reader.js .reader-pages { container-type: inline-size; }
+.reader.js:not(.mode-long):not(.enhanced-active) .reader-stage {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 10px;
+}
+.reader.js:not(.mode-long):not(.enhanced-active) .stage-nav {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  min-height: 88px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid var(--border-default);
+  background: var(--canvas-subtle);
+  color: var(--fg-default);
+  font-size: 28px;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: var(--btn-shadow);
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease, opacity 120ms ease;
+}
+.reader.js:not(.mode-long):not(.enhanced-active) .stage-nav:hover:not(:disabled) {
+  background: var(--accent-subtle);
+  border-color: var(--accent-muted);
+  color: var(--accent-fg);
+}
+.reader.js:not(.mode-long):not(.enhanced-active) .stage-nav:disabled {
+  opacity: 0.32;
+  cursor: not-allowed;
+}
+.reader.js.mode-long .reader-pages { max-width: min(100%, 56rem); margin: 0 auto; }
+.reader.js.mode-long .page { display: block; margin: 0 0 16px; }
+/* 短末页也留得出定位空间，不依赖页尾书签或站点页脚的高度。 */
+.reader.js.mode-long .page:last-child { min-height: calc(100svh - var(--reader-header-height, 4rem)); }
+.reader.js.mode-long .pager-center, .reader.js.mode-long .fit-btn { display: none; }
+.reader .long-tools { display: none; }
+.reader.js.mode-long .long-tools {
+  display: flex; align-items: stretch; gap: .35rem;
+  position: sticky; bottom: max(.5rem, env(safe-area-inset-bottom)); z-index: 6;
+  width: max-content; max-width: 100%; margin-inline-start: auto;
+  font-size: 14px; font-variant-numeric: tabular-nums;
+}
+.reader .chapter-find-popover:not([hidden]) ~ .long-tools { visibility: hidden; }
+.reader .long-tools .toolbar-btn { height: auto; min-height: 2.5rem; }
+.reader .long-tools .toolbar-btn .btn-label { display: inline; }
+.reader .long-jump { position: relative; }
+.reader .long-jump summary, .reader .long-jump-panel {
+  background: var(--canvas-default); border: 1px solid var(--border-default); border-radius: 6px;
+  box-shadow: var(--btn-shadow);
+}
+.reader .long-jump summary { cursor: pointer; padding: .65rem .75rem; }
+.reader .long-jump-panel {
+  position: absolute; right: 0; bottom: calc(100% + .25rem);
+  width: min(23rem, calc(100vw - 2rem)); padding: .75rem;
+  max-height: calc(100dvh - var(--reader-header-height, 4rem) - 4.5rem); overflow: auto; overscroll-behavior: contain;
+}
+.reader .long-jump form { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+.reader .long-jump .reader-bookmarks {
+  margin: .75rem 0 0; padding: .75rem 0 0;
+  border: 0; border-top: 1px solid var(--border-muted); border-radius: 0; background: transparent;
+}
+.reader .long-jump input {
+  width: 4rem; min-height: 2.5rem; font: 16px var(--font-mono); text-align: center;
+  color: var(--fg-default); background: var(--canvas-default); border: 1px solid var(--border-default); border-radius: 6px;
+}
+.reader .long-jump button { min-height: 2.5rem; }
+.reader.js.mode-double .reader-pages {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  align-items: start;
+}
+.reader.js.mode-double.rtl .reader-pages { direction: rtl; }
+.reader.js.mode-double .reader-pages > * { direction: ltr; }
+/* 常规高度视口与全屏下，适应屏幕按视口高度缩放并保持精确 aspect-ratio 以对齐台词文字层 */
+@media (min-height: 500px) {
+  .reader.js.fit-screen.mode-single .reader-pages { display: flex; justify-content: center; }
+  .reader.js.fit-screen.mode-single .page.current { width: fit-content; max-width: 100%; }
+  .reader.js.fit-screen.mode-single .frame {
+    width: min(calc(100cqi - 18px), calc(var(--reader-stage-h) * var(--page-ratio, 1)));
+  }
+  .reader.js.fit-screen.mode-double .reader-pages {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 6px;
+    direction: ltr;
+  }
+  .reader.js.fit-screen.mode-double.rtl .reader-pages { flex-direction: row-reverse; }
+  .reader.js.fit-screen.mode-double .page.current { width: fit-content; max-width: calc(50cqi - 3px); }
+  .reader.js.fit-screen.mode-double .frame {
+    width: min(calc(50cqi - 22px), calc(var(--reader-stage-h) * var(--page-ratio, 1)));
+  }
+}
+:fullscreen .reader.js.fit-screen.mode-single .reader-pages { display: flex; justify-content: center; }
+:fullscreen .reader.js.fit-screen.mode-single .page.current { width: fit-content; max-width: 100%; }
+:fullscreen .reader.js.fit-screen.mode-single .frame {
+  width: min(calc(100cqi - 18px), calc(var(--reader-stage-h) * var(--page-ratio, 1)));
+}

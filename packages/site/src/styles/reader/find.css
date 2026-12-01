@@ -1,0 +1,162 @@
+/* SPDX-License-Identifier: AGPL-3.0-only
+ * This file is part of Pagehaven · 页间; see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md. */
+.chapter-find-popover {
+  position: fixed;
+  right: clamp(1rem, 4vw, 2rem);
+  bottom: 1rem;
+  z-index: 36;
+  width: min(24rem, calc(100vw - 2rem));
+  max-height: min(64vh, 28rem);
+  overflow: auto;
+  padding: 12px 14px;
+  background: color-mix(in srgb, var(--canvas-default) 96%, transparent);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+}
+.chapter-find-popover:not(.browsing-hits) { display: flex; flex-direction: column; }
+.chapter-find-popover > :not(.chapter-find-list) { flex-shrink: 0; }
+.chapter-find {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 34px;
+  width: 100%;
+  padding: 0 6px 0 9px;
+  border: 1px solid var(--border-default);
+  border-radius: 6px;
+  background: var(--canvas-default);
+  color: var(--fg-default);
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+.chapter-find:focus-within {
+  border-color: var(--accent-fg);
+  box-shadow: 0 0 0 2px var(--accent-subtle);
+}
+.chapter-find-icon {
+  color: var(--fg-muted);
+  font-size: 15px;
+  line-height: 1;
+  flex: none;
+  user-select: none;
+}
+#chapter-find-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--fg-default);
+  font-size: 13px;
+  outline: none;
+}
+#chapter-find-input::placeholder { color: var(--fg-subtle); }
+.chapter-find-count {
+  font: 500 11.5px/1 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-muted);
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: var(--canvas-subtle);
+  flex: none;
+}
+.chapter-find-step {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--fg-muted);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  flex: none;
+}
+.chapter-find-step:hover { color: var(--accent-fg); background: var(--canvas-muted); }
+#chapter-find-expand { display: none; }
+.chapter-find-popover.browsing-hits {
+  display: flex; align-items: center; gap: 4px; width: max-content;
+  max-width: calc(100% - 2rem); padding: 4px 6px;
+  bottom: max(.5rem, env(safe-area-inset-bottom));
+}
+.reader .browsing-hits .toc-head { margin: 0; padding: 0; border: 0; }
+.browsing-hits .toc-head strong, .browsing-hits .chapter-find-icon,
+.browsing-hits #chapter-find-input, .browsing-hits #chapter-find-clear, .browsing-hits .chapter-find-summary,
+.browsing-hits .chapter-find-list, .browsing-hits .chapter-find-more { display: none; }
+.browsing-hits .chapter-find { width: auto; height: auto; padding: 0; border: 0; background: transparent; box-shadow: none; }
+.browsing-hits #chapter-find-expand { display: inline-flex; min-height: 40px; }
+.reader .browsing-hits .icon-btn, .browsing-hits .chapter-find-step { min-width: 40px; min-height: 40px; }
+.chapter-find-summary {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px;
+  margin: 8px 0 4px;
+}
+.chapter-find-groups { display: flex; gap: 4px; }
+.chapter-find-groups .btn { padding-inline: 8px; }
+.chapter-find-status {
+  margin: 0;
+  padding: 0 2px;
+  font-size: 12px;
+}
+.chapter-find-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+  min-height: 2.5rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.chapter-find-list:empty { display: none; }
+.chapter-find-hit {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg-default);
+  font: 13px/1.4 var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+}
+.chapter-find-hit:hover { background: var(--canvas-subtle); }
+.chapter-find-hit[aria-current="true"] {
+  background: var(--accent-subtle);
+  border-color: var(--accent-muted);
+}
+.chapter-find-page {
+  flex: none;
+  font: 600 11.5px/1.2 var(--font-mono);
+  color: var(--accent-fg);
+  background: var(--accent-subtle);
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+.chapter-find-snippet {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.chapter-find-snippet mark {
+  background: var(--attention-subtle);
+  color: var(--fg-default);
+  padding: 0 2px;
+  border-radius: 2px;
+}
+.chapter-find-more {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin-top: 8px;
+  padding: 8px 2px 2px;
+  border-top: 1px solid var(--border-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+}

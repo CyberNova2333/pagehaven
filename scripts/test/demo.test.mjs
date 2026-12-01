@@ -61,6 +61,125 @@ test('阅读器同步入口：延迟加载增强模块时仍能首次定位和�
   assert.equal(await page.locator('.page.current').getAttribute('id'), 'p2');
 });
 
+test('阅读器布局契约：手机、平板与桌面的模式、锚点和无脚本 DOM', { timeout: 120_000 }, async (t) => {
+  const demo = await startDemo({ port: 0 });
+  t.after(demo.close);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const url = 'http://127.0.0.1:' + demo.port + '/beacon/v1/signal/';
+  const cases = [
+    { name: '手机竖屏单页', width: 390, height: 844, touch: true, mode: 'single' },
+    { name: '手机横屏单页', width: 844, height: 390, touch: true, mode: 'single' },
+    { name: '平板竖屏双页', width: 820, height: 1180, touch: true, mode: 'double' },
+    { name: '平板横屏 RTL 双页', width: 1180, height: 820, touch: true, mode: 'double', dir: 'rtl' },
+    { name: '平板长条', width: 820, height: 1180, touch: true, mode: 'long' },
+    { name: '桌面沉浸双页', width: 1440, height: 900, touch: false, mode: 'double' },
+    { name: '手机无脚本', width: 390, height: 844, touch: true },
+    { name: '平板无脚本', width: 820, height: 1180, touch: true },
+    { name: '桌面无脚本', width: 1440, height: 900, touch: false },
+  ];
+  for (const { name, width, height, touch, mode, dir = 'ltr' } of cases) {
+    const context = await browser.newContext({
+      viewport: { width, height }, isMobile: touch, hasTouch: touch,
+      javaScriptEnabled: Boolean(mode), reducedMotion: 'reduce',
+    });
+    try {
+      const page = await context.newPage();
+      const errors = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      if (mode) await page.addInitScript(({ mode, dir }) => {
+        globalThis.localStorage.setItem('gallery:reader:settings', JSON.stringify({ mode, dir, fit: 'screen' }));
+      }, { mode, dir });
+      await page.goto(url + '#p2b0');
+      if (mode) {
+        await page.locator('#p2b0.hl').waitFor({ state: 'visible' });
+        if (mode === 'long') await page.waitForFunction(() => {
+          const key = 'gallery:progress:beacon/v1/signal';
+          return JSON.parse(globalThis.localStorage.getItem(key))?.n === 2;
+        });
+      } else await page.locator('#p2b0:target').waitFor({ state: 'visible' });
+      const actual = await page.evaluate(async () => {
+        const doc = globalThis.document;
+        const reader = doc.getElementById('reader');
+        const pages = [...reader.querySelectorAll('.reader-pages > .page')];
+        const visible = (el) => el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0;
+        const box = doc.getElementById('p2b0');
+        const css = globalThis.getComputedStyle(box);
+        // :target 的颜色有短暂过渡，检查样式终态，不靠固定 sleep。
+        void css.outlineColor;
+        await Promise.all(box.getAnimations().map((animation) => animation.finished.catch(() => {})));
+        const rect = (el) => {
+          const { x, y, width, height } = el.getBoundingClientRect();
+          return { x, y, width, height };
+        };
+        const ids = [...reader.querySelectorAll('[id]')].map((el) => el.id);
+        return {
+          state: reader.galleryReader?.getState() ?? null,
+          idsUnique: new Set(ids).size === ids.length,
+          validControls: [...reader.querySelectorAll('[aria-controls]')].every((el) =>
+            el.getAttribute('aria-controls').split(/\s+/).every((id) => doc.getElementById(id))),
+          visiblePages: pages.filter(visible).map((el) => el.id),
+          pageRects: pages.map(rect),
+          imageRects: pages.map((el) => rect(el.querySelector('img'))),
+          boxRect: rect(box),
+          nativeTarget: box.matches(':target'),
+          highlight: globalThis.getComputedStyle(box).outlineWidth,
+          outlineColor: globalThis.getComputedStyle(box).outlineColor,
+          selection: globalThis.getComputedStyle(box).userSelect,
+          toolbar: visible(reader.querySelector('.pager')),
+          arrows: ['stage-left', 'stage-right'].map((id) => rect(doc.getElementById(id))),
+          longTools: visible(doc.getElementById('long-tools')),
+          overflow: doc.documentElement.scrollWidth > globalThis.innerWidth,
+          scopeAttrs: [...pages, ...reader.querySelectorAll('.box')].some((el) =>
+            [...el.attributes].some((a) => a.name.startsWith('data-astro-cid'))),
+          directPage: box.closest('.page')?.id,
+          findParent: doc.getElementById('chapter-find-btn')?.parentElement?.id,
+          bookmarksParent: doc.getElementById('reader-bookmarks')?.parentElement?.id,
+        };
+      });
+      assert.deepEqual(errors, [], name);
+      assert.equal(actual.idsUnique, true, name + '：DOM ID 唯一');
+      assert.equal(actual.validControls, true, name + '：aria-controls 目标存在');
+      assert.equal(actual.scopeAttrs, false, name + '：页和气泡不能引入逐节点作用域属性');
+      assert.equal(actual.directPage, 'p2', name);
+      assert.equal(actual.selection, 'text', name);
+      assert.equal(actual.overflow, false, name + '：不应横向溢出');
+      assert.equal(actual.highlight, '2px', name + '：原生或增强高亮');
+      assert.notEqual(actual.outlineColor, 'rgba(0, 0, 0, 0)', name);
+      const frame = actual.imageRects[1], box = actual.boxRect;
+      assert.ok(box.x >= frame.x && box.y >= frame.y && box.x + box.width <= frame.x + frame.width + 1 &&
+        box.y + box.height <= frame.y + frame.height + 1, name + '：台词框仍在漫画图内');
+      if (!mode) {
+        assert.equal(actual.state, null, name);
+        assert.equal(actual.nativeTarget, true, name);
+        assert.deepEqual(actual.visiblePages, ['p1', 'p2'], name);
+        assert.equal(actual.toolbar, false, name);
+      } else {
+        assert.equal(actual.state.requestedPage, 2, name);
+        assert.equal(actual.state.mode, mode, name);
+        if (mode === 'single') {
+          assert.deepEqual(actual.visiblePages, ['p2'], name);
+          if (width < 768) assert.ok(actual.arrows.every((r) => r.y >= actual.pageRects[1].y + actual.pageRects[1].height), name);
+        } else if (mode === 'double') {
+          assert.deepEqual(actual.visiblePages, ['p1', 'p2'], name);
+          const [p1, p2] = actual.pageRects;
+          assert.ok(dir === 'rtl' ? p1.x > p2.x : p1.x < p2.x, name + '：跨页方向');
+          assert.ok(Math.abs(p1.y - p2.y) < 2, name + '：同一跨页');
+          if (!touch) assert.ok(actual.imageRects.every((r) => r.height >= height - 4), name + '：沉浸式顶满视口');
+        } else {
+          assert.deepEqual(actual.visiblePages, ['p1', 'p2'], name);
+          assert.ok(actual.pageRects[1].y > actual.pageRects[0].y, name);
+          assert.equal(actual.longTools, true, name);
+          assert.equal(actual.findParent, 'long-tools', name);
+          assert.equal(actual.bookmarksParent, 'long-jump-panel', name);
+        }
+      }
+    } finally {
+      await context.close();
+    }
+  }
+});
+
 test('本地样本站：手机视口从台词跳到气泡，翻页后由首页续读', { timeout: 120_000 }, async (t) => {
   const demo = await startDemo({ port: 0 });
   t.after(demo.close);

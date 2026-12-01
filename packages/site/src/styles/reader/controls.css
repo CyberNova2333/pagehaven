@@ -1,0 +1,74 @@
+/* SPDX-License-Identifier: AGPL-3.0-only
+ * This file is part of Pagehaven · 页间; see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md. */
+.reader .page-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 4px;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  color: var(--fg-muted);
+}
+.reader .page-slash { color: var(--fg-subtle); }
+.reader .page-total { font-family: var(--font-mono); font-size: 13px; min-width: 1.2ch; }
+.reader #page-input {
+  width: 3.1rem;
+  height: 32px;
+  padding: 0 6px;
+  font: 600 13px/1 var(--font-mono);
+  text-align: center;
+  color: var(--fg-default);
+  background: var(--canvas-default);
+  border: 1px solid var(--border-default);
+  border-radius: 6px;
+  font-variant-numeric: tabular-nums;
+  -moz-appearance: textfield;
+}
+.reader #page-input::-webkit-inner-spin-button,
+.reader #page-input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.reader .icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  border: 1px solid var(--border-default);
+  background: var(--canvas-default);
+  color: var(--fg-default);
+  font-size: 14px;
+  cursor: pointer;
+  box-shadow: var(--btn-shadow);
+  transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
+}
+.reader .icon-btn:hover { border-color: var(--border-default); color: var(--accent-fg); background: var(--canvas-muted); }
+.reader .icon-btn[aria-expanded="true"] {
+  background: var(--accent-subtle);
+  border-color: var(--accent-muted);
+  color: var(--accent-fg);
+}
+.reader .text-toggle { position: relative; }
+.reader .text-toggle input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+.reader .text-toggle:has(input:checked) {
+  background: var(--accent-subtle);
+  border-color: var(--accent-muted);
+  color: var(--accent-fg);
+  font-weight: 600;
+}
+.reader .text-toggle:has(input:focus-visible) {
+  outline: 2px solid var(--accent-fg);
+  outline-offset: 2px;
+}
+.reader .resume-tip { text-align: center; font-size: 13px; margin: 0 0 8px; }

@@ -66,6 +66,8 @@
 | [共享外壳布局](../packages/site/src/layouts/Base.astro) | 内联首屏配色、本地 `IBM Plex Sans` 字体、`noindex` 与动效接入 | `paletteCSS / colorSchemeScript` | 站内各页面 |
 | [外观与三态配色](../packages/site/src/lib/site-appearance.js) | 计算 `paper/ocean/plum` 变量与对比度；[color-scheme.js](../packages/site/src/lib/color-scheme.js) 同步三态切换 | `appearanceVariables / initializeColorScheme` | 共享布局与昼夜场景接线 |
 | [每话单 HTML 阅读器](../packages/site/src/pages/[series]/[issue]/[chapter]/index.astro) | 无 JS 静态流 + 内联核心切换阅读模式与 `#p<n>b<i>` 高亮；配合 [chapter-toc.js](../packages/site/src/lib/chapter-toc.js) 与 [enhanced-reader.js](../packages/site/src/lib/enhanced-reader.js) | `getStaticPaths / mountChapterToc / mountEnhancedReader` | 站点构建与检索直达跳转 |
+| [章节模板组件](../packages/site/src/components/reader/ReaderPages.astro) | 构建期输出静态漫画页及文字层，同行目录的标题、工具栏、搜索、复制、设置、长条工具和页尾导航保持 DOM 契约 | `Astro.props`、`boxStyle`、`imageUrl` | [章节路由](../packages/site/src/pages/[series]/[issue]/[chapter]/index.astro) 组装所有组件 |
+| [阅读器样式入口](../packages/site/src/styles/reader/index.css) | 11 个全局样式分片按原顺序合并，不新增请求或气泡作用域属性 | `@import`、`is:global` | Astro 构建期内联至每话 HTML |
 | [阅读器运行时](../packages/site/src/lib/reader/runtime.js) | 同步组装、桥接和事件接线 | `mountReader` | [构建期打包器](../packages/site/build/reader-runtime.mjs) 从 bootstrap 生成内联 IIFE，单测和 Astro 共用 |
 | [统一控制器](../packages/site/src/lib/reader/controller.js) | 唯一阅读状态、导航与恢复、提交、订阅及生命周期 | `createReaderController`、[导航计算](../packages/site/src/lib/reader/navigation.js)、[长图几何](../packages/site/src/lib/reader/long-layout.js) | 运行时组装，各消费者沿用 `galleryReader` 桥接 |
 | [页面呈现](../packages/site/src/lib/reader/presentation.js) / [图片优先级](../packages/site/src/lib/reader/image-priority.js) | DOM 标记、几何读取、按钮和气泡；当前及下一跨页请求优先级 | `createReaderPresentation`、`createImagePriority` | 根据控制器命令更新，不写阅读进度；错误切源继续独立 |

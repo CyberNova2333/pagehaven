@@ -1,0 +1,119 @@
+/* SPDX-License-Identifier: AGPL-3.0-only
+ * This file is part of Pagehaven · 页间; see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md. */
+.reader .progress { position: sticky; top: 0; z-index: 5; height: 3px; background: var(--canvas-muted); border-radius: 9999px; overflow: hidden; }
+.reader .progress span { display: block; height: 100%; width: 0; background: var(--accent-fg); transition: width 0.15s linear; }
+.reader .pager {
+  display: none;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  width: 100%;
+  max-width: 100%;
+  margin: 8px auto 10px;
+  padding: 6px 12px;
+  color: var(--fg-muted);
+  background: var(--canvas-subtle);
+  border: 1px solid var(--border-default);
+  border-radius: 8px;
+  box-shadow: none;
+}
+.reader .pager-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.reader .pager-sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 2px;
+  background: var(--border-default);
+  flex: none;
+}
+.reader .mode-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  gap: 2px;
+  height: 32px;
+  border-radius: 6px;
+  border: 1px solid var(--border-default);
+  background: var(--canvas-default);
+}
+.reader .mode-btn {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--fg-muted);
+  font: 500 12.5px/1 var(--font-sans);
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.reader .mode-btn:hover { color: var(--fg-default); background: var(--canvas-subtle); }
+.reader .mode-btn[aria-pressed="true"] {
+  background: var(--accent-subtle);
+  border-color: var(--accent-muted);
+  color: var(--accent-fg);
+  font-weight: 600;
+}
+.reader .toolbar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border-default);
+  border-radius: 6px;
+  background: var(--canvas-default);
+  color: var(--fg-default);
+  font: 500 12.5px/1 var(--font-sans);
+  text-decoration: none;
+  cursor: pointer;
+  user-select: none;
+  box-shadow: var(--btn-shadow);
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+.reader .toolbar-btn:hover {
+  color: var(--accent-fg);
+  background: var(--canvas-muted);
+  border-color: var(--border-default);
+  text-decoration: none;
+}
+.reader .toolbar-btn[aria-pressed="true"],
+.reader .toolbar-btn[aria-expanded="true"],
+.reader .toolbar-btn[data-active="true"] {
+  background: var(--accent-subtle);
+  border-color: var(--accent-muted);
+  color: var(--accent-fg);
+  font-weight: 600;
+}
+.reader .toolbar-btn:disabled {
+  opacity: 0.36;
+  color: var(--fg-subtle);
+  background: var(--canvas-subtle);
+  cursor: not-allowed;
+  box-shadow: none;
+}
+.reader .toolbar-btn:disabled:hover {
+  color: var(--fg-subtle);
+  background: var(--canvas-subtle);
+  border-color: var(--border-default);
+}
+.reader .bookmarks-btn { display: none; }
+.reader #page-next:enabled + .next-chapter { display: none; }
+.reader .next-chapter {
+  white-space: nowrap;
+  scroll-margin-top: calc(var(--reader-topbar-h, 4rem) + 4px);
+}
+.reader .bookmarks-star { font-size: 13px; line-height: 1; }
+.reader .page-step-btn {
+  width: 32px;
+  padding: 0;
+  font-size: 18px;
+  line-height: 1;
+  flex: none;
+}

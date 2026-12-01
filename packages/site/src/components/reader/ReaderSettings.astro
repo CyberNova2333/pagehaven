@@ -1,0 +1,32 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Pagehaven · 页间 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
+import EnhancedReader from '../EnhancedReader.astro';
+const { features } = Astro.props;
+---
+
+<div id="settings" class="settings card" hidden aria-label="阅读设置">
+  <p class="settings-row"><span>模式</span>
+    <label><input type="radio" name="reader-mode" value="single" /> 单页</label>
+    <label><input type="radio" name="reader-mode" value="long" /> 长条</label>
+    <label><input type="radio" name="reader-mode" value="double" /> 双页</label>
+  </p>
+  <p class="settings-row"><span>缩放</span>
+    <label><input type="radio" name="reader-fit" value="screen" /> 适应屏幕</label>
+    <label><input type="radio" name="reader-fit" value="width" /> 适应宽度</label>
+  </p>
+  <p class="settings-row"><span>方向</span>
+    <label><input type="radio" name="reader-dir" value="ltr" /> 左→右</label>
+    <label><input type="radio" name="reader-dir" value="rtl" /> 右→左</label>
+  </p>
+  <p class="settings-row"><span>亮度</span>
+    <input id="brightness" type="range" min="40" max="100" value="100" />
+  </p>
+  {features.comimi_reader && <EnhancedReader />}
+  <p class="settings-row settings-note">快捷键：← / → 翻页，空格下一页，/ 搜内容，f 全屏，t 目录，Esc 关闭</p>
+</div>
+
+{features.comimi_reader && <>
+  <p id="enhanced-status" class="muted enhanced-status" role="status" hidden></p>
+  <div id="enhanced-viewer" class="enhanced-stage" aria-label="漫画分页阅读" hidden></div>
+</>}

@@ -1,0 +1,19 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Pagehaven · 页间 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
+const { boxCount } = Astro.props;
+---
+
+{boxCount > 0 && (
+  <div id="text-copy-popover" class="text-copy-popover card" hidden role="region" aria-label="识别文字复制">
+    <div class="text-copy-body">
+      <p id="text-copy-preview" class="text-copy-preview"></p>
+      <textarea id="text-copy-manual" rows="2" readonly hidden></textarea>
+      <div class="text-copy-actions">
+        <button id="text-copy-btn" type="button" class="btn btn-primary text-copy-btn" aria-live="polite">复制文字</button>
+        <button id="text-copy-link" type="button" class="btn text-copy-btn" aria-live="polite" hidden>复制台词链接</button>
+        <button id="text-copy-close" type="button" class="icon-btn text-copy-close" aria-label="关闭文字浮窗">×</button>
+      </div>
+    </div>
+  </div>
+)}

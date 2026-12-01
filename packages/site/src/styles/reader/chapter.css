@@ -1,0 +1,25 @@
+/* SPDX-License-Identifier: AGPL-3.0-only
+ * This file is part of Pagehaven · 页间; see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md. */
+.chapter-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; margin: 0 0 8px; }
+.chapter-title-wrap { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; min-width: 0; }
+.chapter-head h1 { margin: 0; font-size: 20px; line-height: 1.3; }
+.chapter-meta { margin: 0; font-size: 13px; }
+.chapter-head .chapter-nav { margin: 0; gap: 6px; }
+.chapter-nav { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 12px 0; font-size: 14px; }
+.chapter-nav a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-default);
+  background: var(--canvas-subtle);
+  color: var(--fg-default);
+  font-weight: 500;
+  box-shadow: var(--btn-shadow);
+  transition: color 120ms ease, border-color 120ms ease, background 120ms ease;
+}
+.chapter-nav a:hover { color: var(--accent-fg); border-color: var(--border-default); background: var(--canvas-muted); text-decoration: none; }
+.reader { margin: 6px 0 16px; --reader-stage-h: clamp(280px, calc(100svh - 13.75rem), 100svh); }
+:fullscreen .reader { --reader-stage-h: clamp(280px, calc(100svh - 5.2rem), 100svh); }

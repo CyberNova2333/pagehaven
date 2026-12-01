@@ -1,0 +1,60 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Pagehaven · 页间 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
+const { boxCount, showSearch, series } = Astro.props;
+---
+
+{(boxCount > 0 || showSearch) && (
+  <div id="chapter-find-popover" class="chapter-find-popover card" hidden role="region" aria-label="内容搜索">
+    <div class="toc-head">
+      <strong>内容搜索</strong>
+      <button id="chapter-find-close" type="button" class="icon-btn" aria-label="关闭内容搜索">×</button>
+    </div>
+    <form
+      id="chapter-find-form"
+      class="chapter-find"
+      action={showSearch ? '/search/' : undefined}
+      method={showSearch ? 'get' : undefined}
+      role="search"
+      aria-label="搜索漫画内容"
+      data-series-id={series.id}
+      data-series-title={series.title}
+      data-has-text={boxCount > 0 ? '1' : '0'}
+    >
+      <span class="chapter-find-icon" aria-hidden="true">⌕</span>
+      <input
+        id="chapter-find-input"
+        type="text"
+        role="searchbox"
+        inputmode="search"
+        enterkeyhint="search"
+        name="q"
+        autocomplete="off"
+        placeholder={boxCount > 0 ? '输入本话台词关键词…' : '搜索全作台词…'}
+        aria-label="搜索漫画内容"
+      />
+      <button id="chapter-find-clear" type="button" class="chapter-find-step" aria-label="清空搜索词" title="清空搜索词" hidden>×</button>
+      {showSearch && <input type="hidden" name="series" value={series.id} />}
+      <button id="chapter-find-expand" class="btn" type="button" aria-controls="chapter-find-list">返回结果</button>
+      <span id="chapter-find-count" class="chapter-find-count" hidden></span>
+      <button id="chapter-find-prev" type="button" class="chapter-find-step" hidden aria-label="上一处匹配" title="上一处匹配（Shift+Enter）">‹</button>
+      <button id="chapter-find-next" type="button" class="chapter-find-step" hidden aria-label="下一处匹配" title="下一处匹配（Enter）">›</button>
+    </form>
+    <div class="chapter-find-summary">
+      <p id="chapter-find-status" class="chapter-find-status muted" role="status" aria-live="polite">
+        {boxCount > 0 ? '输入关键词即时定位本话台词，也可跳转全作检索。' : '输入关键词并回车在全作中搜索。'}
+      </p>
+      <div id="chapter-find-groups" class="chapter-find-groups" role="group" aria-label="匹配结果分组" hidden>
+        <button class="btn" type="button" id="chapter-find-group-prev" aria-controls="chapter-find-list">上一组</button>
+        <button class="btn" type="button" id="chapter-find-group-next" aria-controls="chapter-find-list">下一组</button>
+      </div>
+    </div>
+    <ol id="chapter-find-list" class="chapter-find-list"></ol>
+    {showSearch && (
+      <div id="chapter-find-more" class="chapter-find-more" hidden>
+        <a id="chapter-find-series" href={`/search/?series=${encodeURIComponent(series.id)}`}>在「{series.title}」全作中搜索 →</a>
+        <a id="chapter-find-all" href="/search/">全站搜索 →</a>
+      </div>
+    )}
+  </div>
+)}

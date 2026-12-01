@@ -244,6 +244,16 @@ test('站点构建：样本数据 → 每话一 HTML + 索引分片 + sitemap，
     // 上一话 / 下一话：c001 是第一话，只有下一话
     assert.ok(html.includes('rel="next" href="/sample/vol01/c002/#p1"'), '下一话从第一页开始');
     assert.ok(!html.includes('rel="prev"'), '第一话不该有上一话');
+    // 拆分后的模板和全局样式仍只生成一份静态 HTML，不增加按页 CSS/作用域属性。
+    const readerTags = html.match(/<(?:section|span)\b[^>]*\bid="p\d+(?:b\d+)?"[^>]*>/g) ?? [];
+    assert.ok(readerTags.length >= 5, '页码及气泡均直接生成静态 DOM');
+    for (const tag of readerTags) assert.doesNotMatch(tag, /data-astro-cid/);
+    const inlineCss = [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map((match) => match[1]).join('\n');
+    assert.match(inlineCss, /\.reader:not\(\.js\) \.box:target/, '无脚本气泡高亮仍内联');
+    assert.match(inlineCss, /\.reader\.js\.mode-double\.rtl \.reader-pages/, '双页方向样式仍内联');
+    assert.match(inlineCss, /body\.reader-immersive \./, '沉浸样式仍内联');
+    assert.doesNotMatch(inlineCss, /@import[^;]*reader\//, '样式分片必须在构建时展开');
+    assert.doesNotMatch(html, /<link\b(?=[^>]*\brel="stylesheet")[^>]*>/, '不新增样式请求');
     // 真实产物必须内联同一份同步运行时；不能改成延迟加载模块或增加每话脚本。
     const bootstrap = [...html.matchAll(/<script\b(?=[^>]*\bid="reader-bootstrap")[^>]*>([\s\S]*?)<\/script>/g)];
     assert.equal(bootstrap.length, 1, '每话只能有一个同步阅读器入口');
@@ -641,6 +651,17 @@ test('站点构建：样本数据 → 每话一 HTML + 索引分片 + sitemap，
       assert.ok(!html.includes('class="text-layer'), 'flag 关了不该有文字层');
       assert.ok(!html.includes('你好，世界！'), 'flag 关了台词不该进 HTML');
       assert.ok(html.includes('id="p1"') && html.includes('.webp'), '图片与翻页照常');
+      assert.doesNotMatch(html, /id="(?:text-copy-popover|text-toggle)"/, '无文字层时不输出复制或文字显示控件');
+      assert.match(html, /id="chapter-find-popover"/, '仍可从工具栏搜索全作');
+      cfg.appearance.show_search = false;
+      await writeFile(cfgFile, JSON.stringify(cfg));
+      const noSearch = join(tmp, 'dist-no-reader-search');
+      const noSearchResult = await astroBuild(noSearch);
+      assert.equal(noSearchResult.status, 0, noSearchResult.out);
+      const noSearchHtml = await readFile(join(noSearch, 'sample', 'vol01', 'c001', 'index.html'), 'utf8');
+      assert.doesNotMatch(noSearchHtml, /id="(?:chapter-find-btn|chapter-find-popover|text-copy-popover|text-toggle)"/);
+      assert.match(noSearchHtml, /id="reader-bootstrap"/);
+      assert.match(noSearchHtml, /id="p1"/);
       const issue = await readFile(join(out, 'sample', 'vol01', 'index.html'), 'utf8');
       assert.ok(!issue.includes('有台词'), '阅读器没有文字层时，列表不该承诺「有台词」');
     } finally {
