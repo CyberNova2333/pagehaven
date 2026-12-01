@@ -14,7 +14,7 @@
   "order": 3,
   "repository": "https://github.com/CyberNova2333/pagehaven",
   "homepage": "https://pagehaven.cbnv.me",
-  "docsUrl": "https://pagehaven.cbnv.me/docs/",
+  "docsUrl": "https://docs.cbnv.me/pagehaven/",
   "license": "AGPL-3.0-only",
   "primaryLanguage": "TypeScript",
   "techStack": [

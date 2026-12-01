@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <a href="https://pagehaven.cbnv.me/en/">Docs Site</a> · <a href="#quick-start">Quick Start</a> · <a href="#pre-adoption-faq">Pre-Adoption FAQ</a> · <a href="#reading-paths">Reading Paths</a> · <a href="#license--acknowledgements">License &amp; Acknowledgements</a>
+  <a href="https://docs.cbnv.me/pagehaven/en/">Docs Site</a> · <a href="#quick-start">Quick Start</a> · <a href="#pre-adoption-faq">Pre-Adoption FAQ</a> · <a href="#reading-paths">Reading Paths</a> · <a href="#license--acknowledgements">License &amp; Acknowledgements</a>
 </p>
 
 Pagehaven is a **pure-static comic archive, multi-mode reader, and browser-side dialogue search engine** (AGPL-3.0) backed by external private object storage and edge CDNs; it intentionally omits user accounts, comments, SSR servers, and online admin uploads.
@@ -96,7 +96,7 @@ No. `ingest:ocr` generates draft JSON and review HTML only; manually reviewed fi
 
 ## License & Acknowledgements
 
-**Separate documentation licensing:** Original documentation content included in the official documentation site for which CyberNova holds the necessary rights is additionally licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), for publication through the planned [central documentation site](https://docs.cbnv.me/pagehaven/). This non-exclusive grant does not extend to software code, third-party materials, or separately licensed assets and does not revoke or restrict any existing license. See [ASSETS_LICENSES.md](ASSETS_LICENSES.md) and [CONTRIBUTING.md](CONTRIBUTING.md) for scope and contribution requirements.
+**Separate documentation licensing:** Original documentation content included in the official documentation site for which CyberNova holds the necessary rights is additionally licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), for publication through the [central documentation site](https://docs.cbnv.me/pagehaven/). This non-exclusive grant does not extend to software code, third-party materials, or separately licensed assets and does not revoke or restrict any existing license. See [ASSETS_LICENSES.md](ASSETS_LICENSES.md) and [CONTRIBUTING.md](CONTRIBUTING.md) for scope and contribution requirements.
 
 Licensed under [AGPL-3.0-only](LICENSE). Workspace overrides explicitly drop optional `astro>sharp` (LGPL libvips) via Astro's noop image service, and bundled fonts/licenses live in `packages/site/public/licenses/`.
 

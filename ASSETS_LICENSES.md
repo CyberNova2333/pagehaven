@@ -106,7 +106,7 @@
 | `A-02`；IBM Plex Sans（静态阅读站自托管字体） | `packages/site/public/fonts/ibm-plex-sans-latin-*.woff2`；来源：IBM Plex Sans | IBM Corp.（见 `packages/site/public/licenses/IBM-Plex-Sans-OFL.txt`） | SIL Open Font License 1.1（`packages/site/public/licenses/IBM-Plex-Sans-OFL.txt`） | 否（非项目标识）；随静态阅读站构建输出分发；可替换 | 按 SIL OFL 1.1 随页面排版渲染使用；未修改字形 |
 | `A-03`；IBM Plex Sans（文档站自托管字体） | `docs-site/.vitepress/theme/fonts/ibm-plex-sans-latin-*.woff2`；来源：IBM Plex Sans | IBM Corp.（见同目录 `IBM-Plex-Sans-LICENSE.txt`） | SIL Open Font License 1.1（`docs-site/.vitepress/theme/fonts/IBM-Plex-Sans-LICENSE.txt`） | 否（非项目标识）；随 `docs-site` 构建静态分发；可由下游自由替换 | 按 SIL OFL 1.1 随文档站构建与浏览分发；未修改字形 |
 | `A-04`；JetBrains Mono（文档站自托管字体） | `docs-site/.vitepress/theme/fonts/jetbrains-mono-latin-500-normal.woff2`；来源：JetBrains Mono | The JetBrains Mono Project Authors（见同目录 `LICENSE-jetbrains-mono.txt`） | SIL Open Font License 1.1（`docs-site/.vitepress/theme/fonts/LICENSE-jetbrains-mono.txt`） | 否（非项目标识）；随 `docs-site` 构建静态分发；可由下游自由替换 | 按 SIL OFL 1.1 随文档站代码块渲染使用；未修改字形 |
-| `A-05`；《潮汐手记》本地样张 | `scripts/demo/art/*.webp`；为样本站绘制的两幅几何插图与原创台词 | 本项目样例素材 | AGPL-3.0-only（`LICENSE`） | 供本地演示与浏览器回归使用 | 图片内容摘要与 `scripts/demo/data/meta/beacon.yaml` 对应 |
+| `A-05`；《潮汐手记》本地样张 | `scripts/demo/art/*.webp`；为样本站绘制的两幅几何插图与原创台词 | 本项目样例素材 | AGPL-3.0-only（`LICENSE`） | 供本地演示、公开样本站与浏览器回归使用 | 图片内容摘要与 `scripts/demo/data/meta/beacon.yaml` 对应 |
 
 ### 4.2 字体与其他资产的专门条件记录
 

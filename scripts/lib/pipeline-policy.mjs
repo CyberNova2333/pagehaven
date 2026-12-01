@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 
 export const MAIN_ONLY = "github.ref == 'refs/heads/main'";
 export const PRODUCTION_ONLY = "env.DEPLOY_ENV == 'production' && env.DEPLOY_TARGET != 'none'";
-const REQUIRED_WORKFLOWS = ['checks.yml', 'release.yml', 'archive.yml', 'docs-pages.yml'];
+const REQUIRED_WORKFLOWS = ['checks.yml', 'release.yml', 'archive.yml', 'docs-pages.yml', 'demo-pages.yml'];
 const LEGACY_SECRET_PATTERN = /PUBLISH_SECRETS_YML|DEPLOY_SECRETS_YML|run-with-secrets/;
 
 // 唯一自动发布例外：固定到已审核版本的公共文档快照工作流。
@@ -73,6 +73,106 @@ export function checkDocsSnapshotWorkflow(workflow) {
     ? []
     : ['docs-pages.yml：必须符合已审核的固定 SHA 文档快照契约；禁止其他自动发布、权限扩大或秘密继承'];
 }
+
+// 独立样本站仍只允许 main 手动入口、固定 Action 及隔离的 Pages 发布任务。
+const APPROVED_DEMO_WORKFLOW = {
+  "name": "发布公开样本站",
+  "permissions": {
+    "contents": "read"
+  },
+  "concurrency": {
+    "group": "pagehaven-demo-pages",
+    "cancel-in-progress": false
+  },
+  "jobs": {
+    "build": {
+      "if": "github.ref == 'refs/heads/main'",
+      "runs-on": "ubuntu-latest",
+      "timeout-minutes": 25,
+      "permissions": {
+        "contents": "read"
+      },
+      "steps": [
+        {
+          "uses": "actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+          "with": {
+            "ref": "${{ github.sha }}",
+            "persist-credentials": false
+          }
+        },
+        {
+          "uses": "pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1"
+        },
+        {
+          "uses": "actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020",
+          "with": {
+            "node-version": 22,
+            "cache": "pnpm",
+            "cache-dependency-path": "pnpm-lock.yaml"
+          }
+        },
+        {
+          "name": "安装锁定依赖",
+          "run": "pnpm install --frozen-lockfile"
+        },
+        {
+          "name": "构建仅含原创样例的公开体验站",
+          "run": "node scripts/export-demo.mjs --out \"$RUNNER_TEMP/pagehaven-demo\""
+        },
+        {
+          "name": "安装浏览器",
+          "run": "pnpm exec playwright install --with-deps chromium"
+        },
+        {
+          "name": "校验公开样本站",
+          "env": {
+            "PUBLIC_DEMO_DIR": "${{ runner.temp }}/pagehaven-demo"
+          },
+          "run": "node --test scripts/test/public-demo.test.mjs"
+        },
+        {
+          "uses": "actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa",
+          "if": "${{ !inputs.skip_deploy }}",
+          "with": {
+            "path": "${{ runner.temp }}/pagehaven-demo"
+          }
+        }
+      ]
+    },
+    "deploy": {
+      "if": "github.ref == 'refs/heads/main' && !inputs.skip_deploy",
+      "needs": "build",
+      "runs-on": "ubuntu-latest",
+      "timeout-minutes": 15,
+      "permissions": {
+        "pages": "write",
+        "id-token": "write"
+      },
+      "environment": {
+        "name": "github-pages",
+        "url": "${{ steps.deployment.outputs.page_url }}"
+      },
+      "steps": [
+        {
+          "uses": "actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e",
+          "id": "deployment"
+        }
+      ]
+    }
+  },
+  "on": {
+    "workflow_dispatch": {
+      "inputs": {
+        "skip_deploy": {
+          "description": "仅构建和校验样本站",
+          "required": false,
+          "type": "boolean",
+          "default": false
+        }
+      }
+    }
+  }
+};
 
 export function expression(value) {
   return String(value ?? '').trim().replace(/^\$\{\{\s*|\s*\}\}$/g, '').trim();
@@ -197,6 +297,10 @@ export function checkGithubWorkflows(workflows) {
     }
     if (LEGACY_SECRET_PATTERN.test(JSON.stringify(workflow))) {
       problems.push(name + '：禁止残留旧版 YAML 秘密包或 run-with-secrets.mjs 包装器');
+    }
+    if (name === 'demo-pages.yml') {
+      if (!isDeepStrictEqual(workflow, APPROVED_DEMO_WORKFLOW)) problems.push('demo-pages.yml：必须符合已审核的手动样本站发布契约');
+      continue;
     }
     if (name === 'docs-pages.yml') {
       problems.push(...checkDocsSnapshotWorkflow(workflow));

@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <a href="https://pagehaven.cbnv.me/">在线文档站</a> · <a href="#快速开始">快速开始</a> · <a href="#选型与边界-faq">选型与边界 FAQ</a> · <a href="#阅读路径导航">阅读路径</a> · <a href="#许可与致谢">许可协议</a>
+  <a href="https://docs.cbnv.me/pagehaven/">在线文档站</a> · <a href="#快速开始">快速开始</a> · <a href="#选型与边界-faq">选型与边界 FAQ</a> · <a href="#阅读路径导航">阅读路径</a> · <a href="#许可与致谢">许可协议</a>
 </p>
 
 页间（Pagehaven）是一套面向连载与归档的**纯静态漫画库、多模式阅读器与浏览器端台词检索引擎**（AGPL-3.0）；它以静态 HTML 产物、外部私有对象存储与边缘 CDN 协同运行，**明确不提供用户系统、评论区、服务端渲染或在线后台上传**。
@@ -96,7 +96,7 @@ R2 写入凭据仅存于 CI 密钥中用于发布，所有公开 WebP 图片与�
 
 ## 许可与致谢
 
-**文档的独立授权：** 由 CyberNova 原创并享有相应许可权、纳入官方文档站的文档内容，在保留原有效许可的同时，另行依据 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) 授权，计划通过 [统一文档站](https://docs.cbnv.me/pagehaven/) 集中发布。此项非排他性授权不扩展至软件代码、第三方材料或单独授权资产，不撤销或限制既有许可；授权范围与贡献要求见 [ASSETS_LICENSES.md](ASSETS_LICENSES.md) 和 [CONTRIBUTING.md](CONTRIBUTING.md)。
+**文档的独立授权：** 由 CyberNova 原创并享有相应许可权、纳入官方文档站的文档内容，在保留原有效许可的同时，另行依据 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) 授权，通过 [统一文档站](https://docs.cbnv.me/pagehaven/) 集中发布。此项非排他性授权不扩展至软件代码、第三方材料或单独授权资产，不撤销或限制既有许可；授权范围与贡献要求见 [ASSETS_LICENSES.md](ASSETS_LICENSES.md) 和 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 本项目采用 [AGPL-3.0-only](LICENSE) 开源许可发布；构建配置已显式剔除 `astro>sharp`（LGPL libvips），零额外原生图像依赖，字体及许可声明随 `packages/site/public/licenses/` 一并分发。
 

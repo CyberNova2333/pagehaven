@@ -2,15 +2,16 @@
 // This file is part of Pagehaven · 页间 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { basename, extname, join, sep } from 'node:path';
+import { basename, extname, join, resolve, sep } from 'node:path';
 import { parseArgs, promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { loadSiteConfig } from './lib/config.mjs';
 import { ROOT } from './lib/paths.mjs';
 import { R2_ENV_KEYS } from './lib/r2.mjs';
+import { parseSiteConfig } from '@gallery/platform';
 
 const run = promisify(execFile);
 const sample = join(ROOT, 'scripts', 'demo');
@@ -66,7 +67,7 @@ export function parseByteRange(header, total) {
   return { start, end };
 }
 
-export async function startDemo({ host = '127.0.0.1', port = 4321, rangeSearch = false, dataDir = join(sample, 'data') } = {}) {
+async function buildDemo({ rangeSearch = false, dataDir = join(sample, 'data'), publicDemo = false } = {}) {
   const work = await mkdtemp(join(tmpdir(), 'pagehaven-demo-'));
   const dist = join(work, 'dist');
   const out = join(work, 'out');
@@ -74,7 +75,17 @@ export async function startDemo({ host = '127.0.0.1', port = 4321, rangeSearch =
     OUT_DIR: out, CONFIG_FILE: join(work, 'demo.yaml'), DEPLOY_ENV: 'preview', RELEASE_VERSION: 'local-demo' };
   for (const name of R2_ENV_KEYS) delete env[name];
   try {
-    const config = await loadSiteConfig();
+    const config = publicDemo
+      ? parseSiteConfig(await readFile(join(ROOT, 'site.config.yaml'), 'utf8'))
+      : await loadSiteConfig();
+    if (publicDemo) {
+      Object.assign(config.site, { domain: 'pagehaven.cbnv.me', title: '页间 · Pagehaven 在线体验', tagline: '原创样例书库 · 体验阅读与台词检索' });
+      config.images.hosts = ['pagehaven.cbnv.me'];
+      config.features.search_function = false;
+      config.redirects = [];
+      config.seo.indexnow_key = '';
+      config.deploy.github.cname = true;
+    }
     config.site.logo = '/favicon.svg';
     Object.assign(config.features, { text_layer: true, range_search: Boolean(rangeSearch), platform_config: false });
     Object.assign(config.appearance, { show_search: true, show_library: true });
@@ -85,6 +96,54 @@ export async function startDemo({ host = '127.0.0.1', port = 4321, rangeSearch =
       await run(process.execPath, args, { cwd: ROOT, env });
     }
     const files = await filesForDemo(dist, out);
+    return { work, files };
+  } catch (error) {
+    await rm(work, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+/** 公开构建只接受固定原创样例，不接受生产数据目录、对象存储或外部配置。 */
+export async function exportPublicDemo(destination) {
+  const target = resolve(destination);
+  const { stdout } = await run('git', ['rev-parse', 'HEAD'], { cwd: ROOT });
+  const sourceCommit = stdout.trim();
+  if (!/^[a-f0-9]{40}$/.test(sourceCommit)) throw new Error('缺少可核对的源提交');
+  const { work, files } = await buildDemo({ publicDemo: true });
+  let created = false;
+  try {
+    await mkdir(target); // 不覆盖任何已有目录
+    created = true;
+    for (const [url, file] of files) {
+      if (url.endsWith('/')) continue; // HTTP 路由别名不是独立文件
+      const dest = resolve(target, '.' + url);
+      if (!url.startsWith('/') || !dest.startsWith(target + sep)) throw new Error('非法公开产物路径');
+      await mkdir(resolve(dest, '..'), { recursive: true });
+      await copyFile(file, dest);
+      if (url.endsWith('.html')) {
+        const html = await readFile(dest, 'utf8');
+        const footer = '<p>公开原创样例 · <a href="https://docs.cbnv.me/pagehaven/">项目文档</a> · <a href="/licenses/public-demo.html">许可与对应源码</a></p>';
+        if (html.includes('</footer>')) await writeFile(dest, html.replace('</footer>', footer + '</footer>'));
+      }
+    }
+    for (const name of ['LICENSE', 'LICENSE-ADDITIONAL_TERMS-zh-CN.md', 'LICENSE-ADDITIONAL_TERMS-en.md', 'ASSETS_LICENSES.md']) {
+      await copyFile(join(ROOT, name), join(target, 'licenses', name + '.txt'));
+    }
+    const source = 'https://github.com/CyberNova2333/pagehaven/tree/' + sourceCommit;
+    await writeFile(join(target, 'licenses', 'public-demo.html'), '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="robots" content="noindex"><title>页间公开样例许可</title><h1>许可与对应源码</h1><p>Copyright © CyberNova and respective rights holders. 样例图片及台词为原创，按原项目 AGPLv3 许可；保留适用附加条款和各独立资产许可。</p><p><a href="' + source + '">对应源提交</a></p><ul><li><a href="LICENSE.txt">AGPLv3</a></li><li><a href="LICENSE-ADDITIONAL_TERMS-zh-CN.md.txt">附加条款</a></li><li><a href="LICENSE-ADDITIONAL_TERMS-en.md.txt">Additional Terms</a></li><li><a href="ASSETS_LICENSES.md.txt">资产与署名</a></li></ul><p><a href="/">返回体验站</a></p></html>');
+    await writeFile(join(target, 'demo-info.json'), JSON.stringify({ schema: 1, mode: 'native', sourceCommit, sample: 'beacon' }) + '\n');
+    console.log('公开样本站构建完成：' + target);
+  } catch (error) {
+    if (created) await rm(target, { recursive: true, force: true });
+    throw error;
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
+}
+
+export async function startDemo({ host = '127.0.0.1', port = 4321, rangeSearch = false, dataDir = join(sample, 'data') } = {}) {
+  const { work, files } = await buildDemo({ rangeSearch, dataDir });
+  try {
     const server = createServer(async (req, res) => {
       const file = files.get(req.url.split('?')[0]);
       if (!file || !['GET', 'HEAD'].includes(req.method)) {
