@@ -162,8 +162,7 @@ GitHub 发布在 `.github/workflows/release.yml` 绑定原生 `environment: ${{ 
 - 分支白名单只有 `main` / `hotfix/*` / `surgery/*`，判定在
   `tools/check-branch-hygiene.py` 与 `tools/githooks/pre_push.py` 各有一份
   `ALLOW` 表，**加例外时两处一起改并写明到期日**；
-- 本仓库的 CI 触发规则比翻译组其他仓库更严：**没有任何自动发布**，连 tag 也不
-  触发部署。
+- 本仓库业务 CI 触发规则保持严格：**没有任何自动业务发布**，连 tag 也不触发业务部署。经维护者确认的唯一文档例外为 main 上公开文档变更触发中央文档快照 CI；该流程不构建或部署业务站点，不改动数据，不触发正式发布与归档。
 
 ## 贡献许可与附加条款约定 / Contribution Licensing & Additional Terms
 
