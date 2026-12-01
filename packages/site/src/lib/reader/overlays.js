@@ -47,11 +47,13 @@ export function createReaderOverlays(reader, {
     if (topbar) rootEl.style.setProperty('--reader-topbar-h', topbar.getBoundingClientRect().height + 'px');
     if (pagerEl) rootEl.style.setProperty('--reader-pager-h', pagerEl.getBoundingClientRect().height + 'px');
   }
+  function hasBlockingOverlay() {
+    return Boolean((toc && !toc.hidden) || (settingsPanel && !settingsPanel.hidden)
+      || (findPopover && !findPopover.hidden) || bookmarksPopoverOpen);
+  }
   function hasOpenOverlay() {
-    if (toc && !toc.hidden) return true;
-    if (settingsPanel && !settingsPanel.hidden) return true;
-    if (findPopover && !findPopover.hidden) return true;
-    if (bookmarksPopoverOpen) return true;
+    if (hasBlockingOverlay()) return true;
+    // 编辑草稿用于保持 HUD，收起或行内的编辑器不阻挡漫画画布手势。
     if (bookmarksEl && bookmarksEl.querySelector && bookmarksEl.querySelector('[data-bookmark-editor]:not([hidden])')) return true;
     return false;
   }
@@ -295,7 +297,7 @@ export function createReaderOverlays(reader, {
   }
 
   return {
-    syncImmersiveState, syncHudMetrics, isImmersiveViewport, hasOpenOverlay,
+    syncImmersiveState, syncHudMetrics, isImmersiveViewport, hasOpenOverlay, hasBlockingOverlay,
     closeAll, closeOnEscape, openFind, toggleToc, togglePinnedHud, hideForPageExit, restoreAfterPageShow,
     bindFindControls, bindPanelControls, bindHud,
   };

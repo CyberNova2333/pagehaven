@@ -76,12 +76,13 @@ export function bindFullscreenButton() {
 export function bindReaderInput(reader, { getMode, isEnhanced, go, goPhysical, overlays, textCopy }) {
   const toggle = document.getElementById('text-toggle');
   document.addEventListener('keydown', function (e) {
-    if (isEnhanced()) return;
     if (e.defaultPrevented || isImeKey(e) || e.altKey || e.ctrlKey || e.metaKey) return;
+    // 共享面板始终由同一所有者关闭；增强接管不跳过显隐、ARIA 与焦点同步。
     if (e.key === 'Escape' && overlays.closeOnEscape()) {
       e.preventDefault();
       return;
     }
+    if (isEnhanced()) return;
     var t = e.target;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'BUTTON' || t.tagName === 'SELECT' || t.tagName === 'A' || t.isContentEditable || t.closest?.('.toc, .settings, .long-jump, .reader-bookmarks, .chapter-find-popover, .text-copy-popover'))) return;
     if (e.key === '/' && overlays.openFind()) {
@@ -113,7 +114,7 @@ export function bindReaderInput(reader, { getMode, isEnhanced, go, goPhysical, o
     if (!frame) return;
     var sel = window.getSelection();
     if (sel && sel.toString()) return;
-    if (overlays.isImmersiveViewport() && overlays.hasOpenOverlay()) {
+    if (overlays.isImmersiveViewport() && overlays.hasBlockingOverlay()) {
       overlays.closeAll();
       return;
     }
@@ -127,13 +128,15 @@ export function bindReaderInput(reader, { getMode, isEnhanced, go, goPhysical, o
   });
   var swipeStart = null;
   function canSwipePage() {
-    return !isEnhanced() && getMode() !== 'long' && (window.visualViewport?.scale ?? 1) <= 1;
+    // 首尾均检查浮层状态，手势开始后打开的面板也不能被底层翻页穿透。
+    return !isEnhanced() && getMode() !== 'long' && !overlays.hasBlockingOverlay() && !textCopy.isOpen()
+      && (window.visualViewport?.scale ?? 1) <= 1;
   }
   // 第二根手指可能落在阅读器外，整次缩放手势都应留给浏览器。
   document.addEventListener('touchstart', function (e) {
     swipeStart = null;
     if (e.touches.length !== 1 || !canSwipePage() || e.target.closest?.('#reader') !== reader) return;
-    if (e.target.closest('button, input, textarea, select, a, .toc, .settings, .box, .reader-bookmarks')) return;
+    if (e.target.closest('button, input, textarea, select, a, .toc, .settings, .long-jump, .box, .reader-bookmarks, .chapter-find-popover, .text-copy-popover')) return;
     var touch = e.touches[0];
     swipeStart = { id: touch.identifier, x: touch.clientX, y: touch.clientY };
   }, { capture: true, passive: true });

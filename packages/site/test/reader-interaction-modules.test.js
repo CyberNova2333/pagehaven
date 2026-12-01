@@ -162,3 +162,46 @@ test('面板模块：目录、设置、书签、话内搜索互斥，Escape 恢�
   assert.equal(f.doc.body.classList.contains('hud-top-open'), false);
   assert.equal(timers.size, 0);
 });
+
+test('面板模块：关闭书签浮窗保留备注草稿和 HUD 状态，但只有打开的共享浮层阻挡画布导航', () => {
+  const f = fixture(['toc', 'toc-btn', 'toc-close', 'settings', 'settings-btn', 'bookmarks-btn',
+    'reader-bookmarks', 'chapter-find-btn', 'chapter-find-popover', 'chapter-find-close', 'chapter-find-input']);
+  const editor = { ...element('bookmark-editor'), hidden: false, value: '保留第 4 页的备注草稿' };
+  f.get('reader-bookmarks').querySelector = (selector) =>
+    selector === '[data-bookmark-editor]:not([hidden])' && !editor.hidden ? editor : null;
+  let timer = 0;
+  const overlays = createReaderOverlays(f.reader, {
+    doc: f.doc, win: f.win, getSettings: () => ({ mode: 'single', fit: 'screen' }), isEnhanced: () => false,
+    textCopy: { isOpen: () => false, hide() {} }, schedule: () => ++timer, cancel() {},
+  });
+  overlays.bindPanelControls();
+  overlays.syncImmersiveState();
+  const assertDraftOnly = () => {
+    assert.equal(overlays.hasOpenOverlay(), true, '原 HUD 判据继续识别未结束的编辑草稿');
+    assert.equal(overlays.hasBlockingOverlay(), false, '隐藏或行内草稿不成为全局导航浮层');
+    assert.equal(editor.hidden, false, '关闭浮层不能取消备注编辑');
+    assert.equal(editor.value, '保留第 4 页的备注草稿');
+  };
+  assertDraftOnly();
+  for (const id of ['toc', 'settings']) {
+    f.get(id + '-btn').fire('click');
+    assert.equal(overlays.hasBlockingOverlay(), true, id + ' 打开时阻挡画布');
+    assert.equal(overlays.closeOnEscape(), true);
+    assert.equal(f.get(id).hidden, true);
+    assertDraftOnly();
+  }
+  assert.equal(overlays.openFind(), true);
+  assert.equal(overlays.hasBlockingOverlay(), true, '话内搜索打开时阻挡画布');
+  assert.equal(overlays.closeOnEscape(), true);
+  assertDraftOnly();
+  f.get('bookmarks-btn').fire('click');
+  assert.equal(overlays.hasBlockingOverlay(), true, '书签浮窗打开时阻挡画布');
+  assert.equal(f.get('bookmarks-btn').getAttribute('aria-expanded'), 'true');
+  f.get('bookmarks-btn').fire('click');
+  assert.equal(f.get('bookmarks-btn').getAttribute('aria-expanded'), 'false');
+  assert.equal(f.doc.body.classList.contains('hud-bookmarks-open'), false);
+  assertDraftOnly();
+  editor.hidden = true;
+  assert.equal(overlays.hasOpenOverlay(), false, '结束草稿后原 HUD 判据也恢复');
+  assert.equal(overlays.hasBlockingOverlay(), false);
+});

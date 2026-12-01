@@ -426,7 +426,7 @@ test('增强分页：加载阶段不把键盘同时交给上游；接管后协�
 });
 
 for (const panel of ['toc', 'settings']) {
-  test(`增强分页：${panel} 输入框内 Escape 关闭外部面板并返回对应按钮`, async () => {
+  test(`增强分页：共享 ${panel} 已处理的 Escape 不再传给上游面板`, async () => {
     const f = fixture();
     const instance = await activate(f);
     instance.setPanel('share');
@@ -437,12 +437,19 @@ for (const panel of ['toc', 'settings']) {
       assert.equal(candidate.stopped, true, '保留输入法的默认行为，同时避开上游窗口快捷键');
       assert.equal(f.nodes.get(panel).hidden, false);
     }
-    const event = f.key('Escape', element('panel-input', true));
+    for (const modifier of [{ altKey: true }, { ctrlKey: true }, { metaKey: true }]) {
+      const event = f.key('Escape', element('panel-input', true), modifier);
+      assert.equal(event.defaultPrevented, false, '组合键保留浏览器默认行为');
+      assert.equal(event.stopped, true, '共享层跳过的组合键不能穿透到上游');
+      assert.equal(f.nodes.get(panel).hidden, false, '适配层不自行关闭共享面板');
+    }
+    // 共享输入层在此 document 监听器之前关闭面板并消费事件；适配层只阻止继续冒泡。
+    f.nodes.get(panel).hidden = true;
+    const event = f.key('Escape', element('panel-input', true), { defaultPrevented: true });
     assert.equal(event.defaultPrevented, true);
     assert.equal(event.stopped, true);
     assert.equal(f.nodes.get(panel).hidden, true);
-    assert.equal(f.nodes.get(`${panel}-btn`).focused, true);
-    assert.deepEqual(f.nodes.get(`${panel}-btn`).focusOptions, { preventScroll: true });
+    assert.equal(f.nodes.get(`${panel}-btn`).focused, undefined, '适配层不能再次操作共享面板焦点');
     assert.deepEqual(instance.nativeKeys, [], '同一次 Escape 不能顺便关闭上游面板');
     assert.equal(instance.getState().panel, 'share');
     assert.equal(instance.nextCalls, 0);

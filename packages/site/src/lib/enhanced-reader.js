@@ -215,21 +215,16 @@ export function mountEnhancedReader(reader, {
   function keydown(event) {
     // 上游在 ready 之前已绑定 window；加载阶段仍由标准阅读器接收 document 按键。
     if (!active) { if (viewer) event.stopPropagation(); return; }
-    // 上游的窗口快捷键也应让输入法处理这次按键，保留浏览器默认行为。
-    if (isImeKey(event)) { event.stopPropagation(); return; }
+    // 共享面板已消费的按键不能再触发上游；输入法仍保留浏览器默认行为。
+    if (event.defaultPrevented || isImeKey(event)) { event.stopPropagation(); return; }
     const key = event.key.toLowerCase();
     const toc = doc.getElementById('toc');
     const settings = doc.getElementById('settings');
     const panel = toc && !toc.hidden ? 'toc' : settings && !settings.hidden ? 'settings' : null;
     if (key === 'escape') {
-      if (panel) {
-        event.preventDefault();
-        event.stopPropagation();
-        if (toc) toc.hidden = true;
-        if (settings) settings.hidden = true;
-        doc.getElementById(`${panel}-btn`)?.focus({ preventScroll: true });
-      }
-      // 外部面板未打开时，保留上游自身面板的 Escape，包括其输入框获得焦点时。
+      // 共享面板由同步输入层统一关闭；修饰键不能绕到上游关闭另一个面板。
+      if (panel || event.ctrlKey || event.metaKey || event.altKey) event.stopPropagation();
+      // 无共享面板的普通 Escape 留给上游自身面板，包括其输入框获得焦点时。
       return;
     }
     const interactive = event.target?.closest('input, textarea, select, button, a, [contenteditable]');

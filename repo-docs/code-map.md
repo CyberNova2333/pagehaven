@@ -72,7 +72,7 @@
 | [统一控制器](../packages/site/src/lib/reader/controller.js) | 唯一阅读状态、导航与恢复、提交、订阅及生命周期 | `createReaderController`、[导航计算](../packages/site/src/lib/reader/navigation.js)、[长图几何](../packages/site/src/lib/reader/long-layout.js) | 运行时组装，各消费者沿用 `galleryReader` 桥接 |
 | [页面呈现](../packages/site/src/lib/reader/presentation.js) / [图片优先级](../packages/site/src/lib/reader/image-priority.js) | DOM 标记、几何读取、按钮和气泡；当前及下一跨页请求优先级 | `createReaderPresentation`、`createImagePriority` | 根据控制器命令更新，不写阅读进度；错误切源继续独立 |
 | [恢复事务](../packages/site/src/lib/reader/restoration.js) / [进度仓库](../packages/site/src/lib/reader/progress.js) | 独立事务身份、取消与首帧提交；本机进度、标签及历史快照 | `createLongRestoration`、`createReaderProgress` | 控制器协调布局与页面状态，仓库不改公开存储格式 |
-| [阅读设置](../packages/site/src/lib/reader/settings.js) / [输入事件](../packages/site/src/lib/reader/input.js) | 偏好读写、控件呈现及键鼠触摸命令 | `loadReaderSettings`、`createSettingsControls`、`bindReaderInput` | 运行时接线，持久化格式及导航语义不变 |
+| [阅读设置](../packages/site/src/lib/reader/settings.js) / [输入事件](../packages/site/src/lib/reader/input.js) | 偏好读写、控件呈现及键鼠触摸命令；共享面板 Escape 先于增强快捷键处理，画布输入区分打开浮层与保留草稿 | `loadReaderSettings`、`createSettingsControls`、`bindReaderInput` | 运行时接线，持久化格式及导航语义不变 |
 | [台词复制](../packages/site/src/lib/reader/text-copy.js) / [面板与 HUD](../packages/site/src/lib/reader/overlays.js) | 局部浮窗状态、复制版本、面板互斥、焦点及计时器 | `createTextCopy`、`createReaderOverlays` | 只读阅读模式及增强状态，通过命令协调界面 |
 | [话内台词查找](../packages/site/src/lib/chapter-find.js) | 在本话文字层中匹配全站索引使用的台词，展示原文并交给阅读器定位气泡 | `mountChapterFind` | 阅读工具栏与 `/` 快捷键 |
 | [继续阅读入口](../packages/site/src/lib/continue-reading.js) | 从当前目录恢复最近阅读，并在跨标签更新和后退后同步链接 | `mountHomeReading / mountSeriesReading / mountIssueReading` | 首页、作品页与本期目录 |

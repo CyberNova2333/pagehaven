@@ -11,7 +11,7 @@ assert.ok(script, '阅读器同步打包产物必须存在');
 function readerFixture({
   mode = 'single', dir = 'ltr', saved = 1, savedUrl, savedOffset, hash = '', search = '', total = 6,
   pageHeight = 1000, pageGap = 0, readerTop = 100, viewportHeight = 800,
-  documentHeight, readyState = 'complete', bubbleTop = 30, missingBubble = false,
+  documentHeight, readyState = 'complete', bubbleTop = 30, missingBubble = false, bookmarkDraft = false,
 } = {}) {
   const nodes = new Map();
   const frames = new Map();
@@ -89,6 +89,14 @@ function readerFixture({
   settings.querySelector = () => element('', 'INPUT');
   nodes.get('toc').hidden = true;
   settings.hidden = true;
+  if (bookmarkDraft) {
+    element('bookmarks-btn', 'BUTTON');
+    const bookmarks = element('reader-bookmarks');
+    const editor = element('bookmark-editor');
+    const note = element('reader-bookmark-note', 'TEXTAREA');
+    note.value = '这一格还想再看';
+    bookmarks.querySelector = (selector) => selector === '[data-bookmark-editor]:not([hidden])' && !editor.hidden ? editor : null;
+  }
 
   const location = { hash, search };
   const history = { replaceState(state, _title, url) {
@@ -175,7 +183,7 @@ function readerFixture({
     clickHalf(side) {
       const frame = element('', 'DIV');
       frame.closest = (selector) => selector === '.frame' ? frame : null;
-      reader.fire('click', { target: frame, clientX: side === 'left' ? 100 : 900 });
+      reader.fire('click', { target: frame, clientX: side === 'left' ? 100 : side === 'center' ? 500 : 900 });
     },
     swipe(dx, dy = 0, target = reader) {
       document.fire('touchstart', { target, touches: [finger(500, 400)] });
@@ -429,6 +437,142 @@ test('阅读器：目录输入框按 Escape 关闭面板并返回目录按钮，
   assert.equal(r.nodes.get('toc-btn').focused, true);
   assert.equal(r.current(), 1);
 });
+
+for (const panel of ['toc', 'settings']) {
+  test(`增强分页接管时，共享 ${panel} 的 Escape 同步显隐、展开状态和焦点，不改阅读位置`, () => {
+    const r = readerFixture({ mode: 'double', hash: '#p4b0' });
+    r.reader.galleryReader.setEnhancement({ navigate() { assert.fail('关闭面板不能触发增强翻页'); } });
+    const trigger = r.nodes.get(panel + '-btn');
+    r.click(trigger.id);
+    assert.equal(r.nodes.get(panel).hidden, false);
+    assert.equal(trigger.getAttribute('aria-expanded'), 'true');
+    const before = { page: r.current(), hash: r.location.hash, writes: r.writes.length, visible: r.visible() };
+    for (const ime of [{ isComposing: true }, { keyCode: 229 }]) {
+      const event = r.document.fire('keydown', { key: 'Escape', target: { tagName: 'INPUT' }, ...ime });
+      assert.equal(event.defaultPrevented, false);
+      assert.equal(r.nodes.get(panel).hidden, false);
+      assert.equal(trigger.getAttribute('aria-expanded'), 'true');
+    }
+    for (const modifier of [{ altKey: true }, { ctrlKey: true }, { metaKey: true }]) {
+      const event = r.document.fire('keydown', { key: 'Escape', target: { tagName: 'INPUT' }, ...modifier });
+      assert.equal(event.defaultPrevented, false);
+      assert.equal(r.nodes.get(panel).hidden, false);
+      assert.equal(trigger.getAttribute('aria-expanded'), 'true');
+    }
+    const event = r.key('Escape', { tagName: 'INPUT' });
+    assert.equal(event.defaultPrevented, true);
+    assert.equal(r.nodes.get(panel).hidden, true);
+    assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+    assert.equal(trigger.focused, true);
+    assert.deepEqual({ page: r.current(), hash: r.location.hash, writes: r.writes.length, visible: r.visible() }, before);
+    assert.equal(r.nodes.get('p4b0').classList.contains('hl'), true);
+  });
+}
+
+for (const panel of ['toc', 'settings']) {
+  test(`阅读器：画布手势途中打开 ${panel} 后取消翻页，关闭面板后可重新横划`, () => {
+    const r = readerFixture({ hash: '#p2b0' });
+    const writes = r.writes.length;
+    r.document.fire('touchstart', { target: r.reader, touches: [finger(300, 400)] });
+    r.click(panel + '-btn');
+    r.reader.fire('touchend', { touches: [], changedTouches: [finger(150, 400)] });
+    r.swipe(-150);
+    assert.equal(r.current(), 2);
+    assert.equal(r.location.hash, '#p2b0');
+    assert.equal(r.writes.length, writes);
+    r.key('Escape', { tagName: 'INPUT' });
+    assert.equal(r.nodes.get(panel).hidden, true);
+    r.swipe(-150);
+    assert.equal(r.current(), 3);
+    assert.equal(r.location.hash, '#p3');
+    assert.equal(r.writes.length, writes + 1);
+  });
+}
+
+test('阅读器：未保存书签草稿不阻止关闭浮窗后的画布横划，打开浮窗及编辑区域仍隔离手势', () => {
+  const r = readerFixture({ hash: '#p2b0', bookmarkDraft: true });
+  const trigger = r.nodes.get('bookmarks-btn');
+  const editor = r.nodes.get('bookmark-editor');
+  const note = r.nodes.get('reader-bookmark-note');
+  const draft = note.value;
+  // 草稿可以留在手机文档流中，或位于已收起的沉浸式浮窗内。
+  r.swipe(-150);
+  assert.equal(r.current(), 3);
+  assert.equal(editor.hidden, false);
+  assert.equal(note.value, draft);
+  r.click('bookmarks-btn');
+  assert.equal(trigger.getAttribute('aria-expanded'), 'true');
+  const writes = r.writes.length;
+  r.swipe(-150);
+  assert.equal(r.current(), 3);
+  assert.equal(r.writes.length, writes);
+  r.click('bookmarks-btn');
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+  const content = { closest(selector) {
+    if (selector === '#reader') return r.reader;
+    return selector.split(',').map((item) => item.trim()).includes('.reader-bookmarks') ? r.nodes.get('reader-bookmarks') : null;
+  } };
+  r.swipe(-150, 0, content);
+  assert.equal(r.current(), 3, '编辑器内手势不能变成画布翻页');
+  assert.equal(r.writes.length, writes);
+  r.swipe(-150);
+  assert.equal(r.current(), 4);
+  assert.equal(r.location.hash, '#p4');
+  assert.equal(r.writes.length, writes + 1);
+  assert.equal(editor.hidden, false);
+  assert.equal(note.value, draft, '翻页与关闭浮窗都保留原草稿');
+});
+
+test('沉浸画布：首次点击关闭书签浮窗，保留草稿后的左右点击可翻页，中央只切换 HUD', () => {
+  const r = readerFixture({ hash: '#p2b0', bookmarkDraft: true });
+  r.document.fullscreenElement = {};
+  const trigger = r.nodes.get('bookmarks-btn');
+  const note = r.nodes.get('reader-bookmark-note');
+  const draft = note.value;
+  r.click('bookmarks-btn');
+  const writes = r.writes.length;
+  r.clickHalf('right');
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+  assert.equal(r.current(), 2, '浮窗打开时首次点击只收起浮窗');
+  assert.equal(r.writes.length, writes);
+  assert.equal(note.value, draft);
+  r.clickHalf('right');
+  assert.equal(r.current(), 3, '已收起的草稿不能吞掉后续画布点击');
+  r.clickHalf('left');
+  assert.equal(r.current(), 2);
+  const afterTurns = r.writes.length;
+  r.clickHalf('center');
+  r.clickHalf('center');
+  assert.equal(r.current(), 2);
+  assert.equal(r.writes.length, afterTurns);
+  assert.equal(r.nodes.get('bookmark-editor').hidden, false);
+  assert.equal(note.value, draft);
+});
+
+for (const overlayClass of ['text-copy-popover', 'chapter-find-popover']) {
+  test(`阅读器：${overlayClass} 内的文字与选区横划不穿透翻页，离开浮层后可正常横划`, () => {
+    const r = readerFixture({ hash: '#p2b0' });
+    const overlay = { className: overlayClass };
+    const content = { closest(selector) {
+      if (selector === '#reader') return r.reader;
+      return selector.split(',').map((item) => item.trim()).includes('.' + overlayClass) ? overlay : null;
+    } };
+    const writes = r.writes.length;
+    for (const selected of [false, true]) {
+      r.window.getSelection = () => ({ isCollapsed: !selected, toString: () => selected ? '选中的文字' : '' });
+      r.swipe(-150, 0, content);
+      assert.equal(r.current(), 2);
+      assert.equal(r.location.hash, '#p2b0');
+      assert.equal(r.writes.length, writes);
+      assert.equal(r.nodes.get('p2b0').classList.contains('hl'), true);
+    }
+    r.window.getSelection = () => null;
+    r.swipe(-150);
+    assert.equal(r.current(), 3);
+    assert.equal(r.location.hash, '#p3');
+    assert.equal(r.writes.length, writes + 1);
+  });
+}
 
 test('阅读器：目录或重试控件上的触摸手势不翻页，下一次正常滑动仍可用', () => {
   const r = readerFixture();
