@@ -6,8 +6,12 @@ import {
   captureLongGeometry, scrollDeltaForGeometry, scrollProgress,
 } from './long-layout.js';
 import { isLongOffset as validLongOffset } from '../reading-progress.js';
+import { loadReaderSettings, saveReaderSettings, createSettingsControls, isReaderMode, isReaderFit } from './settings.js';
+import { createTextCopy } from './text-copy.js';
+import { createReaderOverlays } from './overlays.js';
+import { bindNavigationControls, bindStageNavigation, bindFullscreenButton, bindReaderInput } from './input.js';
 
-// 保留现有控制器、生命周期和副作用次序；导航与几何计算由独立模块提供。
+// 唯一阅读状态所有者：保留导航、恢复和持久化次序，输入及界面模块只发出命令。
 export function mountReader() {
   var reader = document.getElementById('reader');
   if (!reader) return;
@@ -15,32 +19,16 @@ export function mountReader() {
   var total = pages.length;
   if (!total) return;
   var topbar = document.querySelector('.topbar');
-  var pagerEl = reader.querySelector('.pager');
-  var bookmarksEl = document.getElementById('reader-bookmarks');
 
   var key = reader.dataset.key;
   var progressKey = 'gallery:progress:' + key;
-  var settingsKey = 'gallery:reader:settings';
   var curEl = document.getElementById('page-input');
-  var longTools = document.getElementById('long-tools');
-  var longJump = document.getElementById('long-jump');
-  var longPanel = document.getElementById('long-jump-panel');
   var longNumber = document.getElementById('long-page-number');
   var prevLink = document.getElementById('page-prev');
   var nextLink = document.getElementById('page-next');
   var stageLeft = document.getElementById('stage-left');
   var stageRight = document.getElementById('stage-right');
-  var modeBtns = [
-    { mode: 'single', el: document.getElementById('mode-single') },
-    { mode: 'double', el: document.getElementById('mode-double') },
-    { mode: 'long', el: document.getElementById('mode-long') },
-  ];
-  var fitBtn = document.getElementById('fit-btn');
   var fill = document.getElementById('progress-fill');
-  var toggle = document.getElementById('text-toggle');
-  var toc = document.getElementById('toc');
-  var settingsPanel = document.getElementById('settings');
-  var brightness = document.getElementById('brightness');
   var cur = 1;
   // 长条滚动会单独更新 cur。切换模式时按上次实际标记的页清理。
   var markedPages = [];
@@ -56,156 +44,14 @@ export function mountReader() {
   var longRestoreReady = null;
   var enhancement = null;
   var subscribers = [];
-  var resumeInLongMode = history.state?.pagehavenLongResume === key;
-  var settings = loadSettings();
-  var hudPinned = false;
-  var bookmarksPopoverOpen = false;
-  var hudTopTimer = 0;
-  var hudBottomTimer = 0;
-  var bodyEl = document.body || null;
-  var rootEl = document.documentElement || null;
-  var bookmarksBtn = document.getElementById('bookmarks-btn');
-  var findBtn = document.getElementById('chapter-find-btn');
-  var findToolbar = findBtn?.parentNode;
-  var findPopover = document.getElementById('chapter-find-popover');
-  var findClose = document.getElementById('chapter-find-close');
-  var findInput = document.getElementById('chapter-find-input');
-  var copyPopover = document.getElementById('text-copy-popover');
-  var copyPreview = document.getElementById('text-copy-preview');
-  var copyBtn = document.getElementById('text-copy-btn');
-  var copyLink = document.getElementById('text-copy-link');
-  var copyManual = document.getElementById('text-copy-manual');
-  var copyClose = document.getElementById('text-copy-close');
-  var copyRevision = 0;
-  var copyAnchor = null;
-  var copyCurrentText = '';
-  var copyActiveBox = null;
-  var immersiveMql = typeof window.matchMedia === 'function'
-    ? window.matchMedia('(min-height: 500px) and (hover: hover) and (pointer: fine)')
-    : null;
-
-  // 基础阅读器先于模块运行，输入法结束选词时也可能只标记键码 229。
-  function isImeKey(e) { return e.isComposing || e.keyCode === 229; }
-
-  function isImmersiveConfig() {
-    return !enhancement && settings.mode !== 'long' && settings.fit === 'screen';
-  }
-  function isImmersiveViewport() {
-    if (!isImmersiveConfig()) return false;
-    if (document.fullscreenElement) return true;
-    return Boolean(immersiveMql && immersiveMql.matches);
-  }
-  function syncHudMetrics() {
-    if (!rootEl || !rootEl.style || typeof rootEl.style.setProperty !== 'function') return;
-    if (topbar) rootEl.style.setProperty('--reader-topbar-h', topbar.getBoundingClientRect().height + 'px');
-    if (pagerEl) rootEl.style.setProperty('--reader-pager-h', pagerEl.getBoundingClientRect().height + 'px');
-  }
-  function hasOpenOverlay() {
-    if (toc && !toc.hidden) return true;
-    if (settingsPanel && !settingsPanel.hidden) return true;
-    if (findPopover && !findPopover.hidden) return true;
-    if (bookmarksPopoverOpen) return true;
-    if (bookmarksEl && bookmarksEl.querySelector && bookmarksEl.querySelector('[data-bookmark-editor]:not([hidden])')) return true;
-    return false;
-  }
-  function hideCopyPopover() {
-    copyRevision++;
-    if (copyPopover) copyPopover.hidden = true;
-    if (copyActiveBox) {
-      copyActiveBox.classList.remove('copy-active');
-      copyActiveBox = null;
-    }
-    copyCurrentText = '';
-  }
-  function showCopyPopover(text, anchorRect, boxEl) {
-    if (!copyPopover || !copyPreview || !text) return;
-    copyRevision++;
-    var sel = window.getSelection();
-    if (boxEl && sel && !sel.isCollapsed && (!boxEl.contains(sel.anchorNode) || !boxEl.contains(sel.focusNode))) boxEl = null;
-    if (copyActiveBox && copyActiveBox !== boxEl) copyActiveBox.classList.remove('copy-active');
-    copyActiveBox = boxEl || null;
-    if (copyActiveBox) copyActiveBox.classList.add('copy-active');
-    copyCurrentText = text;
-    copyPreview.textContent = text;
-    copyPreview.hidden = false;
-    copyManual.hidden = true;
-    copyBtn.textContent = '复制文字';
-    copyLink.textContent = '复制台词链接';
-    copyLink.hidden = !boxEl;
-    copyPopover.hidden = false;
-    copyAnchor = anchorRect;
-    positionCopyPopover(anchorRect);
-  }
-  function positionCopyPopover(anchorRect) {
-    if (anchorRect && copyPopover.style && typeof copyPopover.getBoundingClientRect === 'function') {
-      var vw = window.innerWidth || 1280;
-      var vh = window.innerHeight || 800;
-      var box = copyPopover.getBoundingClientRect();
-      var left = Math.min(Math.max(12, anchorRect.left + anchorRect.width / 2 - box.width / 2), Math.max(12, vw - box.width - 12));
-      var top = anchorRect.top - box.height - 10;
-      if (top < 12) top = Math.min(vh - box.height - 12, anchorRect.bottom + 10);
-      copyPopover.style.left = Math.round(left) + 'px';
-      copyPopover.style.top = Math.round(Math.max(12, top)) + 'px';
-    }
-  }
-  function setBookmarksPopover(open) {
-    bookmarksPopoverOpen = Boolean(open);
-    if (bodyEl) bodyEl.classList.toggle('hud-bookmarks-open', bookmarksPopoverOpen);
-    if (bookmarksBtn) bookmarksBtn.setAttribute('aria-expanded', String(bookmarksPopoverOpen));
-    if (bookmarksPopoverOpen && isImmersiveViewport()) {
-      setHudBottom(true);
-    } else if (!bookmarksPopoverOpen && !hudPinned && !hasOpenOverlay()) {
-      scheduleHudBottomClose();
-    }
-  }
-  function syncBookmarkButtonState() {
-    if (!bookmarksBtn || !bookmarksEl || !bookmarksEl.querySelector) return;
-    var toggleBtn = bookmarksEl.querySelector('[data-bookmark-toggle]');
-    if (!toggleBtn) return;
-    var active = toggleBtn.getAttribute('aria-pressed') === 'true';
-    bookmarksBtn.setAttribute('data-active', String(active));
-    var star = bookmarksBtn.querySelector('.bookmarks-star');
-    if (star) star.textContent = active ? '★' : '☆';
-  }
-  function setHudTop(open) {
-    if (!bodyEl) return;
-    if (hudTopTimer) { clearTimeout(hudTopTimer); hudTopTimer = 0; }
-    bodyEl.classList.toggle('hud-top-open', Boolean(open));
-  }
-  function setHudBottom(open) {
-    if (!bodyEl) return;
-    if (hudBottomTimer) { clearTimeout(hudBottomTimer); hudBottomTimer = 0; }
-    bodyEl.classList.toggle('hud-bottom-open', Boolean(open));
-  }
-  function scheduleHudTopClose(delay) {
-    if (!bodyEl || hudPinned || hasOpenOverlay()) return;
-    if (hudTopTimer) clearTimeout(hudTopTimer);
-    hudTopTimer = setTimeout(function () {
-      hudTopTimer = 0;
-      if (!hudPinned && !hasOpenOverlay()) bodyEl.classList.remove('hud-top-open');
-    }, typeof delay === 'number' ? delay : 180);
-  }
-  function scheduleHudBottomClose(delay) {
-    if (!bodyEl || hudPinned || hasOpenOverlay()) return;
-    if (hudBottomTimer) clearTimeout(hudBottomTimer);
-    hudBottomTimer = setTimeout(function () {
-      hudBottomTimer = 0;
-      if (!hudPinned && !hasOpenOverlay()) bodyEl.classList.remove('hud-bottom-open');
-    }, typeof delay === 'number' ? delay : 180);
-  }
-  function syncImmersiveState() {
-    if (!bodyEl) return;
-    var active = isImmersiveConfig();
-    bodyEl.classList.toggle('reader-immersive', active);
-    if (!active) {
-      hudPinned = false;
-      setBookmarksPopover(false);
-      setHudTop(false);
-      setHudBottom(false);
-      bodyEl.classList.remove('hud-left-open', 'hud-right-open');
-    }
-    syncHudMetrics();
-  }
+  const { settings, resumeInLongMode } = loadReaderSettings({
+    resumeInLongMode: history.state?.pagehavenLongResume === key,
+    location, total, chapterUrl: reader.dataset.url, readSavedProgress,
+  });
+  const settingsControls = createSettingsControls(reader);
+  const textCopy = createTextCopy(reader);
+  const isEnhanced = () => Boolean(enhancement);
+  const overlays = createReaderOverlays(reader, { getSettings: () => ({ mode: settings.mode, fit: settings.fit }), isEnhanced, textCopy });
 
   function readerState() {
     return { page: cur, requestedPage: cur, mode: settings.mode, dir: settings.dir, fit: settings.fit };
@@ -227,41 +73,10 @@ export function mountReader() {
         applyHash(false);
       }
     },
-    setEnhancement: function (adapter) { enhancement = adapter; syncImmersiveState(); },
+    setEnhancement: function (adapter) { enhancement = adapter; overlays.syncImmersiveState(); },
     refresh: function () { applyHash(false); },
   };
 
-  function loadSettings() {
-    var d = { mode: 'single', dir: 'ltr', fit: 'screen', brightness: 100 };
-    try {
-      var s = JSON.parse(localStorage.getItem(settingsKey) || '{}');
-      if (s.mode === 'single' || s.mode === 'long' || s.mode === 'double') d.mode = s.mode;
-      else if (resumeInLongMode) d.mode = 'long';
-      else if (location.search === '?resume') {
-        var target = parseHash(location.hash);
-        var saved = readSavedProgress(false);
-        if (target && target.b === null && target.n === clamp(target.n) && saved?.url === reader.dataset.url
-          && saved.n === target.n && validLongOffset(saved.longOffset)) {
-          d.mode = 'long';
-          // 新设备首次续读只在本次访问使用长条模式，刷新沿用，其他章节仍用原偏好。
-          resumeInLongMode = true;
-        }
-      }
-      if (s.dir === 'ltr' || s.dir === 'rtl') d.dir = s.dir;
-      if (s.fit === 'screen' || s.fit === 'width') d.fit = s.fit;
-      if (typeof s.brightness === 'number') d.brightness = s.brightness;
-    } catch {
-      /* 坏设置用默认 */
-    }
-    return d;
-  }
-  function saveSettings() {
-    try {
-      localStorage.setItem(settingsKey, JSON.stringify(settings));
-    } catch {
-      /* 隐私模式写不进去就算了 */
-    }
-  }
   function updateStageNav() {
     var first = spreadStart(cur);
     var atStart = first === 1;
@@ -283,60 +98,28 @@ export function mountReader() {
     }
   }
   function applySettings() {
-    // 长条模式自行恢复图内位置，避免浏览器在 pageshow 后又滚到旧布局的像素坐标。
-    if ('scrollRestoration' in history) history.scrollRestoration = settings.mode === 'long' ? 'manual' : 'auto';
-    reader.classList.remove('mode-single', 'mode-long', 'mode-double', 'fit-screen', 'fit-width');
-    reader.classList.add('mode-' + settings.mode);
-    reader.classList.add('fit-' + settings.fit);
-    if (settings.mode !== 'long' && longJump) longJump.open = false;
-    if (findBtn && longTools) {
-      var findControls = settings.mode === 'long' ? longTools : findToolbar;
-      if (findBtn.parentNode !== findControls) findControls.prepend(findBtn);
-    }
-    // 共用同一个书签编辑器，切换模式时保留事件监听、备注草稿和目标页。
-    if (bookmarksEl && longPanel) {
-      if (settings.mode === 'long' && bookmarksEl.parentNode !== longPanel) longPanel.appendChild(bookmarksEl);
-      else if (settings.mode !== 'long' && bookmarksEl.parentNode === longPanel) reader.insertBefore(bookmarksEl, longTools);
-    }
-    reader.classList.toggle('rtl', settings.dir === 'rtl');
-    reader.style.setProperty('--reader-brightness', String(settings.brightness / 100));
-    if (brightness) brightness.value = String(settings.brightness);
-    var modeInput = settingsPanel.querySelector('input[name="reader-mode"][value="' + settings.mode + '"]');
-    if (modeInput) modeInput.checked = true;
-    var fitInput = settingsPanel.querySelector('input[name="reader-fit"][value="' + settings.fit + '"]');
-    if (fitInput) fitInput.checked = true;
-    var dirInput = settingsPanel.querySelector('input[name="reader-dir"][value="' + settings.dir + '"]');
-    if (dirInput) dirInput.checked = true;
-    modeBtns.forEach(function (item) {
-      if (item.el) item.el.setAttribute('aria-pressed', String(item.mode === settings.mode));
-    });
-    if (fitBtn) {
-      var isScreen = settings.fit === 'screen';
-      fitBtn.setAttribute('aria-pressed', String(isScreen));
-      fitBtn.textContent = isScreen ? '适应屏幕' : '适应宽度';
-    }
-    // 长条模式保留原生 lazy，只让浏览器加载视口附近的页。
-    syncImmersiveState();
+    settingsControls.render(settings);
+    overlays.syncImmersiveState();
     updateStageNav();
     updateProgress();
     notify();
   }
   function setReaderMode(nextMode) {
-    if (nextMode !== 'single' && nextMode !== 'double' && nextMode !== 'long') return;
+    if (!isReaderMode(nextMode)) return;
     if (nextMode === settings.mode) return;
     updateLongPage();
     var target = parseHash(location.hash);
     if (!target || target.n !== cur) replacePageHash('#p' + cur);
     settings.mode = nextMode;
-    saveSettings();
+    saveReaderSettings(settings);
     applySettings();
     applyHash(false);
   }
   function setReaderFit(nextFit) {
-    if (nextFit !== 'screen' && nextFit !== 'width') return;
+    if (!isReaderFit(nextFit)) return;
     if (nextFit === settings.fit) return;
     settings.fit = nextFit;
-    saveSettings();
+    saveReaderSettings(settings);
     applySettings();
   }
 
@@ -510,7 +293,7 @@ export function mountReader() {
     });
     markedPages = nextPages;
     setCurrentPage(n);
-    hideCopyPopover();
+    textCopy.hide();
     var atStart = first === 1;
     var atEnd = first + step() - 1 >= total;
     if (prevLink) {
@@ -707,405 +490,53 @@ export function mountReader() {
     // 只有左右键、点击区域、滑动需要从物理方向映射到章节顺序。
     go(physicalDelta(delta, settings.dir));
   }
-  function openPanel(el, open) {
-    if (!el) return;
-    el.hidden = !open;
-    if (el === toc && tocBtn) tocBtn.setAttribute('aria-expanded', String(Boolean(open)));
-    if (el === settingsPanel && settingsBtn) settingsBtn.setAttribute('aria-expanded', String(Boolean(open)));
-    if (el === findPopover && findBtn) {
-      if (open && longJump) longJump.open = false;
-      el.classList.remove('browsing-hits');
-      findBtn.setAttribute('aria-expanded', String(Boolean(open)));
-    }
-    if (open && isImmersiveViewport()) {
-      setHudBottom(true);
-    } else if (!open && !hudPinned && !hasOpenOverlay()) {
-      scheduleHudTopClose();
-      scheduleHudBottomClose();
-    }
-  }
-  function closeAll() {
-    openPanel(toc, false);
-    openPanel(settingsPanel, false);
-    openPanel(findPopover, false);
-    setBookmarksPopover(false);
-    hideCopyPopover();
-    hudPinned = false;
-    setHudTop(false);
-    setHudBottom(false);
-  }
-
   reader.classList.add('js');
   applySettings();
   applyHash(false, true);
 
-  if (curEl) {
-    curEl.addEventListener('change', function () {
-      var n = parseInt(curEl.value, 10);
-      if (!isNaN(n)) turnToPage(n);
-    });
-  }
-  if (longJump) {
-    var jumpForm = longJump.querySelector('form');
-    var jumpInput = jumpForm.querySelector('input');
-    var jumpSummary = longJump.querySelector('summary');
-    jumpForm.addEventListener('submit', function (e) {
-      e.preventDefault();
-      var n = jumpInput.valueAsNumber;
-      if (!Number.isSafeInteger(n) || n < 1 || n > total) return;
-      longJump.open = false;
-      jumpSummary.focus({ preventScroll: true });
+  bindNavigationControls(total, {
+    turnToPage, go,
+    jumpLongPage(n) {
       replacePageHash('#p' + n);
       restoreLongPage(n, null, true);
-    });
-    longJump.addEventListener('toggle', function () {
-      if (!longJump.open) jumpForm.reset();
-    });
-    longJump.addEventListener('keydown', function (e) {
-      if (e.key !== 'Escape' || !longJump.open || isImeKey(e)) return;
-      e.preventDefault();
-      longJump.open = false;
-      jumpSummary.focus({ preventScroll: true });
-    });
-  }
-  if (prevLink) {
-    prevLink.addEventListener('click', function (e) {
-      e.preventDefault();
-      if (prevLink.disabled) return;
-      go(-1);
-    });
-  }
-  if (nextLink) {
-    nextLink.addEventListener('click', function (e) {
-      e.preventDefault();
-      if (nextLink.disabled) return;
-      go(1);
-    });
-  }
-  if (findInput) {
-    findInput.addEventListener('keydown', function (e) {
-      if (e.key !== 'Escape' || isImeKey(e)) return;
-      openPanel(findPopover, false);
-      if (findBtn) findBtn.focus({ preventScroll: true });
-      e.preventDefault();
-    });
-    if (findBtn) {
-      findBtn.addEventListener('click', function () {
-        var next = Boolean(findPopover && findPopover.hidden);
-        openPanel(toc, false);
-        openPanel(settingsPanel, false);
-        setBookmarksPopover(false);
-        openPanel(findPopover, next);
-        if (next) {
-          findInput.focus({ preventScroll: true });
-          if (typeof findInput.select === 'function') findInput.select();
-        }
-      });
-    }
-    if (findClose) {
-      findClose.addEventListener('click', function () {
-        openPanel(findPopover, false);
-        if (findBtn) findBtn.focus({ preventScroll: true });
-      });
-    }
-  }
-  if (copyBtn && copyLink) {
-    async function copyFromPopover(button, payload) {
-      if (!payload) return;
-      var revision = ++copyRevision;
-      var isLink = button === copyLink;
-      var copied = false;
-      try {
-        if (navigator.clipboard) {
-          await navigator.clipboard.writeText(payload);
-          copied = true;
-        }
-      } catch { /* 浏览器可能只允许通过选区复制。 */ }
-      if (revision !== copyRevision) return;
-      if (!copied) {
-        copyManual.value = payload;
-        copyManual.setAttribute('aria-label', isLink ? '手动复制台词链接' : '手动复制文字');
-        copyPreview.hidden = true;
-        copyManual.hidden = false;
-        copyManual.focus({ preventScroll: true });
-        copyManual.select();
-        try { copied = document.execCommand('copy'); } catch { /* 保留选区供手动复制。 */ }
-      }
-      if (copied) {
-        if (!copyManual.hidden) button.focus({ preventScroll: true });
-        copyManual.hidden = true;
-        copyPreview.hidden = false;
-      }
-      copyLink.textContent = '复制台词链接';
-      copyBtn.textContent = '复制文字';
-      if (copied) {
-        button.textContent = isLink ? '链接已复制' : '已复制 ✓';
-        setTimeout(function () {
-          if (revision === copyRevision) button.textContent = isLink ? '复制台词链接' : '复制文字';
-        }, 1500);
-      } else {
-        button.textContent = isLink ? '请手动复制链接' : '请手动复制文字';
-      }
-      positionCopyPopover(copyAnchor);
-    }
-    copyBtn.addEventListener('mousedown', function (e) { e.preventDefault(); });
-    copyBtn.addEventListener('click', function () {
-      var sel = window.getSelection();
-      var picked = sel && copyPreview.contains(sel.anchorNode) && copyPreview.contains(sel.focusNode)
-        ? sel.toString().trim() : '';
-      copyFromPopover(copyBtn, picked || copyCurrentText);
-    });
-    copyLink.addEventListener('mousedown', function (e) { e.preventDefault(); });
-    copyLink.addEventListener('click', function () {
-      if (!copyActiveBox) return;
-      var url = new URL(reader.dataset.url, location.origin);
-      url.hash = copyActiveBox.id;
-      copyFromPopover(copyLink, url.href);
-    });
-  }
-  if (copyClose) {
-    copyClose.addEventListener('click', hideCopyPopover);
-  }
-  if (copyPopover) {
-    reader.addEventListener('mouseup', function () {
-      var sel = window.getSelection ? window.getSelection() : null;
-      if (!sel || sel.isCollapsed) return;
-      var picked = sel.toString().trim();
-      if (!picked) return;
-      var anchor = sel.anchorNode && (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement);
-      if (!anchor || !anchor.closest || !anchor.closest('.text-layer')) return;
-      var boxEl = anchor.closest('.box');
-      var rangeRect = sel.rangeCount ? sel.getRangeAt(0).getBoundingClientRect() : anchor.getBoundingClientRect();
-      showCopyPopover(picked, rangeRect, boxEl);
-    });
-  }
-  if (stageLeft) {
-    stageLeft.addEventListener('click', function () { goPhysical(-1); });
-  }
-  if (stageRight) {
-    stageRight.addEventListener('click', function () { goPhysical(1); });
-  }
-  modeBtns.forEach(function (item) {
-    if (item.el) item.el.addEventListener('click', function () { setReaderMode(item.mode); });
+    },
   });
-  if (fitBtn) {
-    fitBtn.addEventListener('click', function () { setReaderFit(settings.fit === 'screen' ? 'width' : 'screen'); });
-  }
-  var tocBtn = document.getElementById('toc-btn');
-  var tocClose = document.getElementById('toc-close');
-  var settingsBtn = document.getElementById('settings-btn');
-  var fsBtn = document.getElementById('fullscreen-btn');
-  if (bookmarksBtn) {
-    bookmarksBtn.addEventListener('click', function () {
-      var next = !bookmarksPopoverOpen;
-      openPanel(toc, false);
-      openPanel(settingsPanel, false);
-      openPanel(findPopover, false);
-      setBookmarksPopover(next);
-    });
-  }
-  if (bookmarksEl && bookmarksEl.querySelector && typeof MutationObserver === 'function') {
-    var bookmarkToggleEl = bookmarksEl.querySelector('[data-bookmark-toggle]');
-    if (bookmarkToggleEl) {
-      syncBookmarkButtonState();
-      new MutationObserver(syncBookmarkButtonState).observe(bookmarkToggleEl, {
-        attributes: true,
-        attributeFilter: ['aria-pressed'],
-      });
-    }
-  }
-  if (tocBtn) tocBtn.addEventListener('click', function () { openPanel(toc, toc.hidden); openPanel(settingsPanel, false); openPanel(findPopover, false); setBookmarksPopover(false); });
-  if (tocClose) tocClose.addEventListener('click', function () { openPanel(toc, false); });
-  if (settingsBtn) settingsBtn.addEventListener('click', function () { openPanel(settingsPanel, settingsPanel.hidden); openPanel(toc, false); openPanel(findPopover, false); setBookmarksPopover(false); });
-  if (fsBtn) {
-    fsBtn.addEventListener('click', function () {
-      if (document.fullscreenElement) document.exitFullscreen();
-      else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen();
-    });
-  }
-  settingsPanel.addEventListener('change', function (e) {
-    var t = e.target;
-    if (t.name === 'reader-mode') {
-      setReaderMode(t.value);
-      return;
-    }
-    if (t.name === 'reader-fit') {
-      setReaderFit(t.value);
-      return;
-    }
-    if (t.name === 'reader-dir') settings.dir = t.value;
-    else if (t.id === 'brightness') settings.brightness = Number(t.value);
-    else return;
-    saveSettings();
-    applySettings();
+  overlays.bindFindControls();
+  textCopy.bind();
+  bindStageNavigation(goPhysical);
+  settingsControls.bindModeButtons({ getFit: () => settings.fit, setMode: setReaderMode, setFit: setReaderFit });
+  overlays.bindPanelControls();
+  bindFullscreenButton();
+  settingsControls.bindPreferenceInputs({
+    setMode: setReaderMode,
+    setFit: setReaderFit,
+    setDirection(value) {
+      settings.dir = value;
+      saveReaderSettings(settings);
+      applySettings();
+    },
+    setBrightness(value) {
+      settings.brightness = value;
+      saveReaderSettings(settings);
+      applySettings();
+    },
+    previewBrightness(value) {
+      settings.brightness = value;
+      settingsControls.renderBrightness(value);
+    },
   });
-  if (brightness) {
-    brightness.addEventListener('input', function () {
-      settings.brightness = Number(brightness.value);
-      reader.style.setProperty('--reader-brightness', String(settings.brightness / 100));
-    });
-  }
   window.addEventListener('hashchange', function () { applyHash(true); });
   window.addEventListener('scroll', onScroll, { passive: true });
-  window.addEventListener('resize', function () { syncHudMetrics(); onScroll(); });
-  document.addEventListener('fullscreenchange', syncImmersiveState);
-  // 沉浸模式下鼠标靠近窗口上下边缘时即刻展开顶部导航与底部操作栏，展开后保留滞后缓冲防止误收起。
-  var hasPointerMoved = false;
-  var hudReadyAt = Date.now();
-  var handleHudPointer = function (e) {
-    if (!bodyEl || !isImmersiveViewport()) return;
-    if (e.pointerType === 'touch') return;
-    var y = e.clientY;
-    var x = e.clientX;
-    // 仅忽略页面刚加载时浏览器派发的合成 (0, 0) 事件，不阻挡用户从地址栏向下划入。
-    if (!hasPointerMoved && x === 0 && y === 0 && Date.now() - hudReadyAt < 400) return;
-    hasPointerMoved = true;
-    var vh = window.innerHeight || 800;
-    var vw = window.innerWidth || 1280;
-    var topEnter = Math.min(160, Math.max(108, Math.round(vh * 0.14)));
-    var bottomEnter = Math.min(176, Math.max(118, Math.round(vh * 0.16)));
-    var sideEnter = Math.min(200, Math.max(132, Math.round(vw * 0.13)));
-    var topZone = bodyEl.classList.contains('hud-top-open') ? topEnter + 48 : topEnter;
-    var bottomZone = bodyEl.classList.contains('hud-bottom-open') ? bottomEnter + 48 : bottomEnter;
-    var target = e.target;
-    var inTop = y <= topZone || Boolean(target && target.closest && target.closest('.topbar, .chapter-head'));
-    var inBottom = y >= vh - bottomZone || Boolean(target && target.closest && target.closest('.pager, #reader-bookmarks, #toc, #settings, #chapter-find-popover'));
-    if (inTop) setHudTop(true);
-    else scheduleHudTopClose();
-    if (inBottom) setHudBottom(true);
-    else scheduleHudBottomClose();
-    bodyEl.classList.toggle('hud-left-open', x <= sideEnter);
-    bodyEl.classList.toggle('hud-right-open', x >= vw - sideEnter);
-  };
-  if ('onpointermove' in window) {
-    window.addEventListener('pointermove', handleHudPointer, { passive: true });
-  } else {
-    document.addEventListener('mousemove', handleHudPointer, { passive: true });
-  }
-  if (rootEl && typeof rootEl.addEventListener === 'function') {
-    rootEl.addEventListener('pointerenter', handleHudPointer, { passive: true });
-    rootEl.addEventListener('mouseleave', function (e) {
-      if (!bodyEl || !isImmersiveViewport()) return;
-      bodyEl.classList.remove('hud-left-open', 'hud-right-open');
-      var vh = window.innerHeight || 800;
-      var nearTop = typeof e.clientY === 'number' && e.clientY <= 16;
-      var nearBottom = typeof e.clientY === 'number' && e.clientY >= vh - 16;
-      scheduleHudTopClose(nearTop ? 420 : 180);
-      scheduleHudBottomClose(nearBottom ? 420 : 180);
-    });
-  }
-  document.addEventListener('focusin', function (e) {
-    if (!isImmersiveViewport()) return;
-    var target = e.target;
-    if (!target || !target.closest) return;
-    if (target.closest('.topbar, .chapter-head')) setHudTop(true);
-    if (target.closest('.pager, #reader-bookmarks')) setHudBottom(true);
-  });
+  window.addEventListener('resize', function () { overlays.syncHudMetrics(); onScroll(); });
+  document.addEventListener('fullscreenchange', overlays.syncImmersiveState);
+  overlays.bindHud();
   // 手机切到后台时也保存，避免系统回收标签页前来不及触发 pagehide。
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) checkpointLongPage();
   });
   window.addEventListener('pagehide', function () {
-    if (bodyEl) bodyEl.classList.remove('reader-immersive', 'hud-top-open', 'hud-bottom-open', 'hud-left-open', 'hud-right-open', 'hud-bookmarks-open');
+    overlays.hideForPageExit();
     checkpointLongPage();
   });
-  document.addEventListener('keydown', function (e) {
-    if (enhancement) return;
-    if (e.defaultPrevented || isImeKey(e) || e.altKey || e.ctrlKey || e.metaKey) return;
-    if (e.key === 'Escape' && (!toc.hidden || !settingsPanel.hidden || bookmarksPopoverOpen || (findPopover && !findPopover.hidden) || (copyPopover && !copyPopover.hidden))) {
-      var returnTo = !toc.hidden ? tocBtn : (!settingsPanel.hidden ? settingsBtn : ((findPopover && !findPopover.hidden) ? findBtn : (bookmarksPopoverOpen ? bookmarksBtn : null)));
-      closeAll();
-      if (returnTo) returnTo.focus({ preventScroll: returnTo === findBtn });
-      e.preventDefault();
-      return;
-    }
-    var t = e.target;
-    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'BUTTON' || t.tagName === 'SELECT' || t.tagName === 'A' || t.isContentEditable || t.closest?.('.toc, .settings, .long-jump, .reader-bookmarks, .chapter-find-popover, .text-copy-popover'))) return;
-    if (e.key === '/' && findPopover && findInput) {
-      openPanel(toc, false);
-      openPanel(settingsPanel, false);
-      setBookmarksPopover(false);
-      openPanel(findPopover, true);
-      findInput.focus({ preventScroll: true });
-      if (typeof findInput.select === 'function') findInput.select();
-      e.preventDefault();
-      return;
-    }
-    if (e.key === 'ArrowLeft') goPhysical(-1);
-    else if (e.key === 'ArrowRight') goPhysical(1);
-    else if (e.key === ' ') go(1);
-    else if (e.key === 'f') {
-      if (document.fullscreenElement) document.exitFullscreen();
-      else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen();
-    } else if (e.key === 't') {
-      openPanel(toc, toc.hidden);
-      openPanel(settingsPanel, false);
-      openPanel(findPopover, false);
-      setBookmarksPopover(false);
-    } else if (e.key === 'Escape') closeAll();
-    else return;
-    e.preventDefault();
-  });
-  reader.addEventListener('click', function (e) {
-    if (enhancement) return;
-    if (e.target.closest('a') || e.target.closest('button') || e.target.closest('input') || e.target.closest('.toc') || e.target.closest('.settings') || e.target.closest('.reader-bookmarks') || e.target.closest('.chapter-find-popover') || e.target.closest('.text-copy-popover')) return;
-    var boxEl = e.target.closest('.box');
-    if (boxEl) {
-      var boxSel = window.getSelection ? window.getSelection() : null;
-      var picked = boxSel && boxSel.toString ? boxSel.toString().trim() : '';
-      var text = picked || (boxEl.textContent || '').replace(/\s+/g, ' ').trim();
-      if (text) showCopyPopover(text, boxEl.getBoundingClientRect(), boxEl);
-      return;
-    }
-    if (copyPopover && !copyPopover.hidden) {
-      hideCopyPopover();
-      return;
-    }
-    var frame = e.target.closest('.frame');
-    if (!frame) return;
-    var sel = window.getSelection();
-    if (sel && sel.toString()) return;
-    if (isImmersiveViewport() && hasOpenOverlay()) {
-      closeAll();
-      return;
-    }
-    var r = frame.getBoundingClientRect();
-    var rel = (e.clientX - r.left) / (r.width || 1);
-    if (isImmersiveViewport() && rel >= 0.35 && rel <= 0.65) {
-      hudPinned = !hudPinned;
-      setHudTop(hudPinned);
-      setHudBottom(hudPinned);
-      return;
-    }
-    goPhysical(rel < 0.5 ? -1 : 1);
-  });
-  var swipeStart = null;
-  function canSwipePage() {
-    return !enhancement && settings.mode !== 'long' && (window.visualViewport?.scale ?? 1) <= 1;
-  }
-  // 第二根手指可能落在阅读器外，整次缩放手势都应留给浏览器。
-  document.addEventListener('touchstart', function (e) {
-    swipeStart = null;
-    if (e.touches.length !== 1 || !canSwipePage() || e.target.closest?.('#reader') !== reader) return;
-    if (e.target.closest('button, input, textarea, select, a, .toc, .settings, .box, .reader-bookmarks')) return;
-    var touch = e.touches[0];
-    swipeStart = { id: touch.identifier, x: touch.clientX, y: touch.clientY };
-  }, { capture: true, passive: true });
-  reader.addEventListener('touchcancel', function () { swipeStart = null; }, { passive: true });
-  reader.addEventListener('touchend', function (e) {
-    var start = swipeStart;
-    swipeStart = null;
-    if (!start || !canSwipePage() || e.touches.length || e.changedTouches.length !== 1) return;
-    var touch = e.changedTouches[0];
-    if (touch.identifier !== start.id) return;
-    var dx = touch.clientX - start.x;
-    var dy = touch.clientY - start.y;
-    if (Math.abs(dx) < 50 || Math.abs(dx) <= Math.abs(dy)) return;
-    goPhysical(dx < 0 ? 1 : -1);
-  }, { passive: true });
-  if (toggle) {
-    toggle.addEventListener('change', function () {
-      reader.classList.toggle('show-text', toggle.checked);
-    });
-  }
+  bindReaderInput(reader, { getMode: () => settings.mode, isEnhanced, go, goPhysical, overlays, textCopy });
 }
