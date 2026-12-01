@@ -980,8 +980,10 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
         var longOffset = saved?.n === resumed && (!t || t.n === resumed) && validLongOffset(saved.longOffset) ? saved.longOffset : 0;
         if (t) {
           if (settings.mode === 'long') {
-            var offset = t.b === null ? longOffset : revisitedBubbleOffset(t, navType);
-            restoreLongPage(t.n, t.b, true, offset);
+            // 退役气泡或已不存在的页只定位页码；不能把旧气泡编号套到夹取后的另一页。
+            var missingBubble = t.b !== null && (t.n !== clamp(t.n) || !document.getElementById('p' + t.n + 'b' + t.b));
+            var offset = missingBubble ? 0 : t.b === null ? longOffset : revisitedBubbleOffset(t, navType);
+            restoreLongPage(t.n, missingBubble ? null : t.b, true, offset);
           } else {
             show(t.n, { keepHash: true, scroll: scroll });
             highlight(t.n, t.b);

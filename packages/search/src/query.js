@@ -45,7 +45,7 @@ const SELECT_SQL = `
   JOIN series s ON s.id = i.series_id
 `;
 
-const ORDER_SQL = ' ORDER BY s.sort, s.id, i.number, i.id, c.number, c.id, p.n, l.ord, l.id LIMIT ? OFFSET ?';
+const ORDER_SQL = ' ORDER BY s.sort, s.id, i.number, i.id, c.number, c.id, p.n, l.id LIMIT ? OFFSET ?';
 
 /** 查询串与入库文本使用相同的归一化结果，按 Unicode 码位数选择 SQL。 */
 export function prepareQuery(rawQuery) {

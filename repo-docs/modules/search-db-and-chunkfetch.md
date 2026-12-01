@@ -21,7 +21,7 @@
 3. **混合查询调度 (`queryLines`)**：
    - 归一化长度 **`>= 3`**：对引号转义为 FTS5 短语 `ftsPhrase(normalized)`，查询 `lines_fts MATCH ?`；
    - 归一化长度 **`=== 2`**：因 trigram 索引最小为 3 字符，转用 `likePattern(normalized)` 执行 `l.text_norm LIKE ? ESCAPE '\'` 扫表（可选拼入 `s.id = ?` 过滤）；
-   - 按 `s.sort, s.id, i.number, i.id, c.number, c.id, p.n, l.ord, l.id` 排序，每次取 `limit + 1` 行计算 `hasMore`（默认每批最多 50 条），并生成带气泡锚点的直达链接 `/<series>/<issue>/<chapter>/#p<n>b<i>`。
+   - 按 `s.sort, s.id, i.number, i.id, c.number, c.id, p.n, l.id` 排序（`l.id` 按模型阅读顺序写入，`l.ord` 仍是气泡永久编号），每次取 `limit + 1` 行计算 `hasMore`（默认每批最多 50 条），并生成带气泡锚点的直达链接 `/<series>/<issue>/<chapter>/#p<n>b<i>`。
    - 打开台词后按后退，即使浏览器重建搜索页，也能回到已展开的结果和刚选中的链接。恢复时核对查询参数、检索库摘要和气泡地址。新标签页打开同一搜索地址时从首批开始。
 
 | 查询或加载输入 | 预期行为与结果 |

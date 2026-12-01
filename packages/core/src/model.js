@@ -6,6 +6,7 @@
 // JSON 序列化交给 Astro 页面、写进索引分片、或喂给 DB 构建。key / URL / 图片 key 的拼法
 // 只在这里出现一次——它们是站点、sitemap、manifest、对象存储四处都要一致的东西。
 import { CHAPTER_KEY_RE } from './schema.js';
+import { boxesInReadingOrder } from './text-anchors.js';
 
 /** @param {string} seriesId @param {string} issueId @param {string} chapterId */
 export function chapterKey(seriesId, issueId, chapterId) {
@@ -121,9 +122,9 @@ export function buildGallery(seriesList, textsByKey = new Map(), { imagePrefix =
         chapters: [...iss.chapters].sort(byNumberThenId).map((ch) => {
           const key = chapterKey(s.id, iss.id, ch.id);
           const text = textsByKey.get(key);
-          const boxesByN = new Map((text?.pages ?? []).map((p) => [p.n, p.boxes]));
+          const textByN = new Map((text?.pages ?? []).map((p) => [p.n, p]));
           if (text) {
-            for (const n of boxesByN.keys()) {
+            for (const n of textByN.keys()) {
               if (n > ch.pages.length) problems.push(`${key} 的台词稿有第 ${n} 页，但 meta 里这一话只有 ${ch.pages.length} 页`);
             }
           }
@@ -146,7 +147,7 @@ export function buildGallery(seriesList, textsByKey = new Map(), { imagePrefix =
               keys: {
                 webp: imageKey(imagePrefix, key, p.n, p.img, 'webp'),
               },
-              boxes: (boxesByN.get(p.n) ?? []).slice().sort((a, b) => a.i - b.i),
+              boxes: boxesInReadingOrder(textByN.get(p.n)),
             })),
           };
         }),

@@ -114,9 +114,14 @@ export const ChapterTextSchema = z
       z
         .strictObject({
           n: z.number().int().positive(),
+          // 存在时 i 为永久锚点，数组顺序为阅读顺序；游标包含已经删除的编号。
+          nextBoxId: z.number().int().nonnegative().optional(),
           boxes: z.array(TextBoxSchema),
         })
-        .refine((p) => uniqueBy(p.boxes, (b) => b.i).length === 0, { message: '同一页里框的序号 i 重复', path: ['boxes'] }),
+        .refine((p) => uniqueBy(p.boxes, (b) => b.i).length === 0, { message: '同一页里框的序号 i 重复', path: ['boxes'] })
+        .refine((p) => p.nextBoxId === undefined || p.boxes.every((b) => b.i < p.nextBoxId), {
+          message: 'nextBoxId 必须大于所有现存框的永久编号', path: ['nextBoxId'],
+        }),
     ),
   })
   .refine((t) => uniqueBy(t.pages, (p) => p.n).length === 0, { message: '页码 n 重复', path: ['pages'] });

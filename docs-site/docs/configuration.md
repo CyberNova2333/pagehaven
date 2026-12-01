@@ -52,6 +52,8 @@ data/
 - 支持页码映射策略 `LABELPLUS_PAGES=auto|number|sequence`，对格式可疑的行输出带 1 起行号的 `warnings`（⚠），不悄悄丢失台词；
 - 支持 `--dry-run` 预览新增/更新/未变章节及全部诊断，以及 `CHAPTERS=s1/i1/c1,s1/i1/c2` 按话增量过滤。
 
+重导入保留文本及坐标完全一致、且可唯一确认的旧气泡编号。新增、变更或无法确认的框分配新编号，撤稿保留分配游标；退役链接只定位页码。不要删除正式稿或重置 `nextBoxId`。漫画页本身重排或替换不在自动保护范围内。
+
 ### OCR 辅助与人工门禁（`pnpm run ingest:ocr`）
 
 `ingest:ocr` 为保护全站全文检索质量，采用**强制人工校对双阶段门禁**：
@@ -69,5 +71,5 @@ data/
 
 ### 深链定位与本地存储键约定
 
-- **页面与气泡深链**：`/<series>/<issue>/<chapter>/#p<n>` 跳转到第 `n` 页；`/<series>/<issue>/<chapter>/#p<n>b<i>` 打开阅读器文字层高亮提示第 `n` 页第 `i` 个气泡框；
+- **页面与气泡深链**：`/<series>/<issue>/<chapter>/#p<n>` 跳转到第 `n` 页；`/<series>/<issue>/<chapter>/#p<n>b<i>` 打开阅读器文字层高亮提示第 `n` 页永久编号为 `i` 的气泡框（已退役编号只定位页码）；
 - **阅读备份**包含书架状态（`gallery:library:*`）、阅读进度（`gallery:progress:*`）、书签（`gallery:favorites:*`）与备注（`gallery:bookmark-note:*`，单条最多 200 字符）。含图内位置时导出 v2，其余沿用 v1。阅读模式与主题偏好由各设备保存。

@@ -47,6 +47,8 @@ Key invariants enforced in `packages/core/src/schema.js` & `object-path.js`:
 
 Parses `data/raw/labelplus/.../*.txt` with strict delimiter matching (`>>>>>>>>[filename]<<<<<<<<` and `----------------[n]----------------[x,y,group]`) so narrative dashes (`————`, `>>>`) remain intact, emits 1-based line warnings for malformed separator prefixes, and supports `--dry-run`, `CHAPTERS=...`, and `LABELPLUS_PAGES=auto|number|sequence`.
 
+Re-import preserves existing box IDs only for unique exact text-and-geometry matches. New, changed, or ambiguous boxes get new IDs; removed pages retain their allocation cursor. Retired links fall back to the page. Do not delete the accepted transcript or reset `nextBoxId`. Reordering or replacing the actual comic pages is outside this automatic guarantee.
+
 ### OCR Gate (`pnpm run ingest:ocr`)
 
 Uses a two-step human-review gate:
@@ -56,5 +58,5 @@ Uses a two-step human-review gate:
 ## 4. Client DOM, Deep-Link & Storage Contracts
 
 - **Search Page DOM IDs (`/search/`)**: `#search-config`, `#search-form`, `#search-input`, `#search-series`, `#search-coverage`, `#search-status`, `#search-results`, `#search-more`, plus catalog filter `#meta-form` / `#meta-q` / `#meta-results` reading `/index/series.json`.
-- **Deep Links**: `/<series>/<issue>/<chapter>/#p<n>` focuses page `n`; `/<series>/<issue>/<chapter>/#p<n>b<i>` highlights dialogue box `i` on page `n`.
+- **Deep Links**: `/<series>/<issue>/<chapter>/#p<n>` focuses page `n`; `/<series>/<issue>/<chapter>/#p<n>b<i>` highlights dialogue box with permanent ID `i` on page `n` (retired IDs fall back to the page).
 - **Reading backup** includes shelf status (`gallery:library:*`), progress (`gallery:progress:*`), bookmarks (`gallery:favorites:*`), and notes (`gallery:bookmark-note:*`, up to 200 characters each). Backups with positions within long images use v2. Page-only backups use v1. Reading mode and theme preferences are local to each device.

@@ -9,6 +9,10 @@ import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildGalleryDb, openGalleryDb } from '@gallery/core';
+import { loadGallery } from '../lib/data.mjs';
+import { chapterTextFile } from '../lib/site-generated.mjs';
+import { queryLines } from '../../packages/search/src/query.js';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const FIXTURES = join(ROOT, 'packages', 'core', 'test', 'fixtures', 'data');
@@ -94,6 +98,43 @@ test('全部原始稿：新话写出、已有稿重写、其余不动；再跑�
   assert.equal(r2.status, 0, r2.out);
   assert.match(r2.out, /写出 0 话，未变 2 话/);
   assert.equal((await stat(join(data, 'text', 'sample', 'vol02', 'c003.json'))).mtimeMs, mtime);
+});
+
+test('重复导入：稳定锚点、撤稿保留游标、检索顺序与页面分片一致', { timeout: 60_000 }, async (t) => {
+  const data = await setup(t);
+  const key = 'sample/vol02/c003';
+  const file = join(data, 'text', ...key.split('/')) + '.json';
+  const draft = (...labels) => header + block('001.jpg', ...labels) + '\n';
+  const a = label(1, 0.1, 0.2, 1, '同句甲');
+  const b = label(2, 0.5, 0.6, 1, '同句乙');
+  const insert = label(3, 0.8, 0.9, 1, '同句丙');
+  const ingest = async (content) => {
+    await putDraft(data, key, content);
+    const r = run({ DATA_DIR: data, CHAPTERS: key });
+    assert.equal(r.status, 0, r.out);
+    return JSON.parse(await readFile(file, 'utf8'));
+  };
+  assert.deepEqual((await ingest(draft(a, b))).pages[0].boxes.map((b) => b.i), [0, 1]);
+  const updated = await ingest(draft(insert, b, a));
+  assert.deepEqual(updated.pages[0].boxes.map((b) => b.i), [2, 1, 0]);
+  assert.deepEqual(await ingest(draft(insert, b, a)), updated);
+  const gallery = await loadGallery({ dataDir: data });
+  const chapter = gallery.chapters.find((c) => c.key === key);
+  assert.deepEqual(chapterTextFile(chapter).pages[0].boxes.map((b) => b.i), [2, 1, 0]);
+  const db = await openGalleryDb(await buildGalleryDb(gallery, { pageSize: 4096 }));
+  try {
+    const rows = queryLines(db, '同句', { seriesId: 'sample' }).rows;
+    assert.deepEqual(rows.map((r) => [r.text, r.url]), [
+      ['同句丙', '/sample/vol02/c003/#p1b2'],
+      ['同句乙', '/sample/vol02/c003/#p1b1'],
+      ['同句甲', '/sample/vol02/c003/#p1b0'],
+    ]);
+  } finally { db.close(); }
+  const empty = await ingest(draft());
+  assert.deepEqual(empty.pages, [{ n: 1, nextBoxId: 3, boxes: [] }]);
+  const readded = await ingest(draft(b));
+  assert.equal(readded.pages[0].boxes[0].i, 3);
+  assert.equal(readded.pages[0].nextBoxId, 4);
 });
 
 test('CHAPTERS 限定只处理列出的话；列出的话没有稿：meta 里有的只提示、没有的报错', { timeout: 60_000 }, async (t) => {

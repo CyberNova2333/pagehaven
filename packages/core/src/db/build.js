@@ -126,6 +126,7 @@ function insertGallery(db, gallery) {
           for (const p of ch.pages) {
             pageId += 1;
             stmts.pages.bind([pageId, ch.key, p.n, p.img, p.w, p.h]).stepReset();
+            // id 记录模型阅读顺序，ord 保留永久气泡锚点（兼容原有库结构）。
             for (const b of p.boxes) {
               // 归一化后为空的框（省略号、纯标点）没有可检索的内容；进了库只会让 LIKE 多扫一行
               if (!b.tn) continue;

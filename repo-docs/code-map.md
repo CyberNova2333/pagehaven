@@ -21,6 +21,7 @@
 | --- | --- | --- | --- |
 | [数据结构与模型](../packages/core/src/schema.js) | 校验 Series / Issue / Chapter / Page / ChapterText（0–1 坐标框） | `SeriesSchema / IssueSchema / parseChapterText` | 数据检查、台词导入、清单构建 |
 | [台词归一化](../packages/core/src/normalize.js) | 五步幂等归一化，剔除空白标点并透传 `Cn` | `normalizeText`、[共享折叠函数 `foldText`](../packages/core/src/fold-text.js) | 检索建库与 `@gallery/search` |
+| [永久台词编号](../packages/core/src/text-anchors.js) | 重导入保留可确认编号，记录游标，分离阅读顺序与锚点 | `reconcileTextAnchors / boxesInReadingOrder` | LabelPlus 导入、站点与检索模型 |
 | [LabelPlus 解析](../packages/core/src/labelplus.js) | 精确分隔符解析与 1 起行号可疑行告警 | `parseLabelPlus / labelPlusToChapterText` | LabelPlus 导入入口 |
 | [路径校验](../packages/core/src/object-path.js) | 约束纯 ASCII 相对前缀与对象 key | `isSafeObjectPrefix / isSafeObjectKey` | 平台配置、发布计划、浏览器加载器 |
 | [检索库构建](../packages/core/src/db/build.js) | 建表、事务插入、`lines_fts rebuild`、`journal_mode=DELETE` 与 `VACUUM` | `buildGalleryDb / openGalleryDb / SCHEMA_SQL` | 检索建库与搜索单测 |

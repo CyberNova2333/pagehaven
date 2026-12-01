@@ -12,7 +12,7 @@ assert.ok(script, '阅读器内联脚本必须存在');
 function readerFixture({
   mode = 'single', dir = 'ltr', saved = 1, savedUrl, savedOffset, hash = '', search = '', total = 6,
   pageHeight = 1000, pageGap = 0, readerTop = 100, viewportHeight = 800,
-  documentHeight, readyState = 'complete', bubbleTop = 30,
+  documentHeight, readyState = 'complete', bubbleTop = 30, missingBubble = false,
 } = {}) {
   const nodes = new Map();
   const frames = new Map();
@@ -126,7 +126,7 @@ function readerFixture({
   }
   window.scrollBy = ({ top }) => scrollTo(window.scrollY + top);
   const hit = /^#p(\d+)b(\d+)$/.exec(hash);
-  if (hit) {
+  if (hit && !missingBubble) {
     const page = pages[Number(hit[1]) - 1];
     const box = element(hash.slice(1), 'SPAN');
     box.getBoundingClientRect = () => ({ top: page.getBoundingClientRect().top + bubbleTop, bottom: page.getBoundingClientRect().top + bubbleTop + 20 });
@@ -668,6 +668,14 @@ test('长条台词深链：首帧定位后立即离开仍保存实际图内偏�
   assert.equal(r.writes.length, 1);
   r.flush();
   assert.equal(r.progress().longOffset, actualOffset);
+});
+
+test('长条：已退役的气泡链接回到页首，不高亮其他台词', () => {
+  const r = readerFixture({ mode: 'long', hash: '#p2b0', pageHeight: 5000, missingBubble: true });
+  r.flush();
+  assert.deepEqual(r.scrolls, ['p2']);
+  assert.equal(r.progress().n, 2);
+  assert.equal(r.progress().longOffset, undefined);
 });
 
 test('长条：完整文档中末页仍无法置顶时按文末保留末页，用户滚回后正常保存', () => {

@@ -14,6 +14,10 @@
 - **LabelPlus 解析与导入**：[LabelPlus 解析器](../../packages/core/src/labelplus.js) 严格精确匹配 `>>>>>>>>[文件名]<<<<<<<<` 与 `----------------[编号]----------------[x,y,分组]` 分隔符，防止正文中出现的 `————` 或 `>>>` 装饰行被误切；对仅命中前缀但整行格式有误的可疑行输出带 1 起行号的 `warnings`。命令行入口 [ingest-labelplus.mjs](../../scripts/ingest-labelplus.mjs) 支持 `--dry-run` 预览、`CHAPTERS` 章节过滤与 `LABELPLUS_PAGES=auto|number|sequence` 页码映射策略。
 - **OCR 人工校对双阶段门禁**：[ingest-ocr.mjs](../../scripts/ingest-ocr.mjs) 默认要求显式传入 `CHAPTERS`，仅把待校对 JSON 与对照 HTML 写到 `OUT_DIR` 供人工核对，**严禁直接写入 `data/text/`**；只有人工修正并放入 `data/raw/ocr/` 后附带 `--accept-reviewed` 运行，才会正式写入 `data/text/`。
 
+## 台词锚点的持久性
+
+[永久编号分配](../../packages/core/src/text-anchors.js) 在 LabelPlus 重导入时读取上一次正式稿。完全一致且唯一匹配的台词保留 `i`；新台词、位置或文字变化和歧义匹配采用新编号。旧稿仍按 `i` 排序，重导入变更的页写入 `nextBoxId` 后按数组顺序阅读。即使撤掉整页台词，正式稿也保留空页和分配游标，旧链接退化到页码而不是错误台词。人工修改正式 JSON 时须保留编号和游标；删除整份正式稿或重排漫画页会失去这项自动保护。OCR 接受路径仍仅为没有正式稿的话创建初始台词。
+
 ## 五步幂等台词归一化 (`normalizeText`)
 
 [台词归一化](../../packages/core/src/normalize.js) 为构建索引的 `text_norm` 列与前端查询输入提供严格幂等的纯函数流水线（`normalizeText(normalizeText(s)) === normalizeText(s)`）：

@@ -14,9 +14,9 @@
 // 那条路整个堵死）；meta 里也没有 → 错（大概率是拼错了）。
 // 所有错误攒到一起再返回，不在第一处停：维护者是在手机上翻构建日志，来回改一条报一条太折磨。
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
 import { basename, dirname, join, relative, sep } from 'node:path';
-import { CHAPTER_KEY_RE } from '@gallery/core';
+import { CHAPTER_KEY_RE, parseChapterText } from '@gallery/core';
+import { reconcileTextAnchors } from '@gallery/core/text-anchors';
 import { parseLabelPlus, labelPlusToChapterText, pageByNumberInName, pageBySequence } from '@gallery/core/labelplus';
 import { loadGallery } from './data.mjs';
 import { DATA_DIR } from './paths.mjs';
@@ -218,9 +218,23 @@ export async function ingestLabelPlus(opts = {}) {
     }
 
     const out = textFileFor(dataDir, key);
-    const content = serializeChapterText(text);
-    const exists = existsSync(out);
-    if (exists && (await readFile(out, 'utf8')) === content) {
+    let previousRaw;
+    let reconciled;
+    try {
+      try {
+        previousRaw = await readFile(out, 'utf8');
+      } catch (e) {
+        if (e.code !== 'ENOENT') throw e;
+      }
+      const previous = previousRaw === undefined ? null : parseChapterText(JSON.parse(previousRaw), { source: rel(out) });
+      reconciled = reconcileTextAnchors(previous, text);
+    } catch (e) {
+      errors.push(`${rel(out)}：无法保留已有台词锚点：${e.message}`);
+      continue;
+    }
+    const content = serializeChapterText(reconciled);
+    const exists = previousRaw !== undefined;
+    if (previousRaw === content) {
       unchanged.push(key);
       log.note(`${key}：内容未变，不重写`);
       continue;
@@ -234,7 +248,7 @@ export async function ingestLabelPlus(opts = {}) {
     await mkdir(dirname(out), { recursive: true });
     await writeFile(out, content);
     written.push(key);
-    const boxes = text.pages.reduce((n, p) => n + p.boxes.length, 0);
+    const boxes = reconciled.pages.reduce((n, p) => n + p.boxes.length, 0);
     log.ok(`${key} → ${rel(out)}（${text.pages.length} 页、${boxes} 个框）`);
   }
   return { written, unchanged, planned, warnings, errors };
