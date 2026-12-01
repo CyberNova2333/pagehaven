@@ -772,3 +772,11 @@ Synced through ecf61c60b533f7f8292a17dfc03482b4d0d02274（含本次阅读器模�
 验证：原重入缺陷负向用例失败、新实现通过；reader* 专项 92/92；完整测试 906/906、check、build、构建后 check、业务与文档 moderate 审计通过。实际 BFCache 用例严格检查同一文档身份及 persisted 事件，使用完整 Chromium 158.0.8127.18；锁定的完整 Chromium 159 下载超时，本地仅此用例显式指定旧版完整浏览器，其余沿用锁定 Headless Shell。CI 默认安装锁定的完整 Chromium 与 Headless Shell，不启用本地覆盖；本提交未触发远端 CI。同步脚本 44385 字节、gzip 11915 字节。
 
 Synced through c4017764ecbb0654681b3c5943539edd3e21dd92（含本次阅读器模块化第三批）。
+
+## 2026-12-01 · 统一阅读器控制器与呈现适配层
+
+`runtime.js` 收敛为同步组合根，`controller.js` 独占阅读状态及导航、恢复、进度提交、订阅和生命周期；`presentation.js` 只负责 DOM 与实时几何读取，`image-priority.js` 管理当前及下一跨页图片加载优先级。普通导航完成更新再发布快照，订阅者重入导航会终止旧批次。增强分页缓存挂起后释放接管时，返回立即恢复完整标准跨页与精确页码；单/双页缓存返回亦核对共享进度。现有 `galleryReader` 接口、存储格式、同步内联入口及长图恢复事务边界保持兼容。
+
+验证：单页深链重入及增强双页缓存恢复的负向复现失败、新实现通过；reader* 专项 99/99，最终全量 pnpm test 913/913、check、build、构建后 check、两工作区 moderate 安全审计均通过。实际 BFCache 回归继续显式使用完整 Chromium 158.0.8127.18，其他测试沿用锁定 Headless Shell；锁定完整 Chromium 159 尚未安装，本次未触发远端 CI。内联脚本 46094 字节、gzip 12400 字节，保持既有预算。
+
+Synced through b70e66e447e0095bb56ff4c5b9e724f4c8cb00b5（含本次阅读器模块化第四批）。

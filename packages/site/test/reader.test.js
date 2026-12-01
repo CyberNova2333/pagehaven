@@ -493,6 +493,40 @@ test('阅读器：定位到目录链接后，空格与方向键不改漫画页�
   assert.equal(r.current(), 1);
 });
 
+test('单页深链：订阅者重入新导航后，旧命令不得重新高亮旧气泡', () => {
+  const r = readerFixture({ mode: 'single', hash: '#p4b0' });
+  const api = r.reader.galleryReader;
+  api.showPage(1);
+  const observed = [];
+  const unsubscribe = api.subscribe((state) => {
+    observed.push([state.page, r.nodes.get('p4b0').classList.contains('hl')]);
+    unsubscribe();
+    api.showPage(2);
+  });
+  api.showBubble('#p4b0');
+  assert.deepEqual(observed, [[4, true]], '通知时画面和页码必须一致');
+  assert.equal(api.getState().page, 2);
+  assert.equal(r.progress().n, 2);
+  assert.equal(r.location.hash, '#p2');
+  assert.equal(r.nodes.get('p4b0').classList.contains('hl'), false);
+});
+
+test('增强双页：缓存返回后基础跨页立即与精确页码一致，不等待增强模块重载', () => {
+  const r = readerFixture({ mode: 'double', hash: '#p4', total: 6 });
+  const api = r.reader.galleryReader;
+  api.setEnhancement({ navigate() {} });
+  api.showPage(4);
+  assert.deepEqual(r.visible(), ['p4']);
+  r.window.fire('pagehide', { persisted: true });
+  api.setEnhancement(null); // 增强阅读器 suspend: deactivate({ refresh: false })
+  r.setExternalProgress({ n: 1 });
+  r.window.fire('pageshow', { persisted: true });
+  assert.deepEqual(r.visible(), ['p3', 'p4']);
+  assert.equal(api.getState().requestedPage, 4);
+  assert.equal(r.progress().n, 4);
+  assert.equal(r.location.hash, '#p4');
+});
+
 test('阅读器桥接：增强阅读器接管双页导航，偶数页不再归并且不发生二次翻页', () => {
   const r = readerFixture({ mode: 'double', total: 4 });
   const api = r.reader.galleryReader;
