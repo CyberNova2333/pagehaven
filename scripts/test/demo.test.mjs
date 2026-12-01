@@ -863,12 +863,14 @@ async function tallChapterFixture(t) {
     }, fraction);
     await waitForArt(fraction);
   }
-  function waitForArt(fraction, readingPage = page) {
-    return readingPage.waitForFunction((ratio) => {
+  function waitForArt(fraction, readingPage = page, captureProgress = false) {
+    return readingPage.waitForFunction(({ ratio, capture }) => {
       const doc = globalThis.document;
       const rect = doc.querySelector('#p2 img')?.getBoundingClientRect();
-      return rect && Math.abs(doc.querySelector('.topbar').getBoundingClientRect().bottom - rect.top - rect.height * ratio) < 2;
-    }, fraction);
+      if (!rect || Math.abs(doc.querySelector('.topbar').getBoundingClientRect().bottom - rect.top - rect.height * ratio) >= 2) return false;
+      // 在首次看到目标画面时读取快照，不等待存储更新才通过定位条件。
+      return capture ? { saved: JSON.parse(globalThis.localStorage.getItem('gallery:progress:beacon/v1/signal')) } : true;
+    }, { ratio: fraction, capture: captureProgress });
   }
   return { context, page, origin, chapter, scrollToArt, waitForArt };
 }
@@ -933,10 +935,13 @@ test('手机长条高图：刷新、后退和换宽度续读都回到图内停�
   const other = await context.newPage();
   await other.goto(origin + chapter + '#p1b0');
   await other.locator('#p1b0.hl').waitFor();
+  await other.waitForFunction(() => JSON.parse(globalThis.localStorage.getItem('gallery:progress:beacon/v1/signal'))?.n === 1);
   await other.close();
   await page.goBack();
-  await waitForArt(0.57);
+  const snapshot = await (await waitForArt(0.57, page, true)).jsonValue();
   await page.goto(origin);
+  assert.equal(snapshot.saved?.n, 2, '恢复画面时已保存第 2 页');
+  assert.ok(Math.abs(snapshot.saved.longOffset - 5700) <= 10, '恢复画面时已保存图内偏移');
   await page.setViewportSize({ width: 430, height: 780 });
   const featured = page.getByRole('link', { name: '继续阅读：晚潮' });
   assert.equal(await featured.getAttribute('href'), chapter + '?resume#p2');

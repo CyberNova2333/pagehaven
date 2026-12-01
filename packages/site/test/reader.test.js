@@ -158,6 +158,7 @@ function readerFixture({
     nodes, pages, reader, window, document, location, writes, scrolls, flush, flushFrame, key,
     current: () => Number(nodes.get('page-input').value),
     progress: () => JSON.parse(data.get('gallery:progress:sample/v/c')),
+    setExternalProgress(record) { data.set('gallery:progress:sample/v/c', JSON.stringify(record)); },
     visible: () => pages.filter((page) => page.classList.contains('current')).map((page) => page.id),
     click: (id) => nodes.get(id).fire('click'),
     changeMode(value) { settings.fire('change', { target: { name: 'reader-mode', value } }); },
@@ -599,13 +600,13 @@ test('长条：恢复保存页并滚动定位，全章图片仍保留 lazy', () 
   assert.deepEqual(r.visible(), ['p6']);
 });
 
-test('长条：短末页等页尾解析后恢复，期间的滚动和离开事件不能覆盖进度', () => {
+test('长条：短末页等页尾解析后恢复，刚看到目标就离开也按目标页续读', () => {
   const r = readerFixture({
-    mode: 'long', saved: 4, total: 4, readyState: 'loading',
+    mode: 'long', saved: 1, hash: '#p4', total: 4, readyState: 'loading',
     readerTop: 400, pageHeight: 520, pageGap: 20, viewportHeight: 844, documentHeight: 2640,
   });
   assert.equal(r.current(), 4);
-  assert.equal(r.progress().n, 4);
+  assert.equal(r.progress().n, 1);
   assert.deepEqual(r.scrolls, [], '不能按尚未解析完的文档高度定位');
   // 旧版此时会被 2640 - 844 的滚动上限截住，末页顶部 224px 超过判页标记 200px。
   r.window.scrollY = 2640 - 844;
@@ -614,14 +615,15 @@ test('长条：短末页等页尾解析后恢复，期间的滚动和离开事�
   r.window.fire('pagehide');
   r.flush();
   assert.equal(r.writes.length, 0);
-  assert.equal(r.progress().n, 4);
+  assert.equal(r.progress().n, 1);
 
   r.completeDocument(220);
   r.flushFrame();
   assert.deepEqual(r.scrolls, ['p4']);
   assert.equal(r.pages[3].getBoundingClientRect().top, 64, '完整文档允许正确定位最后一页');
   r.window.fire('pagehide');
-  assert.equal(r.writes.length, 0, '定位触发的滚动处理完前仍处于恢复阶段');
+  assert.equal(r.progress().n, 4, '首页续读应使用已经恢复的目标，哪怕读者在下一帧前离开');
+  assert.equal(r.writes.length, 1);
   r.flush();
   r.window.fire('scroll');
   r.flush();
@@ -629,6 +631,29 @@ test('长条：短末页等页尾解析后恢复，期间的滚动和离开事�
   assert.equal(r.progress().n, 4);
   assert.equal(r.writes.length, 1);
   assert.notEqual(r.location.hash, '#p3');
+});
+
+test('长条高图：恢复首帧覆盖其他标签的旧页并保留图内位置，立即切后台或离开不丢失', () => {
+  const r = readerFixture({
+    mode: 'long', saved: 2, savedOffset: 5700, search: '?resume', hash: '#p2', pageHeight: 5000,
+  });
+  // 读完恢复目标后，另一标签可能在首帧之前更新共享进度。
+  r.setExternalProgress({ n: 1 });
+  r.document.hidden = true;
+  r.document.fire('visibilitychange');
+  assert.equal(r.progress().n, 1);
+  assert.equal(r.writes.length, 0, '定位前不覆盖其他标签');
+
+  r.flushFrame();
+  assert.equal(r.pages[1].img.getBoundingClientRect().top, -2850, '恢复到第二页的 57%');
+  r.window.fire('pagehide');
+  assert.equal(r.progress().n, 2);
+  assert.equal(r.progress().longOffset, 5700);
+  assert.equal(r.writes.length, 1, '首帧写入后，恢复期间的离开事件不重复写入');
+  r.flush();
+  assert.equal(r.progress().n, 2);
+  assert.equal(r.progress().longOffset, 5700);
+  assert.equal(r.writes.length, 1);
 });
 
 test('长条：完整文档中末页仍无法置顶时按文末保留末页，用户滚回后正常保存', () => {

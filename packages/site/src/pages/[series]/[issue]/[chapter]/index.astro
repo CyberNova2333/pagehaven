@@ -770,7 +770,6 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
         if (activeImages.includes(event.target)) updatePageImages();
       }, true);
       function saveProgress(n, longOffset) {
-        if (restoringLong) return;
         try {
           localStorage.setItem(
             progressKey,
@@ -859,7 +858,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
           highlight(n, null);
           replacePageHash('#p' + n);
         }
-        saveProgress(n);
+        if (!restoringLong) saveProgress(n);
         updateProgress();
         updatePageImages();
         if (opts.scroll) {
@@ -908,6 +907,8 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
               }
             }
             highlight(n, b, longOffset === undefined);
+            // 目标已经可见，离开本页时首页就应能从这里续读。
+            saveProgress(n, longOffset);
             // 程序触发的 scroll 可能晚于定位到达；此帧内仍不得覆盖恢复目标。
             longRestoreFrame = window.requestAnimationFrame(function () {
               if (restoreId !== longRestoreId) return;
@@ -915,7 +916,6 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
               if (layoutWidth !== window.innerWidth) { start(); return; }
               longRestoreFrame = 0;
               restoringLong = false;
-              saveProgress(cur, longOffset);
               rememberLongView(bubbleInView());
               updateProgress();
             });
