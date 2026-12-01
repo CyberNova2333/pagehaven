@@ -113,7 +113,7 @@ CLI 成功后，脚本从所配 HTTPS 根地址读取本次随机文件，拒绝
 pnpm install --frozen-lockfile
 pnpm --dir docs-site install --frozen-lockfile
 pnpm run check
-pnpm exec playwright install --with-deps --only-shell chromium
+pnpm exec playwright install --with-deps chromium
 pnpm test
 pnpm run build
 ```

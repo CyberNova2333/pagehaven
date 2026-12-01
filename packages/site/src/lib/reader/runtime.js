@@ -10,6 +10,8 @@ import { loadReaderSettings, saveReaderSettings, createSettingsControls, isReade
 import { createTextCopy } from './text-copy.js';
 import { createReaderOverlays } from './overlays.js';
 import { bindNavigationControls, bindStageNavigation, bindFullscreenButton, bindReaderInput } from './input.js';
+import { createReaderProgress } from './progress.js';
+import { createLongRestoration } from './restoration.js';
 
 // 唯一阅读状态所有者：保留导航、恢复和持久化次序，输入及界面模块只发出命令。
 export function mountReader() {
@@ -21,7 +23,7 @@ export function mountReader() {
   var topbar = document.querySelector('.topbar');
 
   var key = reader.dataset.key;
-  var progressKey = 'gallery:progress:' + key;
+  const progress = createReaderProgress(reader.dataset);
   var curEl = document.getElementById('page-input');
   var longNumber = document.getElementById('long-page-number');
   var prevLink = document.getElementById('page-prev');
@@ -36,17 +38,23 @@ export function mountReader() {
   var lookaheadImages = [];
   var hl = null;
   var scrollFrame = 0;
-  var restoringLong = false;
   var longView = null;
-  var savedLongOffset = 0;
-  var longRestoreId = 0;
-  var longRestoreFrame = 0;
-  var longRestoreReady = null;
+  let suspended = false;
+  let resumeTarget = null;
+  const restoration = createLongRestoration({
+    prepare: (target) => show(target.n, { keepHash: true }),
+    position: positionLongPage,
+    commit: (target, pos) => commitLongPosition(target.n, pos, true),
+    settle() {
+      rememberLongView(bubbleInView());
+      updateProgress();
+    },
+  });
   var enhancement = null;
   var subscribers = [];
   const { settings, resumeInLongMode } = loadReaderSettings({
     resumeInLongMode: history.state?.pagehavenLongResume === key,
-    location, total, chapterUrl: reader.dataset.url, readSavedProgress,
+    location, total, chapterUrl: reader.dataset.url, readSavedProgress: progress.read,
   });
   const settingsControls = createSettingsControls(reader);
   const textCopy = createTextCopy(reader);
@@ -65,15 +73,20 @@ export function mountReader() {
       subscribers.push(fn);
       return function () { subscribers = subscribers.filter(function (item) { return item !== fn; }); };
     },
-    showPage: function (n) { show(n, {}); },
+    showPage: function (n) {
+      if (suspended) return;
+      if (settings.mode === 'long') jumpLongPage(n);
+      else show(n, { commit: true });
+    },
     showBubble: function (hash) {
+      if (suspended) return;
       if (enhancement) location.hash = hash;
       else {
         replacePageHash(hash);
         applyHash(false);
       }
     },
-    setEnhancement: function (adapter) { enhancement = adapter; overlays.syncImmersiveState(); },
+    setEnhancement: function (adapter) { enhancement = adapter; if (!suspended) overlays.syncImmersiveState(); },
     refresh: function () { applyHash(false); },
   };
 
@@ -154,7 +167,7 @@ export function mountReader() {
     return bubbleVisible(box, top, viewport?.height ?? window.innerHeight, topbar?.getBoundingClientRect().bottom ?? 0);
   }
   function updateLongPage() {
-    if (settings.mode !== 'long' || restoringLong) return;
+    if (settings.mode !== 'long' || suspended || restoration.isActive()) return;
     // 转屏后的旧像素坐标可能已落到另一页。先找回上帧的画面，再按新布局判页。
     if (longView && longView.width !== window.innerWidth && longView.n === cur && (window.visualViewport?.scale ?? 1) === 1) {
       if (longView.bubble && longView.bubble === hl) hl.scrollIntoView({ block: 'center', behavior: 'instant' });
@@ -166,6 +179,7 @@ export function mountReader() {
     // 台词仍在眼前时保留命中页，即使导航栏下方还能看到上一页。
     var visibleBubble = bubbleInView();
     if (!visibleBubble) updateLongPageNumber();
+    if (settings.mode !== 'long' || suspended || restoration.isActive()) return;
     return rememberLongView(visibleBubble);
   }
   function rememberLongView(visibleBubble) {
@@ -181,7 +195,7 @@ export function mountReader() {
       () => window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 1);
     if (n === cur) return;
     setCurrentPage(n);
-    saveProgress(n);
+    progress.commit(n);
     // 同一页内滚动保留检索气泡的深链，跨页后才更新 hash。
     var target = parseHash(location.hash);
     if (!target || target.n !== n) {
@@ -191,12 +205,15 @@ export function mountReader() {
     notify();
   }
   function onScroll() {
-    if (scrollFrame) return;
-    scrollFrame = window.requestAnimationFrame(function () {
+    if (scrollFrame || suspended) return;
+    const frame = window.requestAnimationFrame(() => {
+      if (scrollFrame !== frame) return;
       scrollFrame = 0;
+      if (suspended) return;
       updateLongPage();
       updateProgress();
     });
+    scrollFrame = frame;
   }
   function pageImage(page) { return page.querySelector('img'); }
   function setImagePriority(img, priority) {
@@ -224,56 +241,22 @@ export function mountReader() {
   reader.addEventListener('load', function (event) {
     if (activeImages.includes(event.target)) updatePageImages();
   }, true);
-  function saveProgress(n, longOffset) {
-    try {
-      localStorage.setItem(
-        progressKey,
-        JSON.stringify({
-          url: reader.dataset.url,
-          title: reader.dataset.title,
-          series: reader.dataset.series,
-          issue: reader.dataset.issue,
-          n: n,
-          longOffset: longOffset || undefined,
-          ts: Date.now(),
-        }),
-      );
-      savedLongOffset = longOffset || 0;
-    } catch {
-      /* 写不进去就算了 */
-    }
-  }
   // 以图高的万分比记录导航栏下方的画面，在不同宽度下仍能找到同一格。
   function longImagePosition(n) {
     var image = pageImage(pages[n - 1]).getBoundingClientRect();
     var top = topbar?.getBoundingClientRect().bottom ?? 0;
     return imagePosition(image, top, window.innerHeight);
   }
-  function checkpointLongPage() {
-    if (settings.mode !== 'long' || restoringLong) return;
-    var pos = updateLongPage();
-    var offset = longOffsetForPosition(pos);
-    if (offset !== savedLongOffset) saveProgress(cur, offset);
-    rememberLongCheckpoint(pos, offset);
+  function commitLongPosition(n, pos, force, reclaim = false) {
+    const bubble = hl ? { id: hl.id, outsideView: pos.height > pos.viewportHeight && !bubbleInView() } : null;
+    progress.commit(n, longOffsetForPosition(pos), { force, snapshot: true, bubble, reclaim });
   }
-  function rememberLongCheckpoint(pos, offset) {
-    var position = { n: cur, longOffset: offset };
-    // 同一标签能多次打开同一条台词。后退、前进使用各自历史条目的停留处。
-    var previous = history.state?.pagehavenBubble;
-    if (hl && previous?.visitId) {
-      position.visitId = previous.visitId;
-      if (pos.height > pos.viewportHeight && !bubbleInView()) position.bubble = hl.id;
-      if (previous.bubble !== position.bubble || (position.bubble && previous.longOffset !== offset)) {
-        try {
-          history.replaceState({ ...history.state, pagehavenBubble: position }, '');
-        } catch { /* 历史条目不可写时仍可按台词链接定位。 */ }
-      }
-    }
-    // 刷新可能在 pagehide 前就复制了历史条目，优先读取本标签最后保存的位置。
-    try {
-      var snapshot = JSON.stringify(position);
-      if (window.sessionStorage.getItem(progressKey) !== snapshot) window.sessionStorage.setItem(progressKey, snapshot);
-    } catch { /* 标签存储不可用时仍可从本机进度恢复。 */ }
+  function checkpointLongPage(reclaim = false) {
+    if (settings.mode !== 'long' || suspended || restoration.isActive()) return;
+    const pos = updateLongPage();
+    // 判页通知期间可能已经切换模式或发起另一恢复事务。
+    if (!pos || settings.mode !== 'long' || suspended || restoration.isActive()) return;
+    commitLongPosition(cur, pos, false, reclaim);
   }
   function setCurrentPage(n) {
     cur = n;
@@ -311,7 +294,7 @@ export function mountReader() {
       highlight(n, null);
       replacePageHash('#p' + n);
     }
-    if (!restoringLong) saveProgress(n);
+    if (opts.commit) progress.commit(n);
     updateProgress();
     updatePageImages();
     if (opts.scroll) {
@@ -332,89 +315,32 @@ export function mountReader() {
   }
   function cancelLongRestore() {
     longView = null;
-    longRestoreId++;
-    restoringLong = false;
-    if (longRestoreFrame) window.cancelAnimationFrame(longRestoreFrame);
-    if (longRestoreReady) document.removeEventListener('DOMContentLoaded', longRestoreReady);
-    longRestoreFrame = 0;
-    longRestoreReady = null;
+    restoration.cancel();
   }
   function restoreLongPage(n, b, scroll, longOffset) {
     cancelLongRestore();
-    var restoreId = longRestoreId;
-    restoringLong = true;
+    restoration.start({ n: clamp(n), b, scroll, longOffset });
+  }
+  function positionLongPage({ n, b, scroll, longOffset }, isCurrent) {
+    show(n, { keepHash: true, scroll });
+    if (!isCurrent()) return;
+    if (longOffset) {
+      const pos = longImagePosition(n);
+      if (pos.height > pos.viewportHeight) {
+        window.scrollBy({ top: pos.height * longOffset / 10000 - pos.offset, behavior: 'instant' });
+      }
+    }
+    highlight(n, b, longOffset === undefined);
+    // 首帧按定位后真实布局保存，不等待恢复事务稳定。
+    return longImagePosition(n);
+  }
+  function jumpLongPage(n) {
     n = clamp(n);
-    show(n, { keepHash: true });
-    // 内联脚本执行时页尾尚未解析。等完整文档布局后定位，避免短末页被旧滚动上限截住。
-    var start = function () {
-      longRestoreReady = null;
-      longRestoreFrame = window.requestAnimationFrame(function () {
-        if (restoreId !== longRestoreId) return;
-        var layoutWidth = window.innerWidth;
-        show(n, { keepHash: true, scroll: scroll });
-        if (longOffset) {
-          var pos = longImagePosition(n);
-          if (pos.height > pos.viewportHeight) {
-            var pixels = pos.height * longOffset / 10000;
-            window.scrollBy({ top: pixels - pos.offset, behavior: 'instant' });
-          }
-        }
-        highlight(n, b, longOffset === undefined);
-        // 气泡深链没有传入偏移；以完成定位后的实际画面为准，同帧保存本机及标签进度。
-        var position = longImagePosition(n);
-        var offset = longOffsetForPosition(position);
-        saveProgress(n, offset);
-        rememberLongCheckpoint(position, offset);
-        // 程序触发的 scroll 可能晚于定位到达；此帧内仍不得覆盖恢复目标。
-        longRestoreFrame = window.requestAnimationFrame(function () {
-          if (restoreId !== longRestoreId) return;
-          // 跳页或续读尚未就绪就转屏，仍用原目标在新宽度下定位。
-          if (layoutWidth !== window.innerWidth) { start(); return; }
-          longRestoreFrame = 0;
-          restoringLong = false;
-          rememberLongView(bubbleInView());
-          updateProgress();
-        });
-      });
-    };
-    if (document.readyState === 'loading') {
-      longRestoreReady = start;
-      document.addEventListener('DOMContentLoaded', start, { once: true });
-    } else start();
-  }
-  function readSavedProgress(useTabPosition) {
-    if (useTabPosition) {
-      try {
-        var tab = JSON.parse(window.sessionStorage.getItem(progressKey));
-        if (tab && Number.isSafeInteger(tab.n) && tab.n > 0) return tab;
-      } catch { /* 使用本机进度。 */ }
-    }
-    try {
-      var saved = JSON.parse(localStorage.getItem(progressKey));
-      if (saved && (saved.url === undefined || saved.url === reader.dataset.url)) return saved;
-    } catch { /* 坏记录忽略 */ }
-    return null;
-  }
-  function revisitedBubbleOffset(target, navType) {
-    var position = history.state?.pagehavenBubble;
-    if (!position?.visitId) {
-      // 在文档尚未完成定位时就能刷新。先标识这次访问，避免套用同一链接上次的标签快照。
-      try {
-        history.replaceState({ ...history.state, pagehavenBubble: { visitId: Math.random().toString(36) } }, '');
-      } catch { /* 不能写入历史时照常定位台词。 */ }
-      return;
-    }
-    if (navType !== 'reload' && navType !== 'back_forward') return;
-    if (navType === 'reload') {
-      try {
-        var tab = JSON.parse(window.sessionStorage.getItem(progressKey));
-        if (tab?.visitId === position.visitId) position = tab;
-      } catch { /* 标签存储不可用时使用历史条目。 */ }
-    }
-    if (position?.n === target.n && position.bubble === 'p' + target.n + 'b' + target.b &&
-        (position.longOffset === 0 || validLongOffset(position.longOffset))) return position.longOffset;
+    replacePageHash('#p' + n);
+    restoreLongPage(n, null, true);
   }
   function applyHash(scroll, initial) {
+    if (suspended) return;
     cancelLongRestore();
     var t = parseHash(location.hash);
     var resumeLink = initial && location.search === '?resume';
@@ -422,17 +348,17 @@ export function mountReader() {
     var navType = initial && window.performance?.getEntriesByType('navigation')[0]?.type;
     var revisit = navType === 'reload' || navType === 'back_forward';
     var resumeLong = settings.mode === 'long' && (resumeLink || revisit);
-    var saved = !t || (resumeLong && t.b === null) ? readSavedProgress(revisit && !resumeLink && settings.mode === 'long') : null;
+    var saved = !t || (resumeLong && t.b === null) ? progress.read(revisit && !resumeLink && settings.mode === 'long') : null;
     var resumed = clamp(saved?.n);
     var longOffset = saved?.n === resumed && (!t || t.n === resumed) && validLongOffset(saved.longOffset) ? saved.longOffset : 0;
     if (t) {
       if (settings.mode === 'long') {
         // 退役气泡或已不存在的页只定位页码；不能把旧气泡编号套到夹取后的另一页。
         var missingBubble = t.b !== null && (t.n !== clamp(t.n) || !document.getElementById('p' + t.n + 'b' + t.b));
-        var offset = missingBubble ? 0 : t.b === null ? longOffset : revisitedBubbleOffset(t, navType);
+        var offset = missingBubble ? 0 : t.b === null ? longOffset : progress.revisitedBubbleOffset(t, navType);
         restoreLongPage(t.n, missingBubble ? null : t.b, true, offset);
       } else {
-        show(t.n, { keepHash: true, scroll: scroll });
+        show(t.n, { keepHash: true, scroll: scroll, commit: true });
         highlight(t.n, t.b);
         if (!hl && spreadStart(cur) !== cur) revealPageStart(cur, true);
       }
@@ -440,7 +366,7 @@ export function mountReader() {
     }
     // 没有 hash：恢复本话的上次进度（首页「继续阅读」也靠这份记录）
     if (settings.mode === 'long') restoreLongPage(resumed, null, resumed > 1 || longOffset > 0, longOffset);
-    else show(resumed, { keepHash: true });
+    else show(resumed, { keepHash: true, commit: true });
     if (resumed > 1 && settings.mode !== 'long') {
       var tip = document.getElementById('resume-tip');
       if (!tip) {
@@ -455,7 +381,8 @@ export function mountReader() {
   }
   function turnToPage(n) {
     var previous = cur;
-    show(n);
+    if (settings.mode === 'long') { jumpLongPage(n); return; }
+    show(n, { commit: true });
     if (cur === previous || enhancement || settings.mode === 'long') return;
     revealPageStart(cur, spreadStart(previous) === spreadStart(cur));
   }
@@ -495,11 +422,7 @@ export function mountReader() {
   applyHash(false, true);
 
   bindNavigationControls(total, {
-    turnToPage, go,
-    jumpLongPage(n) {
-      replacePageHash('#p' + n);
-      restoreLongPage(n, null, true);
-    },
+    turnToPage, go, jumpLongPage,
   });
   overlays.bindFindControls();
   textCopy.bind();
@@ -534,9 +457,34 @@ export function mountReader() {
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) checkpointLongPage();
   });
-  window.addEventListener('pagehide', function () {
-    overlays.hideForPageExit();
+  window.addEventListener('pagehide', function (event) {
+    if (suspended) return;
     checkpointLongPage();
+    const interrupted = restoration.interrupt();
+    if (event.persisted && interrupted) {
+      if (interrupted.positioned) rememberLongView(bubbleInView());
+      else resumeTarget = interrupted.target;
+    }
+    suspended = true;
+    if (scrollFrame) window.cancelAnimationFrame(scrollFrame);
+    scrollFrame = 0;
+    overlays.hideForPageExit();
+    textCopy.hide();
+    resetInput();
   });
-  bindReaderInput(reader, { getMode: () => settings.mode, isEnhanced, go, goPhysical, overlays, textCopy });
+  window.addEventListener('pageshow', function (event) {
+    if (!event.persisted || !suspended) return;
+    suspended = false;
+    overlays.restoreAfterPageShow();
+    if (resumeTarget) {
+      const { n, b, scroll, longOffset } = resumeTarget;
+      resumeTarget = null;
+      restoreLongPage(n, b, scroll, longOffset);
+    } else {
+      // BFCache 恢复的是本标签的画面，不从其他标签共享的进度重新选页。
+      checkpointLongPage(true);
+      updateProgress();
+    }
+  });
+  const resetInput = bindReaderInput(reader, { getMode: () => settings.mode, isEnhanced, go, goPhysical, overlays, textCopy });
 }

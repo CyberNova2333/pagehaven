@@ -81,7 +81,7 @@ LGPL 的 `sharp` 条目，都会被拦下。
 > 别用 `pnpm install --frozen-lockfile --omit=optional` 代替这一步：`rolldown` 的原生 binding 也是可选依赖，
 > 一起砍掉之后构建直接挂在 `Cannot find native binding`（wasm 兜底包默认没装）。
 
-完整测试用 Playwright 启动 Chromium，验证本地样本站中的台词定位与续读。安装依赖后首次运行 `pnpm exec playwright install --with-deps --only-shell chromium`。Playwright 只在测试进程运行。
+完整测试用 Playwright 启动 Chromium，验证本地样本站中的台词定位与续读。安装依赖后首次运行 `pnpm exec playwright install --with-deps chromium`。Playwright 只在测试进程运行。常规回归使用 Headless Shell，真实 BFCache 回归使用完整 Chromium（不能用重载代替缓存命中）。本地诊断可显式指定 `PAGEHAVEN_TEST_BFCACHE_CHROMIUM` 为另一个完整 Chromium 可执行文件，测试会记录实际版本；CI 默认使用 Playwright 锁定版本，不设置此覆盖。
 
 新增依赖时按这条自查：
 

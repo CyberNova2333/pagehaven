@@ -28,7 +28,7 @@
 ```sh
 pnpm install --frozen-lockfile
 pnpm --dir docs-site install --frozen-lockfile
-pnpm exec playwright install --with-deps --only-shell chromium
+pnpm exec playwright install --with-deps chromium
 pnpm run build
 pnpm run check
 pnpm test

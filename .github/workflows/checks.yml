@@ -60,7 +60,7 @@ jobs:
       - name: pnpm run check（预算守卫 + 配置同步 + lint）
         run: pnpm run check
       - name: 安装浏览器回归所用的 Chromium
-        run: pnpm exec playwright install --with-deps --only-shell chromium
+        run: pnpm exec playwright install --with-deps chromium
       - name: pnpm test
         run: pnpm test
       - name: pnpm run build（全量静态构建，dry-run）

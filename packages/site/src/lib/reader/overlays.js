@@ -175,7 +175,18 @@ export function createReaderOverlays(reader, {
     setHudBottom(hudPinned);
   }
   function hideForPageExit() {
+    if (hudTopTimer) cancel(hudTopTimer);
+    if (hudBottomTimer) cancel(hudBottomTimer);
+    hudTopTimer = hudBottomTimer = 0;
     if (bodyEl) bodyEl.classList.remove('reader-immersive', 'hud-top-open', 'hud-bottom-open', 'hud-left-open', 'hud-right-open', 'hud-bookmarks-open');
+  }
+  function restoreAfterPageShow() {
+    syncImmersiveState();
+    if (isImmersiveViewport()) {
+      if (bookmarksPopoverOpen) setBookmarksPopover(true);
+      if (hudPinned) setHudTop(true);
+      if (hudPinned || hasOpenOverlay()) setHudBottom(true);
+    }
   }
 
   function bindFindControls() {
@@ -285,7 +296,7 @@ export function createReaderOverlays(reader, {
 
   return {
     syncImmersiveState, syncHudMetrics, isImmersiveViewport, hasOpenOverlay,
-    closeAll, closeOnEscape, openFind, toggleToc, togglePinnedHud, hideForPageExit,
+    closeAll, closeOnEscape, openFind, toggleToc, togglePinnedHud, hideForPageExit, restoreAfterPageShow,
     bindFindControls, bindPanelControls, bindHud,
   };
 }

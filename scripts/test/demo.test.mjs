@@ -879,7 +879,7 @@ test('手机长条书签：在当前画面收藏，滚动后仍将备注保存�
   assert.equal(await page.locator('[data-bookmark-toggle]').getAttribute('aria-pressed'), 'true');
 });
 
-async function tallChapterFixture(t) {
+async function tallChapterFixture(t, { useBackForwardCache = false } = {}) {
   const dataDir = await mkdtemp(join(tmpdir(), 'pagehaven-tall-pages-'));
   t.after(() => rm(dataDir, { recursive: true, force: true }));
   await cp(new URL('../demo/data/', import.meta.url), dataDir, { recursive: true });
@@ -887,7 +887,12 @@ async function tallChapterFixture(t) {
   await writeFile(meta, (await readFile(meta, 'utf8')).replaceAll('"h": 1080', '"h": 12800'));
   const demo = await startDemo({ port: 0, dataDir });
   t.after(demo.close);
-  const browser = await chromium.launch({ args: ['--disable-features=BackForwardCache'] });
+  const browser = await chromium.launch(useBackForwardCache
+    ? { ...(process.env.PAGEHAVEN_TEST_BFCACHE_CHROMIUM
+      ? { executablePath: process.env.PAGEHAVEN_TEST_BFCACHE_CHROMIUM }
+      : { channel: 'chromium' }),
+      ignoreDefaultArgs: ['--disable-back-forward-cache'], args: ['--enable-features=BackForwardCache'] }
+    : { args: ['--disable-features=BackForwardCache'] });
   t.after(() => browser.close());
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const page = await context.newPage();
@@ -1069,6 +1074,50 @@ test('从台词接着读长图：刷新和前进后退恢复各次停留处，�
   await page.goto(target, { waitUntil: 'commit' });
   await page.waitForFunction(() => globalThis.performance.getEntriesByType('navigation')[0]?.type === 'reload');
   await atBubble();
+});
+
+test('长条真实 BFCache：缓存返回保留标签画面与进度，立即离开仍可续读', { timeout: 90_000 }, async (t) => {
+  const { page, origin, chapter, scrollToArt, waitForArt } = await tallChapterFixture(t, { useBackForwardCache: true });
+  t.diagnostic('BFCache Chromium: ' + page.context().browser().version());
+  const target = origin + chapter + '#p2b0';
+  await page.goto(target);
+  await page.locator('#p2b0.hl').waitFor();
+  await scrollToArt(0.57);
+  const probe = await page.evaluate(() => {
+    const id = String(Math.random());
+    globalThis.readerCacheProbe = { id, restored: false, hidden: false };
+    globalThis.addEventListener('pagehide', (event) => { globalThis.readerCacheProbe.hidden = event.persisted; });
+    globalThis.addEventListener('pageshow', (event) => { globalThis.readerCacheProbe.restored = event.persisted; });
+    return id;
+  });
+  await page.goto(origin);
+  await page.evaluate(() => {
+    globalThis.localStorage.setItem('gallery:progress:beacon/v1/signal', JSON.stringify({
+      url: '/beacon/v1/signal/', n: 1, ts: Date.now(),
+    }));
+  });
+  const cdp = await page.context().newCDPSession(page);
+  const cacheFailures = [];
+  await cdp.send('Page.enable');
+  cdp.on('Page.backForwardCacheNotUsed', (event) => cacheFailures.push(event));
+  // BFCache 恢复不重新触发 load，按 commit 等待并核对真实 pageshow。
+  await page.goBack({ waitUntil: 'commit' });
+  const actual = await page.evaluate(() => globalThis.readerCacheProbe ?? null);
+  if (!actual) {
+    const timing = await page.evaluate(() => globalThis.performance.getEntriesByType('navigation')[0]?.notRestoredReasons?.toJSON());
+    t.diagnostic(JSON.stringify({ cacheFailures, timing }));
+  }
+  await cdp.detach();
+  assert.deepEqual(actual, { id: probe, restored: true, hidden: true }, '必须真实命中 BFCache，不能把重新加载当作通过');
+  const snapshot = await (await waitForArt(0.57, page, true)).jsonValue();
+  assert.equal(snapshot.saved.n, 2);
+  assert.ok(Math.abs(snapshot.saved.longOffset - 5700) <= 10);
+  assert.equal(page.url(), target);
+  await page.goto(origin);
+  const resume = page.locator('#continue-list a');
+  assert.equal(await resume.getAttribute('href'), chapter + '?resume#p2');
+  await resume.tap();
+  await waitForArt(0.57);
 });
 
 test('parseByteRange：解析标准单段字节区间并拒绝越界与非法头', () => {

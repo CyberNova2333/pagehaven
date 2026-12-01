@@ -16,6 +16,8 @@ export function bundleReaderRuntime() {
     bundle: true,
     platform: 'browser',
     format: 'iife',
+    // 模块边界增加了接线代码；只压缩生成物空白，保持既定内联预算。
+    minifyWhitespace: true,
     target: 'es2020',
     write: false,
     metafile: true,

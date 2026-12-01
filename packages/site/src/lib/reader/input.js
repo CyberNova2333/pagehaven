@@ -154,4 +154,5 @@ export function bindReaderInput(reader, { getMode, isEnhanced, go, goPhysical, o
       reader.classList.toggle('show-text', toggle.checked);
     });
   }
+  return () => { swipeStart = null; };
 }

@@ -116,6 +116,8 @@ function readerFixture({
   window.innerHeight = viewportHeight;
   window.scrollY = 0;
   window.getSelection = () => null;
+  const tabData = new Map();
+  window.sessionStorage = { getItem: (key) => tabData.get(key) ?? null, setItem: (key, value) => tabData.set(key, value) };
   window.requestAnimationFrame = (callback) => { frames.set(++frameId, callback); return frameId; };
   window.cancelAnimationFrame = (id) => frames.delete(id);
   function scrollTo(top) {
@@ -157,6 +159,7 @@ function readerFixture({
     nodes, pages, reader, window, document, location, writes, scrolls, flush, flushFrame, key,
     current: () => Number(nodes.get('page-input').value),
     progress: () => JSON.parse(data.get('gallery:progress:sample/v/c')),
+    tabProgress: () => JSON.parse(tabData.get('gallery:progress:sample/v/c') ?? 'null'),
     setExternalProgress(record) { data.set('gallery:progress:sample/v/c', JSON.stringify(record)); },
     visible: () => pages.filter((page) => page.classList.contains('current')).map((page) => page.id),
     click: (id) => nodes.get(id).fire('click'),
@@ -611,18 +614,20 @@ test('长条：短末页等页尾解析后恢复，刚看到目标就离开也�
   r.window.scrollY = 2640 - 844;
   assert.equal(r.pages[3].getBoundingClientRect().top, 224);
   r.window.fire('scroll');
-  r.window.fire('pagehide');
+  r.window.fire('pagehide', { persisted: true });
   r.flush();
   assert.equal(r.writes.length, 0);
   assert.equal(r.progress().n, 1);
 
+  r.window.fire('pageshow', { persisted: true });
   r.completeDocument(220);
   r.flushFrame();
   assert.deepEqual(r.scrolls, ['p4']);
   assert.equal(r.pages[3].getBoundingClientRect().top, 64, '完整文档允许正确定位最后一页');
-  r.window.fire('pagehide');
+  r.window.fire('pagehide', { persisted: true });
   assert.equal(r.progress().n, 4, '首页续读应使用已经恢复的目标，哪怕读者在下一帧前离开');
   assert.equal(r.writes.length, 1);
+  r.window.fire('pageshow', { persisted: true });
   r.flush();
   r.window.fire('scroll');
   r.flush();
@@ -719,6 +724,54 @@ test('长条：解析期间更新深链只恢复最新目标', () => {
   assert.equal(r.progress().n, 2);
 });
 
+test('长条：首帧通知期间订阅者请求新页，旧定位不得写入或继续滚动', () => {
+  const r = readerFixture({ mode: 'long', hash: '#p4', saved: 1 });
+  const api = r.reader.galleryReader;
+  const unsubscribe = api.subscribe(() => {
+    unsubscribe();
+    api.showPage(2);
+  });
+  r.flushFrame();
+  assert.equal(r.writes.length, 0, '旧目标首帧已被取消，新的目标尚未定位');
+  r.flush();
+  assert.equal(r.progress().n, 2);
+  assert.equal(r.location.hash, '#p2');
+  assert.equal(r.current(), 2);
+  assert.deepEqual(r.writes.map(({ value }) => JSON.parse(value).n), [2]);
+});
+
+test('长条：BFCache 返回保留本标签的画面，覆盖其他标签旧进度且不重复绑定输入', () => {
+  const r = readerFixture({ mode: 'long', saved: 2, savedOffset: 5700, search: '?resume', hash: '#p2', pageHeight: 5000 });
+  r.flushFrame();
+  assert.equal(r.tabProgress().longOffset, 5700);
+  r.window.fire('pagehide', { persisted: true });
+  r.setExternalProgress({ n: 1 });
+  r.flush();
+  assert.equal(r.progress().n, 1, '挂起状态不得继续写进度');
+  r.window.fire('pageshow', { persisted: true });
+  assert.equal(r.progress().n, 2);
+  assert.equal(r.progress().longOffset, 5700);
+  assert.equal(r.tabProgress().longOffset, 5700);
+  const writes = r.writes.length;
+  r.window.fire('pageshow', { persisted: true });
+  r.flush();
+  assert.equal(r.writes.length, writes, '重复 pageshow 不重复提交');
+  r.scrollToPage(3);
+  assert.equal(r.current(), 3);
+  assert.equal(r.progress().n, 3);
+});
+
+test('长条：非缓存离开取消尚未定位的事务，迟到的解析与滚动不写进度', () => {
+  const r = readerFixture({ mode: 'long', saved: 1, hash: '#p4', readyState: 'loading' });
+  r.window.fire('pagehide', { persisted: false });
+  r.completeDocument(220);
+  r.window.fire('scroll');
+  r.flush();
+  assert.equal(r.writes.length, 0);
+  assert.deepEqual(r.scrolls, []);
+  assert.equal(r.progress().n, 1);
+});
+
 test('长条：恢复前切换单页会取消待执行定位，单页不等待文档解析', () => {
   const r = readerFixture({ mode: 'long', saved: 4, readyState: 'loading' });
   r.changeMode('single');
@@ -783,8 +836,9 @@ test('长条：离开页面前保存尚未执行下一帧的滚动，文末记�
   r.flush();
   r.window.scrollY = 4100;
   r.window.fire('scroll');
-  r.window.fire('pagehide');
+  r.window.fire('pagehide', { persisted: true });
   assert.equal(r.progress().n, 5);
+  r.window.fire('pageshow', { persisted: true });
   r.window.scrollY = 5400;
   r.window.fire('scroll');
   r.flush();
@@ -800,10 +854,12 @@ test('长条高图在切到后台时记录图内位置，同一位置离开只�
   r.document.fire('visibilitychange');
   assert.equal(r.progress().longOffset, 6000);
   const writes = r.writes.length;
-  r.window.fire('pagehide');
+  r.window.fire('pagehide', { persisted: true });
   assert.equal(r.writes.length, writes);
+  r.window.fire('pageshow', { persisted: true });
+  r.document.hidden = false;
   r.scrollTo(0);
-  r.window.fire('pagehide');
+  r.window.fire('pagehide', { persisted: true });
   assert.equal(r.progress().longOffset, undefined);
 });
 

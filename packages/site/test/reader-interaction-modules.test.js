@@ -45,12 +45,12 @@ function fixture(ids) {
 
 function copyFixture(options = {}) {
   const f = fixture(['text-copy-popover', 'text-copy-preview', 'text-copy-btn', 'text-copy-link', 'text-copy-manual', 'text-copy-close']);
-  const timeouts = [];
+  const timeouts = [], cancelled = [];
   const copy = createTextCopy(f.reader, { doc: f.doc, win: f.win, getOrigin: () => 'https://example.test',
-    schedule: (fn) => timeouts.push(fn), ...options });
+    schedule: (fn) => timeouts.push(fn), cancel: (id) => cancelled.push(id), ...options });
   copy.bind();
   const box = (id, textContent) => ({ ...element(id), textContent });
-  return { ...f, copy, box, timeouts, preview: f.get('text-copy-preview'), link: f.get('text-copy-link'),
+  return { ...f, copy, box, timeouts, cancelled, preview: f.get('text-copy-preview'), link: f.get('text-copy-link'),
     button: f.get('text-copy-btn'), manual: f.get('text-copy-manual') };
 }
 
@@ -83,6 +83,7 @@ test('复制模块：迟到的剪贴板失败不能覆盖新气泡，旧成功�
   f.link.fire('click');
   await settle();
   oldTimer();
+  assert.deepEqual(f.cancelled, [1]);
   assert.equal(f.link.textContent, '链接已复制');
   assert.deepEqual(writes, [
     'https://example.test/sample/v/c/#p1b0',
@@ -90,6 +91,7 @@ test('复制模块：迟到的剪贴板失败不能覆盖新气泡，旧成功�
     'https://example.test/sample/v/c/#p1b0',
   ]);
   f.copy.hide();
+  assert.deepEqual(f.cancelled, [1, 2]);
   assert.equal(f.copy.isOpen(), false);
   assert.equal(a.classList.contains('copy-active'), false);
 });

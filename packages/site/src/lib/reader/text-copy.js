@@ -6,6 +6,7 @@ export function createTextCopy(reader, {
   getClipboard = () => navigator.clipboard,
   getOrigin = () => location.origin,
   schedule = (callback, delay) => setTimeout(callback, delay),
+  cancel = (timer) => clearTimeout(timer),
 } = {}) {
   var copyPopover = doc.getElementById('text-copy-popover');
   var copyPreview = doc.getElementById('text-copy-preview');
@@ -14,12 +15,18 @@ export function createTextCopy(reader, {
   var copyManual = doc.getElementById('text-copy-manual');
   var copyClose = doc.getElementById('text-copy-close');
   var copyRevision = 0;
+  let feedbackTimer = 0;
+  function invalidateCopy() {
+    if (feedbackTimer) cancel(feedbackTimer);
+    feedbackTimer = 0;
+    return ++copyRevision;
+  }
   var copyAnchor = null;
   var copyCurrentText = '';
   var copyActiveBox = null;
 
   function hide() {
-    copyRevision++;
+    invalidateCopy();
     if (copyPopover) copyPopover.hidden = true;
     if (copyActiveBox) {
       copyActiveBox.classList.remove('copy-active');
@@ -29,7 +36,7 @@ export function createTextCopy(reader, {
   }
   function show(text, anchorRect, boxEl) {
     if (!copyPopover || !copyPreview || !text) return;
-    copyRevision++;
+    invalidateCopy();
     var sel = win.getSelection();
     if (boxEl && sel && !sel.isCollapsed && (!boxEl.contains(sel.anchorNode) || !boxEl.contains(sel.focusNode))) boxEl = null;
     if (copyActiveBox && copyActiveBox !== boxEl) copyActiveBox.classList.remove('copy-active');
@@ -72,7 +79,7 @@ export function createTextCopy(reader, {
     if (copyBtn && copyLink) {
       async function copyFromPopover(button, payload) {
         if (!payload) return;
-        var revision = ++copyRevision;
+        var revision = invalidateCopy();
         var isLink = button === copyLink;
         var copied = false;
         try {
@@ -101,8 +108,10 @@ export function createTextCopy(reader, {
         copyBtn.textContent = '复制文字';
         if (copied) {
           button.textContent = isLink ? '链接已复制' : '已复制 ✓';
-          schedule(function () {
-            if (revision === copyRevision) button.textContent = isLink ? '复制台词链接' : '复制文字';
+          feedbackTimer = schedule(function () {
+            if (revision !== copyRevision) return;
+            feedbackTimer = 0;
+            button.textContent = isLink ? '复制台词链接' : '复制文字';
           }, 1500);
         } else {
           button.textContent = isLink ? '请手动复制链接' : '请手动复制文字';
