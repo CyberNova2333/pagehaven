@@ -96,6 +96,8 @@ R2 写入凭据仅存于 CI 密钥中用于发布，所有公开 WebP 图片与�
 
 ## 许可与致谢
 
+**文档的独立授权：** 由 CyberNova 原创并享有相应许可权、纳入官方文档站的文档内容，在保留原有效许可的同时，另行依据 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) 授权，计划通过 [统一文档站](https://docs.cbnv.me/pagehaven/) 集中发布。此项非排他性授权不扩展至软件代码、第三方材料或单独授权资产，不撤销或限制既有许可；授权范围与贡献要求见 [ASSETS_LICENSES.md](ASSETS_LICENSES.md) 和 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
 本项目采用 [AGPL-3.0-only](LICENSE) 开源许可发布；构建配置已显式剔除 `astro>sharp`（LGPL libvips），零额外原生图像依赖，字体及许可声明随 `packages/site/public/licenses/` 一并分发。
 
 核心技术依赖及致谢：[Astro](https://astro.build/)、[SQLite Wasm](https://sqlite.org/wasm)、[opencc-js](https://github.com/nk2028/opencc-js)、[@yui540/comimi](https://github.com/yui540/comimi)、[Anime.js](https://animejs.com/) 与 [VitePress](https://vitepress.dev/)。

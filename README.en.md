@@ -96,6 +96,8 @@ No. `ingest:ocr` generates draft JSON and review HTML only; manually reviewed fi
 
 ## License & Acknowledgements
 
+**Separate documentation licensing:** Original documentation content included in the official documentation site for which CyberNova holds the necessary rights is additionally licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), for publication through the planned [central documentation site](https://docs.cbnv.me/pagehaven/). This non-exclusive grant does not extend to software code, third-party materials, or separately licensed assets and does not revoke or restrict any existing license. See [ASSETS_LICENSES.md](ASSETS_LICENSES.md) and [CONTRIBUTING.md](CONTRIBUTING.md) for scope and contribution requirements.
+
 Licensed under [AGPL-3.0-only](LICENSE). Workspace overrides explicitly drop optional `astro>sharp` (LGPL libvips) via Astro's noop image service, and bundled fonts/licenses live in `packages/site/public/licenses/`.
 
 Built with [Astro](https://astro.build/), [SQLite Wasm](https://sqlite.org/wasm), [opencc-js](https://github.com/nk2028/opencc-js), [@yui540/comimi](https://github.com/yui540/comimi), [Anime.js](https://animejs.com/), and [VitePress](https://vitepress.dev/).
