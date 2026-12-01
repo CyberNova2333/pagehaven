@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <a href="https://docs.cbnv.me/pagehaven/">在线文档站</a> · <a href="#快速开始">快速开始</a> · <a href="#选型与边界-faq">选型与边界 FAQ</a> · <a href="#阅读路径导航">阅读路径</a> · <a href="#许可与致谢">许可协议</a>
+  <a href="https://docs.cbnv.me/pagehaven/">在线文档站</a> · <a href="https://pagehaven.cbnv.me/">在线体验</a> · <a href="#快速开始">快速开始</a> · <a href="#选型与边界-faq">选型与边界 FAQ</a> · <a href="#阅读路径导航">阅读路径</a> · <a href="#许可与致谢">许可协议</a>
 </p>
 
 页间（Pagehaven）是一套面向连载与归档的**纯静态漫画库、多模式阅读器与浏览器端台词检索引擎**（AGPL-3.0）；它以静态 HTML 产物、外部私有对象存储与边缘 CDN 协同运行，**明确不提供用户系统、评论区、服务端渲染或在线后台上传**。

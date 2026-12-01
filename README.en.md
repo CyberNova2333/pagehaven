@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <a href="https://docs.cbnv.me/pagehaven/en/">Docs Site</a> · <a href="#quick-start">Quick Start</a> · <a href="#pre-adoption-faq">Pre-Adoption FAQ</a> · <a href="#reading-paths">Reading Paths</a> · <a href="#license--acknowledgements">License &amp; Acknowledgements</a>
+  <a href="https://docs.cbnv.me/pagehaven/en/">Docs Site</a> · <a href="https://pagehaven.cbnv.me/">Try Online</a> · <a href="#quick-start">Quick Start</a> · <a href="#pre-adoption-faq">Pre-Adoption FAQ</a> · <a href="#reading-paths">Reading Paths</a> · <a href="#license--acknowledgements">License &amp; Acknowledgements</a>
 </p>
 
 Pagehaven is a **pure-static comic archive, multi-mode reader, and browser-side dialogue search engine** (AGPL-3.0) backed by external private object storage and edge CDNs; it intentionally omits user accounts, comments, SSR servers, and online admin uploads.
