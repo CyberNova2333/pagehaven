@@ -19,12 +19,13 @@ export async function buildAstro({ work = BUILD_WORK_DIR, generated = SITE_GENER
       for (const file of ['package.json', 'tsconfig.json', 'astro.config.mjs']) {
         await cp(join(SITE_DIR, file), join(root, file));
       }
+      await cp(join(SITE_DIR, 'build'), join(root, 'build'), { recursive: true });
       const source = join(SITE_DIR, 'src');
       await cp(source, join(root, 'src'), { recursive: true, filter: (path) => path !== join(source, 'generated') });
       await symlink(generated, join(root, 'src', 'generated'), 'junction');
       await symlink(join(SITE_DIR, 'public'), join(root, 'public'), 'junction');
-      const { dependencies } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
-      for (const dep of Object.keys(dependencies)) {
+      const { dependencies, devDependencies } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
+      for (const dep of Object.keys({ ...dependencies, ...devDependencies })) {
         const dest = join(root, 'node_modules', dep);
         await mkdir(dirname(dest), { recursive: true });
         await symlink(join(SITE_DIR, 'node_modules', dep), dest, 'junction');

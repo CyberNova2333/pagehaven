@@ -26,7 +26,7 @@ export default [
   js.configs.recommended,
   {
     // 构建期脚本与测试：跑在 Node 上
-    files: ['scripts/**/*.mjs', 'eslint.config.js', 'packages/*/test/**/*.js', 'packages/*/astro.config.mjs'],
+    files: ['scripts/**/*.mjs', 'eslint.config.js', 'packages/*/test/**/*.js', 'packages/*/astro.config.mjs', 'packages/site/build/**/*.mjs'],
     languageOptions: { ecmaVersion: 'latest', sourceType: 'module', globals: { ...globals.node } },
   },
   {

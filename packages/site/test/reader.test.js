@@ -2,12 +2,11 @@
 // CSS 排版由浏览器验收，下面专门守住多页交互，避免单页内容掩盖回归。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { bundleReaderRuntime } from '../build/reader-runtime.mjs';
 import { runInNewContext } from 'node:vm';
 
-const source = readFileSync(new URL('../src/pages/[series]/[issue]/[chapter]/index.astro', import.meta.url), 'utf8');
-const script = /<script is:inline>\s*([\s\S]*?)<\/script>/.exec(source)?.[1];
-assert.ok(script, '阅读器内联脚本必须存在');
+const { code: script } = bundleReaderRuntime();
+assert.ok(script, '阅读器同步打包产物必须存在');
 
 function readerFixture({
   mode = 'single', dir = 'ltr', saved = 1, savedUrl, savedOffset, hash = '', search = '', total = 6,

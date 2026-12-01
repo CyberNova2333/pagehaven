@@ -22,6 +22,45 @@ test('关闭本地预览会释放浏览器预连接，重复关闭可等待同�
   await Promise.all([closing, disconnected]);
 });
 
+test('阅读器同步入口：延迟加载增强模块时仍能首次定位和建立桥接', { timeout: 60_000 }, async (t) => {
+  const demo = await startDemo({ port: 0 });
+  t.after(demo.close);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  let blocked = 0;
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  await page.route(/\/_astro\/[^?]+\.js(?:\?.*)?$/, async (route) => {
+    blocked++;
+    await gate;
+    await route.continue();
+  });
+  try {
+    const origin = 'http://127.0.0.1:' + demo.port;
+    await page.goto(origin + '/beacon/v1/signal/#p2b0', { waitUntil: 'commit' });
+    await page.waitForFunction(() => globalThis.document.getElementById('reader')?.galleryReader?.getState().page === 2);
+    assert.ok(blocked > 0, '必须实际延迟站点模块请求');
+    const state = await page.evaluate(() => {
+      const doc = globalThis.document;
+      return {
+        readyState: doc.readyState,
+        bridge: Object.keys(doc.getElementById('reader').galleryReader).sort(),
+        pages: [...doc.querySelectorAll('.page.current')].map((p) => p.id),
+        bubble: doc.querySelector('.box.hl')?.id,
+      };
+    });
+    assert.notEqual(state.readyState, 'complete');
+    assert.deepEqual(state.bridge, ['getState', 'refresh', 'setEnhancement', 'showBubble', 'showPage', 'subscribe']);
+    assert.deepEqual(state.pages, ['p2']);
+    assert.equal(state.bubble, 'p2b0');
+  } finally {
+    release();
+  }
+  await page.waitForLoadState('load');
+  assert.equal(await page.locator('.page.current').getAttribute('id'), 'p2');
+});
+
 test('本地样本站：手机视口从台词跳到气泡，翻页后由首页续读', { timeout: 120_000 }, async (t) => {
   const demo = await startDemo({ port: 0 });
   t.after(demo.close);

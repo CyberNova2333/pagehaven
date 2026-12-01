@@ -14,5 +14,8 @@
     "@yui540/comimi": "0.26.0",
     "animejs": "4.5.0",
     "astro": "7.4.12"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
   }
 }

@@ -9,6 +9,8 @@ import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { buildAstro } from '../lib/astro-build.mjs';
+import { bundleReaderRuntime } from '../../packages/site/build/reader-runtime.mjs';
+import { gzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { dirname, extname, basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -242,6 +244,14 @@ test('站点构建：样本数据 → 每话一 HTML + 索引分片 + sitemap，
     // 上一话 / 下一话：c001 是第一话，只有下一话
     assert.ok(html.includes('rel="next" href="/sample/vol01/c002/#p1"'), '下一话从第一页开始');
     assert.ok(!html.includes('rel="prev"'), '第一话不该有上一话');
+    // 真实产物必须内联同一份同步运行时；不能改成延迟加载模块或增加每话脚本。
+    const bootstrap = [...html.matchAll(/<script\b(?=[^>]*\bid="reader-bootstrap")[^>]*>([\s\S]*?)<\/script>/g)];
+    assert.equal(bootstrap.length, 1, '每话只能有一个同步阅读器入口');
+    assert.doesNotMatch(bootstrap[0][0].slice(0, bootstrap[0][0].indexOf('>')), /\b(?:src|type|async|defer)\b/);
+    assert.equal(bootstrap[0][1].trim(), bundleReaderRuntime().code.trim(), '单测与隔离 Astro 构建执行相同源码产物');
+    assert.ok(html.indexOf(bootstrap[0][0]) > html.indexOf('id="p3"'), '同步入口在全部漫画 DOM 后执行');
+    assert.ok(Buffer.byteLength(bootstrap[0][1]) <= 56 * 1024, '内联核心原始字节预算');
+    assert.ok(gzipSync(bootstrap[0][1]).length <= 14 * 1024, '内联核心 gzip 字节预算');
     // 翻页脚本：#p<n> 与 #p<n>b<i> 解析、replaceState、键盘
     assert.ok(html.includes('#p(\\d+)(?:b(\\d+))?'), 'hash 解析正则');
     assert.ok(html.includes('replaceState'));

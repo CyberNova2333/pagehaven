@@ -2,6 +2,7 @@
 // This file is part of Pagehaven · 页间 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // Astro 配置。站点域名等全部来自 site.config.yaml（经 build:config 生成的 JSON），这里不写死任何值。
 import { defineConfig } from 'astro/config';
+import { readerRuntimePlugin } from './build/reader-runtime.mjs';
 import siteConfig from './src/generated/site-config.json' with { type: 'json' };
 
 export default defineConfig({
@@ -15,6 +16,7 @@ export default defineConfig({
   // dist 在仓库根：check 守卫、三套 deploy 都只认这一个目录
   outDir: '../../dist',
   vite: {
+    plugins: [readerRuntimePlugin()],
     // 关闭分块检索时，浏览器入口的依赖图里不包含专用 Worker。
     resolve: {
       alias: {
