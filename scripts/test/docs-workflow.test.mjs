@@ -32,40 +32,22 @@ test('检查流水线：文档安装、moderate 审计与统一测试不能漏�
   }
 });
 
-test('文档 Pages：只能由手动事件触发发布，且按作业最小权限隔离', () => {
-  assert.deepEqual(Object.keys(workflow.on), ['workflow_dispatch']);
-  assert.equal(workflow.permissions.contents, 'read');
-  assert.equal(workflow.permissions.pages, undefined);
-  assert.equal(workflow.permissions['id-token'], undefined);
-  assert.equal(workflow.jobs.build.permissions.contents, 'read');
-  assert.equal(workflow.jobs.build.permissions.pages, 'read');
-  assert.equal(workflow.jobs.deploy.permissions.pages, 'write');
-  assert.equal(workflow.jobs.deploy.permissions['id-token'], 'write');
+test('文档快照：仅主分支文档变更或手动触发，显式最小权限', () => {
+  assert.deepEqual(Object.keys(workflow.on).sort(), ['push', 'workflow_dispatch']);
+  assert.deepEqual(workflow.on.push.branches, ['main']);
+  assert.deepEqual(workflow.permissions, { contents: 'read' });
+  assert.deepEqual(workflow.concurrency, { group: 'docs-pages', 'cancel-in-progress': false });
+  assert.deepEqual(Object.keys(workflow.jobs), ['snapshot']);
+  const snapshot = workflow.jobs.snapshot;
+  assert.equal(snapshot.if, "github.ref == 'refs/heads/main'");
+  assert.equal(snapshot.uses, "CyberNova2333/cybernova-docs/.github/workflows/build-snapshot.yml@debd3f02819e9a6d86cfa2c71da8c5b5c88dc21a");
+  assert.deepEqual(snapshot.permissions, { contents: 'write' });
+  assert.deepEqual(snapshot.with, {"skip_publish": "${{ github.event_name == 'workflow_dispatch' && inputs.skip_deploy }}"});
+  assert.deepEqual(snapshot.secrets, {
+  "DOCS_DISPATCH_APP_CLIENT_ID": "${{ secrets.DOCS_DISPATCH_APP_CLIENT_ID }}",
+  "DOCS_DISPATCH_APP_PRIVATE_KEY": "${{ secrets.DOCS_DISPATCH_APP_PRIVATE_KEY }}",
+  "DOCS_DISPATCH_TOKEN": "${{ secrets.DOCS_DISPATCH_TOKEN }}"
 });
-
-test('文档 Pages：独立依赖安装和构建成功后才上传正确产物', () => {
-  const build = workflow.jobs.build;
-  assert.equal(build['continue-on-error'], undefined);
-  const steps = build.steps;
-  const setup = steps.find((step) => step.uses?.startsWith('pnpm/action-setup@'));
-  assert.equal(setup?.with?.package_json_file, 'docs-site/package.json');
-  const install = steps.findIndex((step) => step.run === 'pnpm --dir docs-site install --frozen-lockfile');
-  const compile = steps.findIndex((step) => step.run === 'pnpm --dir docs-site run docs:build');
-  const upload = steps.findIndex((step) => step.uses?.startsWith('actions/upload-pages-artifact@'));
-  assert.ok(install >= 0 && install < compile && compile < upload, '必须按安装、构建、上传顺序执行，不吞掉失败');
-  for (const index of [install, compile, upload]) {
-    assert.equal(steps[index].if, undefined, '关键步骤不能条件跳过');
-    assert.equal(steps[index]['continue-on-error'], undefined, '关键步骤失败必须终止');
-  }
-  assert.equal(steps[upload].with.path, 'docs-site/.vitepress/dist');
-});
-
-test('文档 Pages：部署依赖构建成功，环境 URL 引用真实部署步骤输出', () => {
-  const deploy = workflow.jobs.deploy;
-  assert.equal(deploy.needs, 'build');
-  assert.equal(deploy.if, "${{ github.ref == 'refs/heads/main' }}", '限定 main，并保留隐含 success 条件');
-  const step = deploy.steps.find((item) => item.uses?.startsWith('actions/deploy-pages@'));
-  assert.equal(step?.id, 'deployment');
-  assert.equal(deploy.environment.name, 'github-pages');
-  assert.equal(deploy.environment.url, '${{ steps.deployment.outputs.page_url }}');
+  assert.equal(snapshot['continue-on-error'], undefined);
+  assert.equal(snapshot.steps, undefined);
 });

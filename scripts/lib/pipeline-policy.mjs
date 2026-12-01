@@ -1,11 +1,78 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // This file is part of Pagehaven · 页间 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 import { DEPLOY_TARGETS, DEFAULT_RELEASE_TARGETS } from '@gallery/platform';
+import { isDeepStrictEqual } from 'node:util';
 
 export const MAIN_ONLY = "github.ref == 'refs/heads/main'";
 export const PRODUCTION_ONLY = "env.DEPLOY_ENV == 'production' && env.DEPLOY_TARGET != 'none'";
 const REQUIRED_WORKFLOWS = ['checks.yml', 'release.yml', 'archive.yml', 'docs-pages.yml'];
 const LEGACY_SECRET_PATTERN = /PUBLISH_SECRETS_YML|DEPLOY_SECRETS_YML|run-with-secrets/;
+
+// 唯一自动发布例外：固定到已审核版本的公共文档快照工作流。
+ // 精确约束事件、路径、job、权限和秘密映射；业务发布守卫不变。
+ const APPROVED_DOCS_WORKFLOW = {
+  "name": "文档站自动快照发布",
+  "permissions": {
+    "contents": "read"
+  },
+  "concurrency": {
+    "group": "docs-pages",
+    "cancel-in-progress": false
+  },
+  "jobs": {
+    "snapshot": {
+      "if": "github.ref == 'refs/heads/main'",
+      "permissions": {
+        "contents": "write"
+      },
+      "uses": "CyberNova2333/cybernova-docs/.github/workflows/build-snapshot.yml@debd3f02819e9a6d86cfa2c71da8c5b5c88dc21a",
+      "with": {
+        "skip_publish": "${{ github.event_name == 'workflow_dispatch' && inputs.skip_deploy }}"
+      },
+      "secrets": {
+        "DOCS_DISPATCH_APP_CLIENT_ID": "${{ secrets.DOCS_DISPATCH_APP_CLIENT_ID }}",
+        "DOCS_DISPATCH_APP_PRIVATE_KEY": "${{ secrets.DOCS_DISPATCH_APP_PRIVATE_KEY }}",
+        "DOCS_DISPATCH_TOKEN": "${{ secrets.DOCS_DISPATCH_TOKEN }}"
+      }
+    }
+  },
+  "on": {
+    "push": {
+      "branches": [
+        "main"
+      ],
+      "paths": [
+        "docs-site/**",
+        "docs/**",
+        "repo-docs/**",
+        "README.md",
+        "README.en.md",
+        "ASSETS_LICENSES.md",
+        "LICENSE*",
+        "LICENSES/**",
+        "licenses/**",
+        "THIRD*NOTICES*",
+        ".github/workflows/docs-pages.yml"
+      ]
+    },
+    "workflow_dispatch": {
+      "inputs": {
+        "skip_deploy": {
+          "description": "仅构建并校验文档，不更新公开快照",
+          "required": false,
+          "type": "boolean",
+          "default": false
+        }
+      }
+    }
+  }
+};
+
+export function checkDocsSnapshotWorkflow(workflow) {
+  return isDeepStrictEqual(workflow, APPROVED_DOCS_WORKFLOW)
+    ? []
+    : ['docs-pages.yml：必须符合已审核的固定 SHA 文档快照契约；禁止其他自动发布、权限扩大或秘密继承'];
+}
 
 export function expression(value) {
   return String(value ?? '').trim().replace(/^\$\{\{\s*|\s*\}\}$/g, '').trim();
@@ -130,6 +197,10 @@ export function checkGithubWorkflows(workflows) {
     }
     if (LEGACY_SECRET_PATTERN.test(JSON.stringify(workflow))) {
       problems.push(name + '：禁止残留旧版 YAML 秘密包或 run-with-secrets.mjs 包装器');
+    }
+    if (name === 'docs-pages.yml') {
+      problems.push(...checkDocsSnapshotWorkflow(workflow));
+      continue;
     }
     const events = workflow.on && typeof workflow.on === 'object' && !Array.isArray(workflow.on) ? Object.keys(workflow.on) : [];
     if (!sameValues(events, name === 'checks.yml' ? ['push', 'workflow_dispatch'] : ['workflow_dispatch'])) {
