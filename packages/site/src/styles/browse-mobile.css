@@ -1,0 +1,35 @@
+/* SPDX-License-Identifier: AGPL-3.0-only
+ * This file is part of Pagehaven · 页间; see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md. */
+/* 与手机阅读器使用相同的输入设备条件，静态页面也采用这套字号。 */
+@media (max-width: 64rem) and (pointer: coarse), (max-width: 64rem) and (hover: none) {
+  body.browse-page {
+    --browse-title: clamp(1.5rem, 1.125rem + 2vmin, 1.75rem);
+    --browse-heading: clamp(1.125rem, .75rem + 2vmin, 1.25rem);
+    --browse-body: 1rem;
+    --browse-label: .875rem;
+    --browse-caption: .8125rem;
+    font-size: var(--browse-body);
+    overflow-wrap: anywhere;
+  }
+  .browse-page h1,
+  .browse-page h2,
+  .browse-page h3 { font-weight: 600; letter-spacing: normal; }
+  .browse-page h1 { font-size: var(--browse-title); line-height: 1.25; }
+  .browse-page h2 { font-size: var(--browse-heading); line-height: 1.35; }
+  .browse-page h3, .browse-page .lede { font-size: var(--browse-body); }
+  .browse-page .brand { min-width: 0; max-width: 100%; font-size: var(--browse-body); }
+  /* 吸顶栏只显示一行名称，作品详情仍在正文展示完整书名。 */
+  .browse-page .crumbs { max-width: 100%; flex-wrap: nowrap; }
+  .browse-page .brand span, .browse-page .crumb-current {
+    min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .browse-page .topbar nav { flex-wrap: wrap; font-size: var(--browse-label); }
+  .browse-page .nav-actions { max-width: 100%; }
+  .browse-page :is(.btn, .pill) {
+    max-width: 100%; font-size: var(--browse-label); line-height: 1.4;
+  }
+  .browse-page :is(.crumbs, .eyebrow, .tag, .badge, .list small, footer) {
+    font-size: var(--browse-caption); line-height: 1.45;
+  }
+  .browse-page .badge { height: auto; font-variant-numeric: tabular-nums; }
+}

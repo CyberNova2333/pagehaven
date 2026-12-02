@@ -64,6 +64,7 @@
 | --- | --- | --- | --- |
 | [Astro 构建配置](../packages/site/astro.config.mjs) | 静态输出、内联样式与 noop 图像服务（剔除 `sharp`） | `defineConfig` | 站点构建脚本 |
 | [共享外壳布局](../packages/site/src/layouts/Base.astro) | 内联首屏配色、本地 `IBM Plex Sans` 字体、`noindex` 与动效接入 | `paletteCSS / colorSchemeScript` | 站内各页面 |
+| [书库页面布局](../packages/site/src/layouts/Browse.astro) | 引入窄屏触控设备的[字号和字重](../packages/site/src/styles/browse-mobile.css)，为动态列表和表单提供统一字号 | `browse-page` | 首页、作品详情、全站搜索、书架 |
 | [外观与三态配色](../packages/site/src/lib/site-appearance.js) | 计算 `paper/ocean/plum` 变量与对比度；[color-scheme.js](../packages/site/src/lib/color-scheme.js) 同步三态切换 | `appearanceVariables / initializeColorScheme` | 共享布局与昼夜场景接线 |
 | [每话单 HTML 阅读器](../packages/site/src/pages/[series]/[issue]/[chapter]/index.astro) | 无 JS 静态流 + 内联核心切换阅读模式与 `#p<n>b<i>` 高亮；配合 [chapter-toc.js](../packages/site/src/lib/chapter-toc.js) 与 [enhanced-reader.js](../packages/site/src/lib/enhanced-reader.js) | `getStaticPaths / mountChapterToc / mountEnhancedReader` | 站点构建与检索直达跳转 |
 | [章节模板组件](../packages/site/src/components/reader/ReaderPages.astro) | 构建期输出静态漫画页及文字层，同行目录的标题、工具栏、搜索、复制、设置、长条工具和页尾导航保持 DOM 契约 | `Astro.props`、`boxStyle`、`imageUrl` | [章节路由](../packages/site/src/pages/[series]/[issue]/[chapter]/index.astro) 组装所有组件 |

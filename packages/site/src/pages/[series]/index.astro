@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // This file is part of Pagehaven · 页间 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // 作品页：封面 / 简介 / 作者 / 状态 / 标签 / 别名 + 继续阅读 + 期列表。
-import Base from '../../layouts/Base.astro';
+import Browse from '../../layouts/Browse.astro';
 import siteConfig from '../../generated/site-config.json';
 import gallery from '../../generated/gallery.json';
 import { chapterCount, imageUrl, jsonForScript } from '../../lib/gallery.js';
@@ -22,7 +22,7 @@ const firstChapter = chapters[0] ?? null;
 const STATUSB = { ongoing: '连载中', completed: '已完结', hiatus: '休载', cancelled: '已终止' };
 ---
 
-<Base title={series.title} url={series.url} crumbs={[{ text: series.title }]}>
+<Browse title={series.title} url={series.url} crumbs={[{ text: series.title }]}>
   <section class="series-head card card-pad">
     <div class="series-cover">
       {cover ? (
@@ -75,7 +75,7 @@ const STATUSB = { ongoing: '连载中', completed: '已完结', hiatus: '休载'
     import { mountSeriesReading } from '../../lib/continue-reading.js';
     mountSeriesReading(window);
   </script>
-</Base>
+</Browse>
 
 <style>
   .series-head {
@@ -116,9 +116,13 @@ const STATUSB = { ongoing: '连载中', completed: '已完结', hiatus: '休载'
   .series-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .cover-fallback { display: grid; place-items: center; width: 100%; height: 100%; color: var(--accent-fg); font-family: var(--font-sans); font-size: 24px; font-weight: 600; }
   .series-body { min-width: 0; }
-  .meta { margin: 4px 0 10px; color: var(--fg-muted); font-size: 13px; }
+  .meta { margin: 4px 0 10px; color: var(--fg-muted); font-size: var(--browse-label, 13px); }
   .tag-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
-  .alt { margin: 6px 0; color: var(--fg-muted); font-size: 13px; }
+  .alt { margin: 6px 0; color: var(--fg-muted); font-size: var(--browse-label, 13px); }
   .series-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
   .row-title { flex: 1; min-width: 0; }
+  @media (max-width: 64rem) and (pointer: coarse), (max-width: 64rem) and (hover: none) {
+    .list li > a { flex-wrap: wrap; }
+    .row-title { flex: 1 1 6em; font-size: var(--browse-body); font-weight: 600; }
+  }
 </style>

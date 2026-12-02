@@ -26,8 +26,12 @@ const { seriesId } = Astro.props;
 <style>
   .library-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-top: 0.8rem; }
   .library-actions[hidden], .library-actions [hidden] { display: none; }
-  .library-status { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; font-size: 14px; }
+  .library-status { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; font-size: var(--browse-label, 14px); }
   select { font: inherit; padding: 8px 16px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--ink); }
-  p { flex-basis: 100%; margin: 0; font-size: 14px; }
+  p { flex-basis: 100%; margin: 0; font-size: var(--browse-label, 14px); }
   p:empty { display: none; }
+  @media (max-width: 64rem) and (pointer: coarse), (max-width: 64rem) and (hover: none) {
+    .library-status, select { max-width: 100%; }
+    select { font-size: max(16px, var(--browse-body)); }
+  }
 </style>

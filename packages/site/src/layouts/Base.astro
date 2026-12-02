@@ -214,7 +214,7 @@ const canonical = `https://${site.domain}${url}`;
       @media(prefers-reduced-motion:reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; } .series-grid li, #search-results li { transition: none !important; transform: none !important; } }
     </style>
   </head>
-  <body>
+  <body class={Astro.props.browse ? 'browse-page' : undefined}>
     <div class="topbar">
       <nav aria-label="位置">
         <a class="brand" href="/">

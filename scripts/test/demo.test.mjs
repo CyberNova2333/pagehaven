@@ -337,6 +337,88 @@ test('台词链接：从画面复制气泡，在新浏览器直接定位，剪�
   assert.equal(await share.isVisible(), true);
 });
 
+test('手机书库排版：放大默认字号后仍能浏览、搜索并管理收藏', { timeout: 120_000 }, async (t) => {
+  const demo = await startDemo({ port: 0 });
+  t.after(demo.close);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const origin = 'http://127.0.0.1:' + demo.port;
+  const viewport = { width: 320, height: 568 };
+  async function type(page, selector) {
+    return page.locator(selector).first().evaluate((el) => {
+      const style = globalThis.getComputedStyle(el);
+      return { size: parseFloat(style.fontSize), weight: Number(style.fontWeight) };
+    });
+  }
+  async function checkPage(page, font, body, caption, readingText) {
+    const heading = await type(page, 'main h1');
+    const entry = await type(page, body);
+    const meta = await type(page, caption);
+    const text = await type(page, readingText);
+    assert.ok(heading.size > entry.size && heading.weight > meta.weight, page.url() + ' 主标题层级');
+    assert.ok(entry.size >= font, body + ' 应随默认字号放大');
+    assert.ok(meta.size >= font * .8 && meta.size < entry.size, caption + ' 应可读且与正文区分');
+    assert.ok(text.size >= font, readingText + ' 应随默认字号放大');
+    const width = await page.evaluate(() => globalThis.document.documentElement.scrollWidth);
+    assert.ok(width <= viewport.width, page.url() + ' 页面宽度 ' + width);
+  }
+  const desktop = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  await desktop.goto(origin + '/search/');
+  const wideInput = await type(desktop, '#search-input');
+  await desktop.setViewportSize(viewport);
+  assert.deepEqual(await type(desktop, '#search-input'), wideInput, '细指针缩窄窗口沿用桌面排版');
+  for (const font of [16, 24, 32]) {
+    const context = await browser.newContext({ viewport, isMobile: true, hasTouch: true });
+    const page = await context.newPage();
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Page.setFontSizes', { fontSizes: { standard: font, fixed: font } });
+    await page.goto(origin);
+    await checkPage(page, font, '.series-title', '.series-meta', '.hero .lede');
+    await page.locator('.series-card').first().tap();
+    if (font === 32) {
+      const fullTitleFits = await page.locator('.series-body h1').evaluate((heading) => {
+        const title = '潮汐手记' + 'LighthouseChronicles'.repeat(12);
+        heading.textContent = title;
+        heading.ownerDocument.querySelector('.crumb-current').textContent = title;
+        const range = heading.ownerDocument.createRange();
+        range.selectNodeContents(heading);
+        const lines = [...range.getClientRects()];
+        const box = heading.getBoundingClientRect();
+        // 字形边界可略高于行框，用行中心辨别是否整行被截断。
+        return lines.length > 1 && lines.every((line) => line.left >= box.left - 1 && line.right <= box.right + 1
+          && line.top + line.height / 2 < box.bottom);
+      });
+      assert.ok(fullTitleFits, '超长书名在作品正文完整换行');
+    }
+    await page.locator('[data-library-add]').tap({ timeout: 5000 });
+    await checkPage(page, font, '.row-title', '.meta', '[data-library-status]');
+    await page.locator('[data-library-status]').selectOption({ label: '在读' });
+
+    await page.goto(origin + '/search/');
+    assert.ok((await type(page, '#search-input')).size > wideInput.size, '手机输入框使用独立字号');
+    const active = await type(page, '#lines');
+    const other = await type(page, '#titles');
+    assert.ok(active.weight > other.weight && other.size >= font * .85, '当前搜索类型更醒目，切换入口随字号放大');
+    await page.locator('#search-input').fill('灯塔');
+    await page.locator('#search-form button').tap();
+    await page.locator('#search-results a').first().waitFor();
+    await checkPage(page, font, '#search-results a', '#search-results small', '#search-input');
+    await page.locator('#titles').tap();
+    await page.locator('#meta-q').fill('归航灯');
+    await page.locator('#meta-form button').tap();
+    await page.locator('#meta-results a').first().waitFor();
+    await checkPage(page, font, '#meta-results a', '#meta-results small', '#meta-q');
+
+    await page.goto(origin + '/library/');
+    await page.locator('#library-search').fill('潮汐');
+    const row = page.locator('.library-item').filter({ hasText: '潮汐手记' });
+    await row.waitFor();
+    assert.equal(await row.locator('select option:checked').textContent(), '在读');
+    await checkPage(page, font, '.library-item h2', '.library-item-body .muted', '#library-search');
+    await context.close();
+  }
+});
+
 test('首页精选作品：首次一键开读，从另一标签翻页后可直接续读，无脚本也能打开第一话', { timeout: 120_000 }, async (t) => {
   const demo = await startDemo({ port: 0 });
   t.after(demo.close);

@@ -3,7 +3,7 @@
 // This file is part of Pagehaven · 页间 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // 检索页：作品/作者/标签过滤（纯前端读 /index/series.json）+ 台词检索（sqlite-wasm，packages/search）。
 // 页面结构约定（别改）：#search-form / #search-input / #search-results / #search-status / #search-config。
-import Base from '../../layouts/Base.astro';
+import Browse from '../../layouts/Browse.astro';
 import siteConfig from '../../generated/site-config.json';
 import gallery from '../../generated/gallery.json';
 import { jsonForScript } from '../../lib/gallery.js';
@@ -26,7 +26,7 @@ const searchConfig = {
 };
 ---
 
-<Base title="搜索" url="/search/" crumbs={[{ text: '搜索' }]}>
+<Browse title="搜索" url="/search/" crumbs={[{ text: '搜索' }]}>
   <h1>搜索</h1>
   <nav class="search-modes" aria-label="搜索类型" id="search-modes" hidden>
     <a class="btn" id="lines" href="#lines" aria-controls="line-search" aria-current="true">搜台词</a>
@@ -107,7 +107,7 @@ const searchConfig = {
     window.addEventListener('hashchange', selectMode);
     window.addEventListener('popstate', selectMode);
   </script>
-</Base>
+</Browse>
 
 <style>
   .search-modes { display: flex; gap: 8px; margin: 0 0 12px; }
@@ -153,4 +153,39 @@ const searchConfig = {
   #search-results li a { color: var(--fg-default); font-weight: 500; }
   #search-results li a:hover { color: var(--accent-fg); }
   #search-results li small { color: var(--fg-muted); font-size: 12px; }
+
+  @media (max-width: 64rem) and (pointer: coarse), (max-width: 64rem) and (hover: none) {
+    #meta-q, #search-input, #search-series {
+      min-width: 0;
+      max-width: 100%;
+      min-height: 44px;
+      font-size: max(16px, var(--browse-body));
+      line-height: 1.5;
+    }
+    #search-input, #meta-q { flex: 1 1 min(100%, 14rem); }
+    #search-series { flex: 1 1 8rem; }
+    .search-modes a[aria-current] { font-weight: 600; }
+    #meta-status, #search-status, #search-coverage, .note { font-size: var(--browse-label); line-height: 1.5; }
+
+    /* Both result lists receive their children after Astro has rendered the page. */
+    #search-results :global(li), #meta-results :global(li) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      line-height: 1.5;
+    }
+    #search-results :global(li + li) { border-top: 1px solid var(--border-muted); }
+    #search-results :global(a), #meta-results :global(a) {
+      display: block;
+      padding: 8px 12px 2px;
+      font-size: var(--browse-body);
+    }
+    #meta-results :global(a) { font-weight: 600; }
+    #search-results :global(small), #meta-results :global(small) {
+      margin: 0;
+      padding: 0 12px 8px;
+      color: var(--fg-muted);
+      font-size: var(--browse-caption);
+      font-variant-numeric: tabular-nums;
+    }
+  }
 </style>
