@@ -13,3 +13,13 @@
 @import "./enhanced.css";
 @import "./immersive.css";
 @import "./mobile.css";
+
+/* 两端复用桌面沉浸阅读的表面，不绑定各自的布局和开合方式。 */
+:root {
+  --reader-hud-surface: color-mix(in srgb, var(--canvas-default) 95%, transparent);
+  --reader-hud-filter: blur(8px);
+  --reader-hud-top-shadow: 0 4px 18px rgba(0, 0, 0, 0.08);
+  --reader-hud-bottom-shadow: 0 -4px 18px rgba(0, 0, 0, 0.08);
+  --reader-panel-radius: 8px;
+  --reader-panel-shadow: 0 10px 28px rgba(0, 0, 0, 0.18);
+}

@@ -38,6 +38,8 @@
 
 `features.mobile_reader` 默认开启。宽度不超过 64rem 且主输入粗略或不能悬停时，[按需入口](../../packages/site/src/lib/reader/mobile-loader.js) 加载[手机控制层](../../packages/site/src/lib/reader/mobile-controls.js)与[触摸输入](../../packages/site/src/lib/reader/mobile-input.js)。[手机控件](../../packages/site/src/components/reader/ReaderMobileControls.astro) 和[样式](../../packages/site/src/styles/reader/mobile.css) 提供独立顶栏、底栏和共享面板，不复制阅读业务状态。桌面与禁用开关的设备使用标准界面，无脚本仍是完整静态章节。
 
+视觉沿用桌面阅读器：手机按钮与[桌面工具栏](../../packages/site/src/styles/reader/toolbar.css)共享底色、细边框、6px 圆角、轻阴影及选中状态；[样式入口](../../packages/site/src/styles/reader/index.css)统一沉浸栏与面板表面变量。两端使用现有字体、字符图标和明暗色板，手机页码沿用等宽数字字体。手机仍保留独立顶底布局、44px 图标按钮、52px 动作按钮、安全区与底部面板滚动边界。
+
 轻点中央唤出菜单；分页侧边轻点、横划按方向翻页，双击只切换图内 2 倍缩放。放大后拖动图片，双指与原生浏览器缩放不产生翻页；长条保留原生滚动与浏览器缩放。手动惯性与程序轻点滚动分别处理。单次触摸、兼容 click、取消、多指、后台切换和浮层状态变化共享失效规则，防止一次输入落入两条路径。只有明确开启「选字」后文字层才接收触摸选择和复制。
 
 页码拖动仅预览，松手后提交统一导航；取消或回到当前页保持精确气泡和图内位置。`preferredMode` 保留用户双页意图，`mode` 在小于 800px 的手机视口临时为单页。`setCompactLayout` 不写长期偏好、URL 或阅读进度；`updateLayout` 在延迟界面接管或退出时先采样实际长图几何，再同步变更布局并归位；尚未完成的恢复按原目标重排。长条处于浏览器原生放大时，界面交接延后至恢复原比例，缩放和平移继续由浏览器处理。原本可见的气泡重新居中，已读过的气泡保持当前画面。

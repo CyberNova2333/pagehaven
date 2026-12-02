@@ -36,9 +36,9 @@
     z-index: 30;
     min-height: 52px;
     padding: 8px 20px;
-    background: color-mix(in srgb, var(--canvas-default) 95%, transparent);
-    backdrop-filter: blur(8px);
-    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.08);
+    background: var(--reader-hud-surface);
+    backdrop-filter: var(--reader-hud-filter);
+    box-shadow: var(--reader-hud-top-shadow);
     transform: translateY(-108%);
     opacity: 0;
     pointer-events: none;
@@ -132,9 +132,9 @@
     border-radius: 0;
     border-inline: 0;
     border-bottom: 0;
-    background: color-mix(in srgb, var(--canvas-default) 95%, transparent);
-    backdrop-filter: blur(8px);
-    box-shadow: 0 -4px 18px rgba(0, 0, 0, 0.08);
+    background: var(--reader-hud-surface);
+    backdrop-filter: var(--reader-hud-filter);
+    box-shadow: var(--reader-hud-bottom-shadow);
     transform: translateY(108%);
     opacity: 0;
     pointer-events: none;
@@ -202,8 +202,8 @@
     right: 20px;
     max-height: min(68vh, calc(100svh - 140px));
     z-index: 35;
-    border-radius: 8px;
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18);
+    border-radius: var(--reader-panel-radius);
+    box-shadow: var(--reader-panel-shadow);
   }
   @media (max-width: 60rem) {
     body.reader-immersive .reader .toolbar-btn .btn-label { display: none; }

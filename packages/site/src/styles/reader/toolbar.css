@@ -66,6 +66,11 @@
   gap: 5px;
   height: 32px;
   padding: 0 10px;
+}
+/* 只共享外观；手机的触控尺寸与图文排列由 mobile.css 保持。 */
+.reader .toolbar-btn,
+.mobile-reader-icon,
+.mobile-reader-action {
   border: 1px solid var(--border-default);
   border-radius: 6px;
   background: var(--canvas-default);
@@ -77,7 +82,9 @@
   box-shadow: var(--btn-shadow);
   transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
 }
-.reader .toolbar-btn:hover {
+.reader .toolbar-btn:hover,
+.mobile-reader-icon:hover,
+.mobile-reader-action:hover {
   color: var(--accent-fg);
   background: var(--canvas-muted);
   border-color: var(--border-default);
@@ -85,20 +92,25 @@
 }
 .reader .toolbar-btn[aria-pressed="true"],
 .reader .toolbar-btn[aria-expanded="true"],
-.reader .toolbar-btn[data-active="true"] {
+.reader .toolbar-btn[data-active="true"],
+.mobile-reader-action[aria-pressed="true"],
+.mobile-reader-action[aria-expanded="true"],
+.mobile-reader-action[data-active="true"] {
   background: var(--accent-subtle);
   border-color: var(--accent-muted);
   color: var(--accent-fg);
   font-weight: 600;
 }
-.reader .toolbar-btn:disabled {
+.reader .toolbar-btn:disabled,
+.mobile-reader-icon:disabled {
   opacity: 0.36;
   color: var(--fg-subtle);
   background: var(--canvas-subtle);
   cursor: not-allowed;
   box-shadow: none;
 }
-.reader .toolbar-btn:disabled:hover {
+.reader .toolbar-btn:disabled:hover,
+.mobile-reader-icon:disabled:hover {
   color: var(--fg-subtle);
   background: var(--canvas-subtle);
   border-color: var(--border-default);
