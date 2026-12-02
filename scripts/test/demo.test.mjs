@@ -1238,10 +1238,26 @@ test('手机长条高图：刷新、后退和换宽度续读都回到图内停�
   // 首次加载失败的图片带有重试提示，刷新成功后同一格的文档坐标会改变。
   const secondImage = '**/2-*.webp';
   await page.route(secondImage, (route) => route.abort());
-  await page.goto(origin + chapter + '#p2');
-  await page.locator('#p2[data-image-state="failed"]').waitFor();
-  await page.waitForFunction(() => Math.abs(globalThis.document.getElementById('p2').getBoundingClientRect().top -
-    globalThis.document.querySelector('.topbar').getBoundingClientRect().bottom) <= 1);
+  // 让普通界面先完成页首恢复，再交给高度不同的手机失败提示。
+  const controls = Promise.withResolvers();
+  await page.route('**/mobile-controls.*.js', async (route) => {
+    await controls.promise;
+    await route.continue();
+  }, { times: 1 });
+  const atPageStart = () => Math.abs(globalThis.document.getElementById('p2').getBoundingClientRect().top -
+    globalThis.document.querySelector('.topbar').getBoundingClientRect().bottom) <= 1;
+  try {
+    await page.goto(origin + chapter + '#p2', { waitUntil: 'domcontentloaded' });
+    await page.locator('#p2[data-image-state="failed"]').waitFor();
+    await page.waitForFunction(atPageStart);
+    await page.evaluate(() => new Promise((resolve) => {
+      globalThis.requestAnimationFrame(() => globalThis.requestAnimationFrame(resolve));
+    }));
+  } finally {
+    controls.resolve();
+  }
+  await page.locator('body.reader-mobile').waitFor();
+  await page.waitForFunction(atPageStart);
   await scrollToArt(0.57);
   await page.unroute(secondImage);
   await page.reload();
@@ -1278,8 +1294,7 @@ test('手机长条高图：刷新、后退和换宽度续读都回到图内停�
   await waitForArt(0.57);
   await page.goto(origin + '/beacon/v1/');
   await page.goto(origin + chapter + '#p2');
-  await page.waitForFunction(() => Math.abs(globalThis.document.getElementById('p2').getBoundingClientRect().top -
-    globalThis.document.querySelector('.topbar').getBoundingClientRect().bottom) <= 1);
+  await page.waitForFunction(atPageStart);
 });
 
 test('从台词接着读长图：刷新和前进后退恢复各次停留处，重新打开台词链接仍定位气泡', { timeout: 120_000 }, async (t) => {

@@ -104,6 +104,7 @@ export function createReaderPresentation(reader, pages, { doc = document, win = 
   return {
     setPageNumber, renderStage, renderPage, renderProgress, highlight, bubbleInView, longImagePosition, currentLongPage,
     hasBubble: (n, b) => Boolean(bubbleNode(n, b)),
+    atPageStart: (n) => Math.abs(pages[n - 1].getBoundingClientRect().top - headerBottom()) <= 1,
     centerHighlight: () => highlighted?.scrollIntoView({ block: 'center', behavior: 'instant' }),
     scrollToPage, revealPageStart, resumeTip,
   };

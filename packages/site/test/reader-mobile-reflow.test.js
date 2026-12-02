@@ -8,12 +8,12 @@ import { imagePosition, readingMarker, findLongPage, bubbleVisible } from '../sr
 
 // 布局输入独立于控制器：隐藏页头、改变图片宽度和页间距会同时改变实际几何。
 // DOM/CSS 的真实变化另由移动浏览器回归覆盖；这里控制恢复帧和生命周期的精确交错。
-function fixture({ mode = 'long', hash = '#p2', savedOffset = 3000 } = {}) {
+function fixture({ mode = 'long', hash = '#p2', savedPage = 2, savedOffset = 3000, failedImage = false } = {}) {
   const total = 6, frames = new Map(), writes = [], preferenceWrites = [];
   const desktop = { top: 282, header: 112, height: 2548, gap: 16, name: 'desktop' };
   const mobile = { top: 0, header: 0, height: 2925, gap: 0, name: 'mobile' };
   let layout = { ...desktop }, id = 0, pendingScroll = false, highlighted = null, presented = null, reads = 0;
-  let stored = { n: 2, url: '/sample/v/c/', longOffset: savedOffset };
+  let stored = { n: savedPage, url: '/sample/v/c/', longOffset: savedOffset };
   let tabSnapshot = null;
   const location = { hash, search: '?resume' };
   const history = {
@@ -34,7 +34,10 @@ function fixture({ mode = 'long', hash = '#p2', savedOffset = 3000 } = {}) {
     scrollBy({ top }) { scrollTo(win.scrollY + top); },
   };
   const top = (n) => layout.top + (n - 1) * (layout.height + layout.gap);
-  const rect = (n) => ({ top: top(n) - win.scrollY, height: layout.height });
+  const rect = (n) => {
+    const feedback = failedImage ? (layout.name === 'desktop' ? 60 : 50) : 0;
+    return { top: top(n) + feedback - win.scrollY, height: layout.height };
+  };
   const position = (n = controller.getState().page) => imagePosition(rect(n), layout.header, win.innerHeight);
   function scrollTo(y) {
     win.scrollY = Math.max(0, Math.min(y, top(total) + layout.height + 844 - win.innerHeight));
@@ -61,6 +64,7 @@ function fixture({ mode = 'long', hash = '#p2', savedOffset = 3000 } = {}) {
     bubbleInView: () => Boolean(highlighted) && bubbleVisible(bubbleRect(), 0, win.innerHeight, layout.header),
     centerHighlight: centerBubble,
     longImagePosition: position,
+    atPageStart: (n) => Math.abs(top(n) - win.scrollY - layout.header) <= 1,
     currentLongPage: () => findLongPage(total, (i) => top(i + 1) - win.scrollY,
       readingMarker(win.innerHeight, layout.header), () => false),
     scrollToPage(n) { scrollTo(top(n) - layout.header); },
@@ -136,6 +140,45 @@ test('手机布局：长图恢复完成后延迟接管及退出保持图内位�
   assert.deepEqual(f.preferenceWrites, []);
   f.controller.checkpointLongPage();
   assert.equal(f.stored().longOffset, 3000);
+});
+
+test('手机布局：已贴顶的长图遇到不同高度的失败提示，切换后仍从页首开始', () => {
+  const f = fixture({ savedOffset: 0, failedImage: true });
+  f.flush();
+  close(f.position().offset, -60, '普通界面的失败提示在图片上方');
+  f.changeLayout('mobile');
+  f.flush();
+  close(f.position().offset, -50, '手机提示变矮后页首仍贴顶');
+  f.changeLayout('desktop', false);
+  f.flush();
+  close(f.position().offset, -60, '返回普通界面也保持页首');
+  assert.equal(f.controller.getState().page, 2);
+  assert.equal(f.location.hash, '#p2');
+});
+
+test('手机布局：滚入失败提示后保持图片与可见顶的距离', () => {
+  const f = fixture({ savedOffset: 0, failedImage: true });
+  f.flush();
+  f.win.scrollBy({ top: 20 });
+  close(f.position().offset, -40, '读者已滚过提示的前 20px');
+  f.changeLayout('mobile');
+  f.flush();
+  close(f.position().offset, -40, '交接后仍能看到图前的 40px');
+});
+
+test('手机布局：零滚动时区分第一页页码链接与无锚点章节开头', () => {
+  for (const hash of ['#p1', '']) {
+    const f = fixture({ hash, savedPage: 1, savedOffset: 0, failedImage: true });
+    f.flush();
+    f.changeLayout('mobile');
+    f.flush();
+    assert.equal(f.win.scrollY, 0, '手机第一页与文档顶重合');
+    f.changeLayout('desktop', false);
+    f.flush();
+    if (hash) close(f.position().offset, -60, '页码链接回到普通界面时仍与顶栏对齐');
+    else assert.equal(f.win.scrollY, 0, '无锚点时回到普通界面的文档顶');
+    assert.equal(f.location.hash, hash);
+  }
 });
 
 for (const firstFrameDone of [false, true]) {

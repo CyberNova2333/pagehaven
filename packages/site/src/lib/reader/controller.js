@@ -245,10 +245,17 @@ export function createReaderController({
     const isLong = settings.mode === 'long';
     const interrupted = isLong ? restoration.interrupt() : null;
     let geometry = null;
+    let atPageStart = false;
     if (isLong && !interrupted) {
       updateLongPage(false);
-      rememberLongView(view.bubbleInView());
+      const visibleBubble = view.bubbleInView();
+      rememberLongView(visibleBubble);
       geometry = longView;
+      // 手机第一页可与文档顶重合；零滚动时由页码锚点区分页首和普通章节开头。
+      const target = parseHash(browserLocation.hash);
+      const pageAnchor = target?.n === page && target.b === null;
+      atPageStart = !visibleBubble && (win.visualViewport?.scale ?? 1) === 1 &&
+        (win.scrollY > 0 || pageAnchor) && view.atPageStart(page);
     }
     change();
     compactLayout = Boolean(compact);
@@ -259,8 +266,9 @@ export function createReaderController({
       return;
     }
     display(page);
-    if (isLong && geometry) {
-      if (geometry.bubble) view.centerHighlight();
+    if (geometry || atPageStart) {
+      if (geometry?.bubble) view.centerHighlight();
+      else if (atPageStart) view.scrollToPage(page, 'long');
       else win.scrollBy({ top: scrollDeltaForGeometry(view.longImagePosition(page), geometry.ratio, geometry.gap), behavior: 'instant' });
       const pos = rememberLongView(view.bubbleInView());
       // 居中台词在新布局中的图内偏移会变化；可见画面与续读快照同帧更新。
