@@ -152,6 +152,100 @@ async function swipe(page, cdp, direction) {
 test('移动阅读真实浏览器：触摸、面板与桌面共存', { timeout: 180_000 }, async (t) => {
   const f = await fixture(t);
 
+  await t.test('手机文字随浏览器字号放大，窄屏和横屏都能从搜索结果回到漫画', async (t) => {
+    const { context, page } = await f.open(t, { viewport: { width: 320, height: 568 } });
+    const cdp = await context.newCDPSession(page);
+    async function fontStyle(selector) {
+      return page.locator(selector).first().evaluate((el) => {
+        const style = globalThis.getComputedStyle(el);
+        return { size: parseFloat(style.fontSize), weight: Number(style.fontWeight) };
+      });
+    }
+    async function assertFits(selector) {
+      const bounds = await page.locator(selector).evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        const viewport = el.ownerDocument.documentElement;
+        return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom,
+          width: viewport.clientWidth, height: viewport.clientHeight, overflow: el.scrollWidth - el.clientWidth };
+      });
+      assert.ok(bounds.right > bounds.left && bounds.left >= -1 && bounds.right <= bounds.width + 1
+        && bounds.top >= -1 && bounds.bottom <= bounds.height + 1 && bounds.overflow <= 1,
+        selector + ' 应在视口内且无需横向滚动 ' + JSON.stringify(bounds));
+    }
+
+    for (const [width, height, font] of [[320, 568, 16], [320, 568, 24], [844, 390, 24]]) {
+      await page.setViewportSize({ width, height });
+      await cdp.send('Page.setFontSizes', { fontSizes: { standard: font, fixed: font } });
+      // 用户打开章节前已设置好系统字号，首屏直接按该字号排版。
+      await page.reload();
+      await page.locator('#mobile-menu-btn').waitFor();
+      assert.equal((await fontStyle('html')).size, font);
+      // 让紧凑条同时出现两位数计数、前后按钮和「返回结果」。
+      await page.locator('#p2 .text-layer').evaluate((layer) => {
+        for (let index = 1; index <= 11; index++) {
+          const box = layer.firstElementChild.cloneNode(false);
+          box.id = 'p2b' + index;
+          box.textContent = '灯塔已经亮了，第 ' + index + ' 次。';
+          layer.append(box);
+        }
+      });
+      await menu(page, true);
+      const title = await fontStyle('.mobile-reader-title h1');
+      const subtitle = await fontStyle('.mobile-reader-title p');
+      const action = await fontStyle('#mobile-settings-btn span:last-child');
+      assert.ok(title.size > font && title.weight > subtitle.weight, '章节标题应比正文大、比副标题更醒目');
+      assert.ok(subtitle.size >= font * 0.8 && action.size >= font * 0.85);
+      await assertFits('.mobile-reader-top');
+      await assertFits('.mobile-reader-actions');
+
+      await page.locator('#mobile-settings-btn').tap();
+      const heading = await fontStyle('#settings h2');
+      const option = await fontStyle('#settings label:has([name="reader-mode"]:not(:checked))');
+      assert.ok(option.size >= font && heading.size > option.size && heading.weight > option.weight);
+      assert.ok((await fontStyle('#settings label:has([name="reader-mode"]:checked)')).weight > option.weight);
+      await assertFits('#settings');
+      await page.locator('#mobile-settings-close').tap();
+
+      await page.locator('#mobile-toc-btn').tap();
+      await page.locator('#toc-progress-filter').waitFor();
+      assert.ok((await fontStyle('#toc-progress-filter')).size >= font);
+      await assertFits('#toc');
+      await page.locator('#toc-close').tap();
+
+      await page.locator('#mobile-bookmarks-btn').tap();
+      await page.locator('[data-bookmark-edit]').tap();
+      assert.ok((await fontStyle('#reader-bookmark-note')).size >= font);
+      await assertFits('#reader-bookmarks');
+      await page.locator('[data-bookmark-cancel]').tap();
+      await page.locator('#mobile-bookmarks-close').tap();
+
+      await page.locator('#mobile-find-btn').tap();
+      const input = page.locator('#chapter-find-input');
+      await input.fill('灯塔');
+      const hit = page.locator('.chapter-find-hit').first();
+      await hit.waitFor();
+      assert.equal(await page.locator('#chapter-find-next').isVisible(), true);
+      const inputStyle = await fontStyle('#chapter-find-input');
+      const textWidth = await input.evaluate((el) => {
+        const style = globalThis.getComputedStyle(el);
+        return el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      });
+      assert.ok(inputStyle.size >= font && textWidth >= 4 * inputStyle.size, '多处匹配时输入框能同时显示四个汉字');
+      const line = await fontStyle('.chapter-find-snippet');
+      const badge = await fontStyle('.chapter-find-page');
+      assert.ok(line.size >= font && line.size > badge.size && badge.size >= font * 0.8);
+      await assertFits('#chapter-find-popover');
+      await hit.tap();
+      await page.locator('#p1b0.hl').waitFor();
+      await page.getByRole('button', { name: '上一处匹配' }).tap();
+      assert.equal(await page.locator('#chapter-find-count').innerText(), '12/12');
+      await assertFits('#chapter-find-popover.browsing-hits');
+      await page.getByRole('button', { name: '返回结果' }).tap();
+      assert.equal(await input.inputValue(), '灯塔');
+      await page.locator('#chapter-find-close').tap();
+    }
+  });
+
   await t.test('中央点击与一次横划只执行一个动作，取消或第二指不会遗留翻页', async (t) => {
     const { context, page, errors } = await f.open(t);
     const cdp = await context.newCDPSession(page);

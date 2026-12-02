@@ -38,7 +38,7 @@
 
 `features.mobile_reader` 默认开启。宽度不超过 64rem 且主输入粗略或不能悬停时，[按需入口](../../packages/site/src/lib/reader/mobile-loader.js) 加载[手机控制层](../../packages/site/src/lib/reader/mobile-controls.js)与[触摸输入](../../packages/site/src/lib/reader/mobile-input.js)。[手机控件](../../packages/site/src/components/reader/ReaderMobileControls.astro) 和[样式](../../packages/site/src/styles/reader/mobile.css) 提供独立顶栏、底栏和共享面板，不复制阅读业务状态。桌面与禁用开关的设备使用标准界面，无脚本仍是完整静态章节。
 
-视觉沿用桌面阅读器：手机按钮与[桌面工具栏](../../packages/site/src/styles/reader/toolbar.css)共享底色、细边框、6px 圆角、轻阴影及选中状态；[样式入口](../../packages/site/src/styles/reader/index.css)统一沉浸栏与面板表面变量。两端使用现有字体、字符图标和明暗色板，手机页码沿用等宽数字字体。手机仍保留独立顶底布局、44px 图标按钮、52px 动作按钮、安全区与底部面板滚动边界。
+手机和桌面共用按钮的底色、边框、圆角和明暗配色。手机顶栏分两行显示作品与期名、当前话名。浏览器默认字号为 16px 时，话名和面板标题约 18–20px，目录章名、设置选项、台词和书签备注为 16px，按钮和辅助信息为 13–14px。设置选中项与当前章节用半粗体标记，页码保留等宽数字。调大浏览器默认字号时，这些文字随之放大。搜索出现多处命中、面板一行放不下时，页码计数和切换按钮移到输入框下方。图标按钮至少 44px 高，底栏动作至少 52px 高。
 
 轻点中央唤出菜单；分页侧边轻点、横划按方向翻页，双击只切换图内 2 倍缩放。放大后拖动图片，双指与原生浏览器缩放不产生翻页；长条保留原生滚动与浏览器缩放。手动惯性与程序轻点滚动分别处理。单次触摸、兼容 click、取消、多指、后台切换和浮层状态变化共享失效规则，防止一次输入落入两条路径。只有明确开启「选字」后文字层才接收触摸选择和复制。
 
