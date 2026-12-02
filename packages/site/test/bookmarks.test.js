@@ -308,6 +308,83 @@ test('只取收藏 ID 和当前页备注不读取其他页的备注', () => {
   assert.deepEqual(f.store.ids('../v/c', 6), []);
 });
 
+test('连续翻页复用整章收藏解析，每次仍读取存储且公开结果不能污染缓存', (t) => {
+  const raw = JSON.stringify(Array.from({ length: 1000 }, (_, i) => id(i + 1)));
+  const f = fixture({ [favoriteKey]: raw });
+  const parse = JSON.parse;
+  let parses = 0;
+  t.mock.method(JSON, 'parse', (value) => {
+    if (value === raw) parses++;
+    return parse(value);
+  });
+  for (let n = 1; n <= 100; n++) assert.equal(f.store.get(chapter, 1000, n)?.n, n);
+  assert.equal(parses, 1, '相同收藏字节只解析一次，不随翻页重复整章工作');
+  assert.equal(f.operations.filter(([kind, key]) => kind === 'get' && key === favoriteKey).length, 100,
+    '缓存不跳过原始存储读取或掩盖跨标签更新');
+  const ids = f.store.ids(chapter, 2);
+  ids.splice(0, ids.length, id(999));
+  const list = f.store.list(chapter, 2);
+  list[0].n = 999;
+  assert.deepEqual(f.store.ids(chapter, 2), [id(1), id(2)]);
+  assert.equal(f.store.get(chapter, 2, 1000), null, '总页数限制继续在读取时生效');
+  assert.equal(f.store.get(chapter, 1000, 1000)?.n, 1000);
+  assert.equal(parses, 1);
+});
+
+test('收藏解析缓存由章节和原字节共同限定，外部更新删除和坏记录立即生效', (t) => {
+  const other = 'other/v/c';
+  const raw = JSON.stringify([id(1), `${other}/p2`]);
+  const f = fixture({ [favoriteKey]: raw, [FAVORITES_PREFIX + other]: raw });
+  const parse = JSON.parse;
+  let parses = 0;
+  t.mock.method(JSON, 'parse', (value) => {
+    if (value === raw) parses++;
+    return parse(value);
+  });
+  assert.deepEqual(f.store.ids(chapter, 6), [id(1)]);
+  assert.deepEqual(f.store.ids(other, 6), [`${other}/p2`]);
+  assert.deepEqual(f.store.ids(chapter, 6), [id(1)]);
+  assert.equal(parses, 3, '只保留最近一章，且同字节不能跨章复用成员集合');
+  f.data.set(favoriteKey, JSON.stringify([id(3), id('03'), id(99)]));
+  assert.deepEqual(f.store.ids(chapter, 6), [id(3)]);
+  assert.deepEqual(f.store.ids(chapter, 99), [id(3), id(99)]);
+  f.data.delete(favoriteKey);
+  assert.deepEqual(f.store.ids(chapter, 6), []);
+  f.data.set(favoriteKey, 'bad json');
+  assert.deepEqual(f.store.ids(chapter, 6), []);
+  f.data.set(favoriteKey, raw);
+  assert.deepEqual(f.store.ids(chapter, 6), [id(1)]);
+  assert.ok(f.operations.every(([kind]) => kind === 'get'), '缓存读取不清理或改写外部记录');
+});
+
+test('已有收藏缓存后读取受限仍报告失败并保留待保存操作，恢复后合并新持久值', () => {
+  const f = fixture({ [favoriteKey]: JSON.stringify([id(1)]) });
+  assert.deepEqual(f.store.ids(chapter, 6), [id(1)]);
+  f.readDenied = true;
+  f.data.set(favoriteKey, JSON.stringify([id(2)]));
+  assert.deepEqual(f.store.set(chapter, 6, 3, '临时'), { persisted: false });
+  assert.equal(f.store.limited, true);
+  assert.deepEqual(f.store.ids(chapter, 6), [id(1), id(3)]);
+  assert.ok(f.operations.every(([kind]) => kind === 'get'), '已缓存不等于当前可读取，不能盲目写入');
+  f.readDenied = false;
+  assert.deepEqual(f.store.ids(chapter, 6), [id(2), id(3)]);
+  assert.deepEqual(f.store.retryPending(), { persisted: true });
+  assert.deepEqual(JSON.parse(f.data.get(favoriteKey)), [id(2), id(3)]);
+});
+
+test('待保存成员的添加与删除不污染解析缓存，放弃后还原持久快照', () => {
+  const raw = JSON.stringify([id(1), id(2)]);
+  const f = fixture({ [favoriteKey]: raw });
+  assert.deepEqual(f.store.ids(chapter, 6), [id(1), id(2)]);
+  f.writeDenied = true;
+  assert.deepEqual(f.store.set(chapter, 6, 3, '临时新增'), { persisted: false });
+  assert.deepEqual(f.store.remove(chapter, 6, 1), { persisted: false });
+  assert.deepEqual(f.store.ids(chapter, 6), [id(2), id(3)]);
+  f.store.discardPending();
+  assert.deepEqual(f.store.ids(chapter, 6), [id(1), id(2)]);
+  assert.equal(f.data.get(favoriteKey), raw);
+});
+
 test('仅备注删除失败时重试拒绝覆盖外部重新收藏的新备注，放弃后重读完整外部记录', () => {
   const f = fixture({ [favoriteKey]: JSON.stringify([id(1), id(99)]), [noteKey(1)]: noteRecord('原备注') });
   f.removeDenied = true;

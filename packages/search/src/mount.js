@@ -129,6 +129,8 @@ export function mountSearch({
   let activeQuery = '';
   let activeSeries = '';
   let shown = 0;
+  let queryRunning = false;
+  let queuedQuery = null;
   const controller = new AbortController();
 
   function getInThreadDb() {
@@ -151,13 +153,15 @@ export function mountSearch({
     return dbPromise;
   }
 
-  async function executeInThread({ query, seriesId, offset }) {
+  async function executeInThread({ query, seriesId, offset }, isCurrent) {
+    if (!isCurrent()) return null;
     const { db, queryLines } = await getInThreadDb();
     controller.signal.throwIfAborted();
+    if (!isCurrent()) return null;
     return queryLines(db, query, { seriesId, offset });
   }
 
-  function runQuery({ query, seriesId, offset }) {
+  function executeQuery({ query, seriesId, offset }, isCurrent) {
     if (workerFactory && !workerDisabled) {
       if (!workerClient) workerClient = createWorkerClient({ config, workerFactory });
       return workerClient.query({ query, seriesId, offset }).catch((e) => {
@@ -166,10 +170,42 @@ export function mountSearch({
         workerDisabled = true;
         workerClient?.destroy();
         workerClient = null;
-        return executeInThread({ query, seriesId, offset });
+        return executeInThread({ query, seriesId, offset }, isCurrent);
       });
     }
-    return executeInThread({ query, seriesId, offset });
+    return executeInThread({ query, seriesId, offset }, isCurrent);
+  }
+
+  function discardQueuedQuery() {
+    queuedQuery?.resolve(null);
+    queuedQuery = null;
+  }
+
+  async function drainQueries() {
+    if (queryRunning) return;
+    queryRunning = true;
+    try {
+      while (queuedQuery) {
+        const job = queuedQuery;
+        queuedQuery = null;
+        try {
+          job.resolve(job.isCurrent() ? await executeQuery(job.request, job.isCurrent) : null);
+        } catch (error) {
+          job.reject(error);
+        }
+      }
+    } finally {
+      queryRunning = false;
+    }
+  }
+
+  function runQuery(request, isCurrent) {
+    // 一个查询在途，最多保留一个最新请求；过期提交不积压到 Worker 或反复扫库。
+    discardQueuedQuery();
+    return new Promise((resolve, reject) => {
+      queuedQuery = { request, isCurrent, resolve, reject };
+      void drainQueries();
+    });
   }
 
   function render(rows) {
@@ -201,6 +237,7 @@ export function mountSearch({
   async function searchPage(append, returnPoint) {
     if (destroyed) return [];
     const seq = ++sequence;
+    discardQueuedQuery();
     const query = activeQuery;
     const seriesId = activeSeries;
     if (!append) {
@@ -240,7 +277,7 @@ export function mountSearch({
           await new Promise((resolve) => setTimeout(resolve, 0));
           if (seq !== sequence || destroyed) return [];
         }
-        result = await runQuery({ query, seriesId, offset: shown });
+        result = await runQuery({ query, seriesId, offset: shown }, () => seq === sequence && !destroyed);
         if (seq !== sequence || destroyed) return [];
         hasReadyDb = true;
         render(result.rows);
@@ -328,6 +365,7 @@ export function mountSearch({
     destroy() {
       destroyed = true;
       sequence += 1;
+      discardQueuedQuery();
       controller.abort();
       form.removeEventListener('submit', submit);
       more?.removeEventListener('click', loadMore);

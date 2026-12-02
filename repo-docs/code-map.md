@@ -54,7 +54,7 @@
 | [检索库加载](../packages/search/src/load.js) | 使用固定的分块清单或预算内整库下载 | `loadGalleryDb / FETCH_TIMEOUT_MS / DEFAULT_WHOLE_DOWNLOAD_MAX_BYTES` | 搜索挂载入口 |
 | [查询调度](../packages/search/src/query.js) | `<2` 拒绝、`===2` LIKE 降级、`>=3` FTS5 短语 `MATCH` 与 `#p<n>b<i>` 结果拼装 | `prepareQuery / queryLines / RESULT_LIMIT` | 搜索挂载入口 |
 | [并行资源准备](../packages/search/src/resources.js) | 独立加载查询模块与数据库，取消失败尝试并关闭未交接的库 | `loadSearchResources` | 默认整库路径与 Worker 启动失败后的回退 |
-| [页面挂载](../packages/search/src/mount.js) | 检查台词覆盖率与查询长度，首次有效查询加载检索代码 | `mountSearch` | 站点搜索页脚本 |
+| [页面挂载](../packages/search/src/mount.js) | 检查台词覆盖率与查询长度，首次有效查询加载检索代码；合并尚未执行的旧查询 | `mountSearch / drainQueries` | 站点搜索页脚本 |
 
 验证入口：`packages/search/test/search.test.js`、`packages/search/test/empty-state.test.js`、`packages/site/test/search-page.test.js`。
 
@@ -70,6 +70,7 @@
 | [外观与三态配色](../packages/site/src/lib/site-appearance.js) | 计算 `paper/ocean/plum` 变量与对比度；[color-scheme.js](../packages/site/src/lib/color-scheme.js) 同步三态切换 | `appearanceVariables / initializeColorScheme` | 共享布局与昼夜场景接线 |
 | [每话单 HTML 阅读器](../packages/site/src/pages/[series]/[issue]/[chapter]/index.astro) | 无 JS 静态流 + 内联核心切换阅读模式与 `#p<n>b<i>` 高亮；配合 [chapter-toc.js](../packages/site/src/lib/chapter-toc.js) 与 [enhanced-reader.js](../packages/site/src/lib/enhanced-reader.js) | `getStaticPaths / mountChapterToc / mountEnhancedReader` | 站点构建与检索直达跳转 |
 | [章节模板组件](../packages/site/src/components/reader/ReaderPages.astro) | 构建期输出静态漫画页及文字层，同行目录的标题、工具栏、搜索、复制、设置、长条工具和页尾导航保持 DOM 契约 | `Astro.props`、`boxStyle`、`imageUrl` | [章节路由](../packages/site/src/pages/[series]/[issue]/[chapter]/index.astro) 组装所有组件 |
+| [台词分片映射](../packages/site/src/lib/chapter-text.js) | 构建模块顶层复用懒加载映射，每话只按需读取自己的正文 | `chapterTextModules` | 章节路由的构建期 frontmatter，不进入浏览器 |
 | [阅读器样式入口](../packages/site/src/styles/reader/index.css) | 11 个全局样式分片按原顺序合并，不新增请求或气泡作用域属性 | `@import`、`is:global` | Astro 构建期内联至每话 HTML |
 | [阅读器运行时](../packages/site/src/lib/reader/runtime.js) | 同步组装、桥接和事件接线 | `mountReader` | [构建期打包器](../packages/site/build/reader-runtime.mjs) 从 bootstrap 生成内联 IIFE，单测和 Astro 共用 |
 | [手机操作层](../packages/site/src/lib/reader/mobile-controls.js) | 按需手机界面、共享面板与输入所有权，临时单页不改偏好 | [加载入口](../packages/site/src/lib/reader/mobile-loader.js)、[触摸仲裁](../packages/site/src/lib/reader/mobile-input.js)、`mountMobileControls` | 经 `galleryReader` 提交导航和布局；独立控件与样式复用标准业务状态 |
@@ -83,6 +84,8 @@
 | [继续阅读入口](../packages/site/src/lib/continue-reading.js) | 从当前目录恢复最近阅读，并在跨标签更新和后退后同步链接 | `mountHomeReading / mountSeriesReading / mountIssueReading` | 首页、作品页与本期目录 |
 | [作品搜索](../packages/site/src/lib/title-search.js) | 首次打开时取目录，匹配全量作品并分批展示 | `mountTitleSearch` | 搜索页「找作品」 |
 | [本地阅读进度](../packages/site/src/lib/reading-progress.js) | 解析旧记录并按当前目录匹配 URL、限制页码 | `parseProgressRecord / progressForChapter` | 首页、作品、书架、章节目录 |
+| [书架列表](../packages/site/src/lib/library-controls.js) | 全量筛选缓存、每批 50 部增量展示及原生导航返回位置 | `mountLibrary / mountSeriesLibrary` | 书架页、作品页 |
+| [页码书签存储](../packages/site/src/lib/bookmarks.js) | 共享收藏与备注、失败操作及冲突恢复；只缓存最近章节相同原文的收藏解析 | `createBookmarkStore` | 普通及增强阅读器、书架书签 |
 | [书架与备份迁移](../packages/site/src/lib/reading-backup.js) | `pagehaven-reading-backup` v1 页码备份、v2 长图位置备份与 5 MiB / 20k 条上限校验 | `parseReadingBackup / MAX_BACKUP_BYTES / MAX_BACKUP_RECORDS` | 书架页与阅读状态迁移 |
 
 验证入口：`packages/site/test/` 与 `scripts/test/site-build.test.mjs`。

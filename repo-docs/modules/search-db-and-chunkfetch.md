@@ -22,6 +22,7 @@
    - [并行资源加载器](../../packages/search/src/resources.js) 为每次尝试单独管理取消与数据库所有权。查询模块加载失败或页面销毁时，正在下载的库被取消；已经打开或随后才返回的库也会关闭。下一次重试不受旧任务收尾影响。SQLite 初始化仍由[开库运行时入口](../../packages/core/src/db/open.js)共享，未改变建库、旧导出或 Worker 的初始化实例。
    - 开库运行时入口不依赖建库模型，默认整库浏览器包不再夹带 Zod 模型校验代码。真正的首次查询仍需下载 SQLite Wasm 和词典，资源传输速度会影响等待时间；并行加载不承诺固定首查时长。
 3. **混合查询调度 (`queryLines`)**：
+   - 页面挂载层同时只执行一个查询，并保留一个最新待执行请求。连续改词、清空或输入过短词会淘汰尚未执行的旧请求；主线程资源就绪后及 Worker 启动失败回退时还会检查请求身份。已进入 SQLite 的同步查询不强行中断，其旧结果不覆盖新条件。分页与历史恢复沿用同一请求身份。[调度回归](../../packages/search/test/search-scheduling.test.js)
    - 归一化长度 **`>= 3`**：对引号转义为 FTS5 短语 `ftsPhrase(normalized)`，查询 `lines_fts MATCH ?`；
    - 归一化长度 **`=== 2`**：因 trigram 索引最小为 3 字符，转用 `likePattern(normalized)` 执行 `l.text_norm LIKE ? ESCAPE '\'` 扫表（可选拼入 `s.id = ?` 过滤）；
    - 按 `s.sort, s.id, i.number, i.id, c.number, c.id, p.n, l.id` 排序（`l.id` 按模型阅读顺序写入，`l.ord` 仍是气泡永久编号），每次取 `limit + 1` 行计算 `hasMore`（默认每批最多 50 条），并生成带气泡锚点的直达链接 `/<series>/<issue>/<chapter>/#p<n>b<i>`。

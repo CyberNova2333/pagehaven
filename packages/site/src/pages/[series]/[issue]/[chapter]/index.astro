@@ -27,6 +27,7 @@ import ReaderBookmarks from '../../../../components/ReaderBookmarks.astro';
 import siteConfig from '../../../../generated/site-config.json';
 import gallery from '../../../../generated/gallery.json';
 import { chaptersByKey, urlForKey } from '../../../../lib/gallery.js';
+import { chapterTextModules } from '../../../../lib/chapter-text.js';
 
 export function getStaticPaths() {
   const byKey = chaptersByKey(gallery);
@@ -46,15 +47,13 @@ export function getStaticPaths() {
   );
 }
 
-const textModules = import.meta.glob('/src/generated/text/**/*.json', { import: 'default' });
-
 const { series, issue, chapter, prev, next } = Astro.props;
 const nextChapterUrl = next ? urlForKey(next.key) + '#p1' : null;
 const { images, features } = siteConfig;
 const showSearch = siteConfig.appearance?.show_search !== false;
 const hosts = images.hosts;
 const wantText = features.text_layer && chapter.hasText;
-const loadText = textModules[`/src/generated/text/${chapter.key}.json`];
+const loadText = chapterTextModules[`/src/generated/text/${chapter.key}.json`];
 if (wantText && !loadText) {
   throw new Error(`${chapter.key} 标记 hasText 但 src/generated/text/ 下没有对应分片——先跑 npm run build:site`);
 }

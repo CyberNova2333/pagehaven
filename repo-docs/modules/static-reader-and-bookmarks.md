@@ -11,6 +11,8 @@
 
 ## 每话单 HTML 阅读器与规模化优化
 
+构建期的[台词分片映射](../../packages/site/src/lib/chapter-text.js)在模块顶层建立一次，避免每渲染一话都重新创建全站分片的加载函数表。映射仍为懒加载；章节只在文字层开启且声明有台词时读取自己的分片。声明有台词但缺少分片仍会使构建失败。
+
 [章节阅读页](../../packages/site/src/pages/[series]/[issue]/[chapter]/index.astro) 严格遵守每话一个静态 HTML 的预算原则：
 - **渐进增强与深链定位**：静态 DOM 完整包含全部页 `<img>` 与按 0–1 坐标叠加的 `.box` 台词框；无 JS 时纵向浏览与文本选中完全可用，页尾由 [构建期打包器](../../packages/site/build/reader-runtime.mjs) 将 [入口](../../packages/site/src/lib/reader/bootstrap.js) 的本地 ESM 依赖打包为单个经典内联脚本 `#reader-bootstrap`，在其他延迟脚本执行前同步接入阅读模式（单页 / 长条 / 双页、RTL/LTR、键盘翻页 `←`/`→`/空格、`f`/`t`/`Esc`），解析 `#p<n>` 与检索跳入的 `#p<n>b<i>` 高亮目标气泡框；
 - **章节模板与样式边界**：[章节标题](../../packages/site/src/components/reader/ChapterHeader.astro)、[页尾导航](../../packages/site/src/components/reader/ChapterFooter.astro)、[工具栏](../../packages/site/src/components/reader/ReaderToolbar.astro)、[漫画页与文字层](../../packages/site/src/components/reader/ReaderPages.astro)、[设置](../../packages/site/src/components/reader/ReaderSettings.astro)、[搜索浮窗](../../packages/site/src/components/reader/ReaderFindPopover.astro)、[复制浮窗](../../packages/site/src/components/reader/ReaderCopyPopover.astro)、[长条工具](../../packages/site/src/components/reader/ReaderLongTools.astro) 仅在构建期渲染，不改变 DOM 层级、ID 或气泡永久编号；目录与书签沿用已有组件。[全局样式入口](../../packages/site/src/styles/reader/index.css) 按原级联顺序引入章节、工具栏、搜索、复制、控件、面板、漫画页、阅读模式、响应式、增强分页、沉浸规则，统一内联至章节 HTML，不新增 CSS 请求及逐节点作用域属性。真实样本构建验证开关组合与内联输出，Chromium 回归检查手机、平板、桌面布局及无脚本原生锚点。
@@ -62,7 +64,11 @@
 
 本期目录按本卷的章节链接匹配阅读记录。卷首按钮打开本期最近读过的一话，每个话名也能回到该话上次的页码或长图位置。读过的章节会显示「读至第 2 页」或「已到末页」。尚无进度、无法读取本机存储或关闭 JavaScript 时，读者仍可按目录顺序从第一话开读。
 
-在书架按作品和备注查找页码书签。超过 50 条时，点「显示更多书签」会定位到新一批的第一条，可直接打开或按 Tab 编辑备注。点进漫画再后退，刚才打开的书签会回到眼前，之前展开的结果也会恢复。如果书签已移除或备注已不匹配，可以从原筛选条件继续查找。在新标签页直接打开书架仍显示全部作品。[书签列表](../../packages/site/src/lib/library-bookmarks.js)
+书架作品每批显示 50 部，点「显示更多作品」追加下一批并把焦点移到第一部新作品。搜索、状态筛选和排序始终针对全部收藏，概览也按全部有效记录统计。通过封面、标题或继续阅读进入作品后，后退会恢复筛选、排序、展开范围和原作品位置；封面入口返回到可访问的标题链接。外部更新把正在操作的作品移到后面时，会展开到对应批次并保留焦点。[书架列表](../../packages/site/src/lib/library-controls.js)
+
+在书架按作品和备注查找页码书签。超过 50 条时，点「显示更多书签」会定位到新一批的第一条，可直接打开或按 Tab 编辑备注。点进漫画再后退，刚才打开的书签会回到眼前，之前展开的结果也会恢复。如果书签已移除或备注已不匹配，可以从原筛选条件继续查找。在新标签页直接打开书架不沿用上次的书签筛选。[书签列表](../../packages/site/src/lib/library-bookmarks.js)
+
+普通和增强阅读器的[书签存储](../../packages/site/src/lib/bookmarks.js)只缓存最近一个章节的收藏解析结果，避免每次翻页重新解析未变化的整章数组。每次读取仍先访问原始存储，章节或原文变化时重新解析；读取失败、本页未保存修改及跨窗口冲突继续沿用原有处理。返回给调用者的数组与对象不共享缓存中的可变集合。
 
 - **本地书架与阅读统计**：[书架页](../../packages/site/src/pages/library/index.astro) 与 [bookmarks.js](../../packages/site/src/lib/bookmarks.js) / [library.js](../../packages/site/src/lib/library.js) 管理想读/在读/已读状态、最近阅读（只展示当前目录仍存在的有效章节）、页码书签与单条最多 **200 字符** 的文字备注；页面固定输出 `noindex`。
 - **备份导入导出契约**：[阅读备份模块](../../packages/site/src/lib/reading-backup.js) 导出并严格校验 `format: 'pagehaven-reading-backup'`（普通进度用 v1，有图内位置用 v2）JSON 文件，限制体积 ≤ **5 MiB**、总记录 ≤ **20,000** 条，逐一校验普通对象原型、精确字段列表、合法 ID 与分页/备注上限，绝不读写未登记键或可执行内容。

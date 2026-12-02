@@ -40,6 +40,7 @@ export function createBookmarkStore({ getStorage = () => window.localStorage, no
   const lastKnown = new Map();
   const subscribers = new Set();
   let limited = false;
+  let parsedPages = null;
 
   function readRaw(key, operation) {
     try {
@@ -55,9 +56,21 @@ export function createBookmarkStore({ getStorage = () => window.localStorage, no
       return raw;
     }
   }
+  function savedPages(key, raw) {
+    // 翻页只查一个成员；每次仍读取原字节以感知外部修改，但相同内容不重复解析整章。
+    // 只保留最近一章，书架遍历不能使解析缓存随章节或历史版本无界增长。
+    if (parsedPages?.key !== key || parsedPages.raw !== raw) {
+      parsedPages = { key, raw, values: pagesFromIds(parseJson(raw), key) };
+    }
+    return parsedPages.values;
+  }
   function pages(key, operation) {
-    const values = pagesFromIds(parseJson(readRaw(FAVORITES_PREFIX + key, operation)), key);
-    for (const [n, change] of pending.get(key) ?? []) {
+    const saved = savedPages(key, readRaw(FAVORITES_PREFIX + key, operation));
+    const changes = pending.get(key);
+    if (!changes?.size) return saved;
+    // 临时修改不能污染已解析的持久快照；放弃/冲突重试仍以原字节为准。
+    const values = new Set(saved);
+    for (const [n, change] of changes) {
       if (change.present) values.add(n);
       else values.delete(n);
     }

@@ -27,6 +27,7 @@ function element(tag = '') {
     contains(node) { return node === this || descendants(this).includes(node); },
     closest(selector) {
       for (let node = this; node; node = node.parentElement) {
+        if (selector === 'a' && node.tag === 'a') return node;
         if (selector === '[data-series-id]' && Object.hasOwn(node.dataset, 'seriesId')) return node;
         if (selector === '[data-history-key]' && Object.hasOwn(node.dataset, 'historyKey')) return node;
       }
@@ -141,15 +142,16 @@ function catalog() {
   ];
 }
 
-function libraryFixture({ data = catalog(), records = {}, denied = false, deniedKeys = [], autoFlushStorage = true, onSummary } = {}) {
+function libraryFixture({ data = catalog(), records = {}, denied = false, deniedKeys = [], autoFlushStorage = true, onSummary, historyState = null } = {}) {
   const storage = storageFixture(records);
   storage.denyReadKeys = new Set(deniedKeys);
   const win = element('window');
   installStorageClock(win, autoFlushStorage);
   const access = { denied };
+  win.history = { state: historyState, replaceState(value) { this.state = value; } };
   const getStorage = () => { if (access.denied) throw new Error('Storage denied'); return storage; };
   const root = element('section');
-  const nodes = Object.fromEntries(['list', 'empty', 'filter', 'search', 'sort', 'count', 'storage-note', 'feedback', 'catalog', 'toolbar', 'pending', 'retry', 'discard'].map((name) => [name, element(name)]));
+  const nodes = Object.fromEntries(['list', 'empty', 'filter', 'search', 'sort', 'count', 'more', 'storage-note', 'feedback', 'catalog', 'toolbar', 'pending', 'retry', 'discard'].map((name) => [name, element(name)]));
   for (const [name, tag] of Object.entries({ list: 'ul', empty: 'p', search: 'input', count: 'p', more: 'button', refresh: 'button', toolbar: 'div' })) {
     nodes[`history-${name}`] = element(tag);
   }
@@ -876,4 +878,140 @@ test('放弃书架失败删除恢复已保存记录，不清理磁盘或其他�
   assert.equal(f.storage.operations.length, writes);
   assert.match(f.nodes.feedback.textContent, /已放弃/);
   f.controller.destroy();
+});
+
+
+function largeShelf(size) {
+  const data = Array.from({ length: size }, (_, i) => ({
+    id: 's' + i, title: '故事 ' + i, url: '/s' + i + '/', coverUrl: null, authors: ['共同作者'],
+    issues: [{ id: 'v', title: '合集', chapters: [
+      { key: 's' + i + '/v/c', title: '第一话', url: '/s' + i + '/v/c/', pages: 2 },
+    ] }],
+  }));
+  const records = Object.fromEntries(data.map((series) => [shelfKey(series.id), saved()]));
+  return { data, records };
+}
+
+test('大量书架作品按批显示，追加保留已有节点并聚焦新作品，筛选仍覆盖全部收藏', () => {
+  const f = libraryFixture(largeShelf(501));
+  assert.equal(f.nodes.list.children.length, 50);
+  assert.equal(f.nodes.more.hidden, false);
+  assert.equal(f.summaries.at(-1).savedSeries, 501, '概览不得只统计首批');
+  assert.match(f.nodes.count.textContent, /显示 50 \/ 501 部/);
+  const reads = f.storage.reads;
+  const first = f.row('s0');
+  f.nodes.more.fire('click');
+  assert.equal(f.nodes.list.children.length, 100);
+  assert.equal(f.row('s0'), first, '加载更多不重建已有卡片');
+  assert.equal(f.root.ownerDocument.activeElement, f.row('s50').querySelector('[data-library-action="title"]'));
+  assert.equal(f.storage.reads, reads, '追加不重读存储');
+
+  f.nodes.search.value = '故事 500';
+  f.nodes.search.fire('input');
+  assert.deepEqual(f.nodes.list.children.map((row) => row.dataset.seriesId), ['s500']);
+  assert.equal(f.nodes.more.hidden, true);
+  f.nodes.search.value = '共同作者';
+  f.nodes.search.fire('input');
+  assert.equal(f.nodes.list.children.length, 50, '新的筛选从首批显示');
+  assert.equal(f.nodes.more.hidden, false);
+  assert.equal(f.storage.reads, reads, '筛选仍只使用完整内存快照');
+  assert.deepEqual(f.storage.operations, []);
+  f.controller.destroy();
+  f.nodes.more.fire('click');
+  assert.equal(f.nodes.list.children.length, 50, '销毁后不再追加');
+});
+
+test('书架外部更新将焦点作品挪到后批时保留焦点，全部匹配消失时更多按钮焦点可退出', () => {
+  const f = libraryFixture(largeShelf(151));
+  const focused = f.readLink('s0');
+  focused.focus();
+  for (let i = 1; i < 151; i++) f.storage.data.set(shelfKey('s' + i), JSON.stringify(saved('want', 20)));
+  f.win.fire('storage', { key: null });
+  assert.equal(f.nodes.list.children.length, 151, '自动展开到原焦点所在批');
+  assert.equal(f.root.ownerDocument.activeElement, f.readLink('s0'));
+  assert.deepEqual(f.readLink('s0').focusOptions, { preventScroll: true });
+  f.storage.data.delete(shelfKey('s0'));
+  f.win.fire('storage', { key: shelfKey('s0') });
+  assert.equal(f.root.ownerDocument.activeElement, f.nodes.filter);
+
+  f.nodes.search.fire('input');
+  assert.equal(f.nodes.list.children.length, 50);
+  f.nodes.more.focus();
+  f.storage.data.clear();
+  f.win.fire('storage', { key: null });
+  assert.equal(f.nodes.more.hidden, true);
+  assert.equal(f.root.ownerDocument.activeElement, f.nodes.search, '不把焦点留在已隐藏按钮');
+  f.controller.destroy();
+});
+
+test('书架展开后的原生导航保存筛选与焦点，重新挂载和页面恢复返回同一作品', () => {
+  const shelf = largeShelf(123);
+  const f = libraryFixture({ ...shelf, historyState: { sibling: 'preserved' } });
+  f.nodes.search.value = '共同作者';
+  f.nodes.filter.value = 'want';
+  f.nodes.sort.value = 'recent';
+  f.nodes.search.fire('input');
+  f.nodes.more.fire('click');
+  const link = f.readLink('s80');
+  link.focus();
+  f.nodes.list.fire('click', { target: link, button: 0 });
+  const savedState = structuredClone(f.win.history.state);
+  assert.equal(savedState.sibling, 'preserved');
+  assert.deepEqual(savedState.pagehavenLibraryView, {
+    id: 's80', action: 'read', query: '共同作者', filter: 'want', sort: 'recent', limit: 100,
+  });
+  f.controller.destroy();
+
+  const returned = libraryFixture({ ...shelf, historyState: savedState });
+  assert.equal(returned.nodes.search.value, '共同作者');
+  assert.equal(returned.nodes.filter.value, 'want');
+  assert.equal(returned.nodes.sort.value, 'recent');
+  assert.equal(returned.nodes.list.children.length, 100);
+  assert.equal(returned.root.ownerDocument.activeElement, returned.readLink('s80'));
+  returned.win.fire('pageshow', { persisted: true });
+  assert.equal(returned.root.ownerDocument.activeElement, returned.readLink('s80'));
+  returned.nodes.search.value = '故事 122';
+  returned.nodes.search.fire('input');
+  assert.equal(returned.win.history.state.pagehavenLibraryView, null, '显式换筛选清除旧返回点');
+  returned.win.fire('pageshow', { persisted: true });
+  assert.equal(returned.nodes.search.value, '故事 122');
+  assert.equal(returned.nodes.list.children.length, 1);
+  assert.equal(returned.win.history.state.sibling, 'preserved');
+  assert.deepEqual(returned.storage.operations, []);
+  returned.controller.destroy();
+});
+
+test('书架返回点只接受当前目录与合法控件状态，新窗口点击不污染当前历史', () => {
+  const shelf = largeShelf(80);
+  const invalid = [
+    { id: 'outside', action: 'read', query: '', filter: 'all', sort: 'updated', limit: 100 },
+    { id: 's60', action: 'remove', query: '', filter: 'all', sort: 'updated', limit: 100 },
+    { id: 's60', action: 'read', query: '', filter: 'unknown', sort: 'updated', limit: 100 },
+    { id: 's60', action: 'read', query: '', filter: 'all', sort: 'updated', limit: Infinity },
+  ];
+  for (const point of invalid) {
+    const f = libraryFixture({ ...shelf, historyState: { pagehavenLibraryView: point } });
+    assert.equal(f.nodes.list.children.length, 50);
+    assert.equal(f.root.ownerDocument.activeElement, null);
+    f.controller.destroy();
+  }
+  const f = libraryFixture(shelf);
+  f.nodes.list.fire('click', { target: f.readLink('s1'), button: 0, ctrlKey: true });
+  assert.equal(f.win.history.state, null);
+  f.nodes.list.fire('click', { target: f.readLink('s1'), button: 0, defaultPrevented: true });
+  assert.equal(f.win.history.state, null);
+  f.nodes.more.fire('click');
+  const cover = f.row('s60').children[0];
+  cover.focus();
+  f.nodes.list.fire('click', { target: cover, button: 0 });
+  const state = structuredClone(f.win.history.state);
+  assert.equal(state.pagehavenLibraryView.action, 'title', '封面返回到可访问的标题链接');
+  assert.equal(state.pagehavenLibraryView.id, 's60');
+  f.win.fire('pageshow', { persisted: true });
+  assert.equal(f.root.ownerDocument.activeElement, f.row('s60').querySelector('[data-library-action="title"]'), 'BFCache保留封面焦点时也返回可访问标题');
+  f.controller.destroy();
+  const returned = libraryFixture({ ...shelf, historyState: state });
+  assert.equal(returned.nodes.list.children.length, 80);
+  assert.equal(returned.root.ownerDocument.activeElement, returned.row('s60').querySelector('[data-library-action="title"]'));
+  returned.controller.destroy();
 });

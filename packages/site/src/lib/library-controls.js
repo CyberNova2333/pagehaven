@@ -5,6 +5,7 @@ import { createStorageRefresh } from './storage-refresh.js';
 import { resumeHref } from './reading-progress.js';
 
 const ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
+const LIBRARY_PAGE_SIZE = 50;
 const TEMPORARY_NOTE = '浏览器未允许保存书架，本页操作仅临时保留；离开或刷新页面后可能丢失。';
 const PROGRESS_NOTE = '部分阅读记录暂时无法读取，最近阅读与继续阅读可能不完整；原记录不会被改动。';
 const statusLabel = (value) => READING_STATUSES.find((status) => status.value === value)?.label ?? '';
@@ -115,6 +116,7 @@ export function mountLibrary(root, options = {}) {
   const search = root.querySelector('#library-search');
   const sort = root.querySelector('#library-sort');
   const count = root.querySelector('#library-count');
+  const more = root.querySelector('#library-more');
   const storageNote = root.querySelector('#library-storage-note');
   const feedback = root.querySelector('#library-feedback');
   const pending = root.querySelector('#library-pending');
@@ -135,6 +137,8 @@ export function mountLibrary(root, options = {}) {
     return;
   }
   let entries = [];
+  let matches = [];
+  let limit = LIBRARY_PAGE_SIZE;
   let historyRows = [];
   let historyLimit = 20;
   let progressLimited = false;
@@ -142,6 +146,28 @@ export function mountLibrary(root, options = {}) {
   const libraryKeys = new Set(catalog.map((series) => LIBRARY_PREFIX + series.id));
   const progressKeys = new Set(catalog.flatMap((series) => series.issues.flatMap((issue) => issue.chapters.map((chapter) => `gallery:progress:${chapter.key}`))));
   const storageRefresh = createStorageRefresh(win, () => refresh());
+
+  function saveReturnPoint(point) {
+    try { win.history.replaceState({ ...win.history.state, pagehavenLibraryView: point }, ''); }
+    catch { /* 历史记录不可写时仍使用原生链接打开作品。 */ }
+  }
+  function readReturnPoint() {
+    const point = win.history?.state?.pagehavenLibraryView;
+    return typeof point?.id === 'string' && libraryKeys.has(LIBRARY_PREFIX + point.id)
+      && typeof point.query === 'string' && ['all', ...READING_STATUSES.map((state) => state.value)].includes(point.filter)
+      && ['updated', 'recent'].includes(point.sort) && ['read', 'title'].includes(point.action)
+      && Number.isSafeInteger(point.limit) && point.limit >= LIBRARY_PAGE_SIZE ? point : null;
+  }
+  function restoreView() {
+    const point = readReturnPoint();
+    if (point) {
+      search.value = point.query;
+      filter.value = point.filter;
+      if (sort) sort.value = point.sort;
+      limit = Math.min(point.limit, Math.ceil(catalog.length / LIBRARY_PAGE_SIZE) * LIBRARY_PAGE_SIZE);
+    }
+    refresh('', point);
+  }
 
   const element = (tag, className, text) => {
     const node = doc.createElement(tag);
@@ -223,20 +249,31 @@ export function mountLibrary(root, options = {}) {
     return row;
   }
 
-  function render() {
+  function appendCards(moveFocus = false) {
+    const previous = list.children.length;
+    list.append(...matches.slice(previous, limit).map(card));
+    more.hidden = list.children.length >= matches.length;
+    count.textContent = matches.length > LIBRARY_PAGE_SIZE
+      ? `共 ${entries.length} 部作品 · 显示 ${list.children.length} / ${matches.length} 部`
+      : `共 ${entries.length} 部作品 · 显示 ${matches.length} 部`;
+    if (moveFocus) list.children[previous]?.querySelector('[data-library-action="title"]').focus();
+  }
+  function render(focusedSeries) {
     const query = search.value.trim().normalize('NFKC').toLowerCase();
-    const visible = entries.filter(({ series, entry }) => (filter.value === 'all' || entry.status === filter.value)
+    matches = entries.filter(({ series, entry }) => (filter.value === 'all' || entry.status === filter.value)
       && `${series.title} ${series.authors.join(' ')}`.normalize('NFKC').toLowerCase().includes(query));
-    if (sort?.value === 'recent') visible.sort((left, right) => Number(Boolean(right.progress)) - Number(Boolean(left.progress))
+    if (sort?.value === 'recent') matches.sort((left, right) => Number(Boolean(right.progress)) - Number(Boolean(left.progress))
       || (right.progress?.ts ?? 0) - (left.progress?.ts ?? 0)
       || right.entry.updatedAt - left.entry.updatedAt || left.order - right.order);
-    list.replaceChildren(...visible.map(card));
-    list.hidden = visible.length === 0;
-    empty.hidden = visible.length > 0;
+    const focusedIndex = focusedSeries ? matches.findIndex(({ series }) => series.id === focusedSeries) : -1;
+    if (focusedIndex >= limit) limit = Math.ceil((focusedIndex + 1) / LIBRARY_PAGE_SIZE) * LIBRARY_PAGE_SIZE;
+    list.replaceChildren();
+    appendCards();
+    list.hidden = matches.length === 0;
+    empty.hidden = matches.length > 0;
     empty.textContent = entries.length ? '没有符合筛选条件的作品。试试其他状态或清空搜索。'
       : catalog.length ? '书架还是空的。在作品页点击“加入书架”，把想读的故事留在这里。'
         : '当前还没有作品。内容发布后，即可在作品页加入书架。';
-    count.textContent = `共 ${entries.length} 部作品 · 显示 ${visible.length} 部`;
     storageNote.hidden = !store.limited && !progressLimited;
     storageNote.textContent = [store.limited ? TEMPORARY_NOTE : '', progressLimited ? PROGRESS_NOTE : ''].filter(Boolean).join(' ');
   }
@@ -284,14 +321,17 @@ export function mountLibrary(root, options = {}) {
       (next ?? historySearch).focus({ preventScroll: !hadVisibleFocus });
     } else if (active === historyMore && historyMore.hidden) historySearch.focus({ preventScroll: !hadVisibleFocus });
   }
-  function refresh(message = '') {
+  function refresh(message = '', returnPoint = null) {
     storageRefresh.cancel();
     if (destroyed) return;
     const active = doc.activeElement;
     const historyHadVisibleFocus = historyFocusVisible(active);
-    const focusedSeries = list.contains(active) ? active.closest('[data-series-id]')?.dataset.seriesId : null;
+    const restoring = returnPoint && (!active || active === doc.body);
+    const focusedSeries = list.contains(active) ? active.closest('[data-series-id]')?.dataset.seriesId : restoring ? returnPoint.id : null;
     const focusedControl = active?.tagName === 'SELECT' ? 'select'
-      : active?.dataset.libraryAction ? `[data-library-action="${active.dataset.libraryAction}"]` : null;
+      : active?.dataset.libraryAction ? `[data-library-action="${active.dataset.libraryAction}"]`
+        : active?.className === 'library-cover' ? '[data-library-action="title"]'
+          : restoring ? `[data-library-action="${returnPoint.action}"]` : null;
     let storage;
     let storageDenied = false;
     try { storage = getStorage(); } catch { storageDenied = true; }
@@ -310,14 +350,38 @@ export function mountLibrary(root, options = {}) {
     } catch { /* 概览失效不阻断书架、最近阅读及备份保护。 */ }
     feedback.textContent = message;
     if (pending) pending.hidden = !store.hasPending;
-    render();
+    render(focusedSeries ?? returnPoint?.id);
     renderHistory(historyHadVisibleFocus);
     if (focusedSeries && focusedControl) {
       const next = list.querySelector(`[data-series-id="${focusedSeries}"] ${focusedControl}`);
       (next ?? filter).focus({ preventScroll: true });
+      if (restoring && next) next.scrollIntoView?.({ block: 'center', behavior: 'instant' });
+    } else if (active === more && more.hidden) {
+      search.focus({ preventScroll: true });
     }
   }
-  const onFilter = () => { if (!destroyed) render(); };
+  const onFilter = () => {
+    if (destroyed) return;
+    saveReturnPoint(null);
+    limit = LIBRARY_PAGE_SIZE;
+    render();
+  };
+  const onMore = () => {
+    if (destroyed || more.hidden) return;
+    limit += LIBRARY_PAGE_SIZE;
+    appendCards(true);
+  };
+  const onResultClick = (event) => {
+    if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const link = event.target.closest?.('a');
+    // 封面也是作品入口，返回时将焦点交给可访问的标题链接。
+    const action = link?.dataset.libraryAction ?? (link?.className === 'library-cover' ? 'title' : null);
+    if (!list.contains(link) || !['read', 'title'].includes(action)) return;
+    saveReturnPoint({
+      id: link.closest('[data-series-id]').dataset.seriesId, action,
+      query: search.value, filter: filter.value, sort: sort?.value ?? 'updated', limit,
+    });
+  };
   const onHistoryFilter = () => { if (!destroyed) { historyLimit = 20; renderHistory(); } };
   const onHistoryMore = () => {
     if (destroyed || !historyList) return;
@@ -331,6 +395,7 @@ export function mountLibrary(root, options = {}) {
     if (event.key === null || libraryKeys.has(event.key) || progressKeys.has(event.key)) storageRefresh.request();
   };
   const onShow = () => refresh();
+  const onPageShow = (event) => event.persisted ? restoreView() : refresh();
   const returnFromRecovery = () => {
     if (!store.hasPending) {
       search.focus({ preventScroll: true });
@@ -351,6 +416,8 @@ export function mountLibrary(root, options = {}) {
   };
   filter.addEventListener('change', onFilter);
   search.addEventListener('input', onFilter);
+  more.addEventListener('click', onMore);
+  list.addEventListener('click', onResultClick);
   sort?.addEventListener('change', onFilter);
   historySearch?.addEventListener('input', onHistoryFilter);
   historyMore?.addEventListener('click', onHistoryMore);
@@ -358,12 +425,12 @@ export function mountLibrary(root, options = {}) {
   retry?.addEventListener('click', onRetry);
   discard?.addEventListener('click', onDiscard);
   win.addEventListener('storage', onStorage);
-  win.addEventListener('pageshow', onShow);
+  win.addEventListener('pageshow', onPageShow);
   win.addEventListener('focus', onShow);
   root.querySelector('[data-library-toolbar]').hidden = false;
   const historyToolbar = root.querySelector('[data-history-toolbar]');
   if (historyToolbar) historyToolbar.hidden = false;
-  refresh();
+  restoreView();
   root.setAttribute('aria-busy', 'false');
   return {
     get hasPending() { return store.hasPending; },
@@ -372,6 +439,8 @@ export function mountLibrary(root, options = {}) {
       storageRefresh.destroy();
       filter.removeEventListener('change', onFilter);
       search.removeEventListener('input', onFilter);
+      more.removeEventListener('click', onMore);
+      list.removeEventListener('click', onResultClick);
       sort?.removeEventListener('change', onFilter);
       historySearch?.removeEventListener('input', onHistoryFilter);
       historyMore?.removeEventListener('click', onHistoryMore);
@@ -379,7 +448,7 @@ export function mountLibrary(root, options = {}) {
       retry?.removeEventListener('click', onRetry);
       discard?.removeEventListener('click', onDiscard);
       win.removeEventListener('storage', onStorage);
-      win.removeEventListener('pageshow', onShow);
+      win.removeEventListener('pageshow', onPageShow);
       win.removeEventListener('focus', onShow);
     },
   };
