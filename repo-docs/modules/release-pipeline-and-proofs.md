@@ -10,6 +10,8 @@
 
 Makers 使用根工作区锁定的官方 SDK，随根依赖一起审计。Cloudflare 与 ESA 的 CLI 仍由 `pnpm dlx` 在发布时单独解析。
 
+Makers SDK、ESLint 及其配置数组使用的 `minimatch` 由[工作区约束](../../pnpm-workspace.yaml)定向固定为 `11.0.8`，与根锁文件同步，覆盖[长通配模式编译复杂度](https://github.com/advisories/GHSA-cf2h-pxjq-68xw)和[字面输入转义](https://github.com/advisories/GHSA-c859-jr93-m5j4)两条公告。当前模式来自仓库 ESLint 配置及 SDK 的固定排除规则，目录中的文件名作为待匹配路径；站点浏览器代码不引用该工具依赖。更新后以实际 SDK 打包核对保留与排除集合，不能把依赖审计通过当作云端部署验收。
+
 ## 静态输出、预算检查与随机证明检验
 
 - **静态输出边界**：[静态输出检验](../../scripts/lib/static-output.mjs)（`redirectOutputPaths` 与 `metaRefresh`）保证重定向源为有效站内路径且输出文件严禁逃逸 `DIST_DIR`，同时对生成跳转页的 `lang` 与 `url` 做 HTML 属性转义。
