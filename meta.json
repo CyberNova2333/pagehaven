@@ -40,12 +40,12 @@
   "highlights": {
     "zh": [
       "浏览器端 SQLite Wasm 检索可启用 HTTP Range 按需读取索引分块，输入台词即可跳转到对应章节和页码",
-      "支持单页、双页、长条滚动切换，带本地书架状态、页码书签备注以及 JSON 进度导入导出",
+      "支持单页、双页和长条阅读，提供手机专用触控工具栏与缩放、本地书架、页码书签备注和 JSON 进度备份",
       "通过一份 site.config.yaml 配置文件即可构建部署到 GitHub Pages 或 Cloudflare Workers 等静态托管平台"
     ],
     "en": [
       "Client-side SQLite Wasm with optional HTTP Range requests for searching dialogue without a backend server",
-      "Single, double, and vertical-scroll reading modes with local bookmarks and JSON progress backup/restore",
+      "Single, double, and vertical-scroll reading with dedicated mobile touch controls and zoom, local bookmarks, and JSON progress backup/restore",
       "Single site.config.yaml configuration targeting GitHub Pages, Cloudflare Workers, and other static hosts"
     ]
   },
@@ -64,5 +64,5 @@
   "additionalTermsConsent": {
     "CyberNova": true
   },
-  "updatedAt": "2026-11-21"
+  "updatedAt": "2026-12-02"
 }

@@ -1,5 +1,16 @@
-<!-- SPDX-License-Identifier: AGPL-3.0-only | This file is part of Pagehaven · 页间 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md). -->
-<div id="reader-bookmarks" class="reader-bookmarks" hidden>
+---
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Pagehaven · 页间 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
+const { mobileEnabled = false } = Astro.props;
+---
+
+<div id="reader-bookmarks" class="reader-bookmarks" hidden aria-label="页码书签">
+  {mobileEnabled && (
+    <div class="mobile-panel-head">
+      <h2>本页书签</h2>
+      <button id="mobile-bookmarks-close" class="mobile-reader-icon" type="button" aria-label="关闭本页书签"><span aria-hidden="true">×</span></button>
+    </div>
+  )}
   <div class="bookmark-actions">
     <span data-bookmark-page></span>
     <button class="btn" type="button" data-bookmark-toggle aria-pressed="false">收藏当前页</button>

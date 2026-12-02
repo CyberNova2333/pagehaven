@@ -6,6 +6,12 @@ const { features } = Astro.props;
 ---
 
 <div id="settings" class="settings card" hidden aria-label="阅读设置">
+  {features.mobile_reader && (
+    <div class="mobile-panel-head">
+      <h2>阅读设置</h2>
+      <button id="mobile-settings-close" class="mobile-reader-icon" type="button" aria-label="关闭阅读设置"><span aria-hidden="true">×</span></button>
+    </div>
+  )}
   <p class="settings-row"><span>模式</span>
     <label><input type="radio" name="reader-mode" value="single" /> 单页</label>
     <label><input type="radio" name="reader-mode" value="long" /> 长条</label>
@@ -20,7 +26,7 @@ const { features } = Astro.props;
     <label><input type="radio" name="reader-dir" value="rtl" /> 右→左</label>
   </p>
   <p class="settings-row"><span>亮度</span>
-    <input id="brightness" type="range" min="40" max="100" value="100" />
+    <input id="brightness" type="range" min="40" max="100" value="100" aria-label="画面亮度" />
   </p>
   {features.comimi_reader && <EnhancedReader />}
   <p class="settings-row settings-note">快捷键：← / → 翻页，空格下一页，/ 搜内容，f 全屏，t 目录，Esc 关闭</p>

@@ -20,6 +20,22 @@ On `/search/`, title, author and tag filters use the catalog index. Dialogue sea
 - If folded, lowercased input has fewer than two Unicode code points, the form shows a local hint.
 - The first valid query loads the SQLite runtime and OpenCC dictionary, then searches the version pinned by `config.db.release`. Whole-file downloads verify the database digest. Range reads verify the chunk manifest and each block SQLite reads.
 
+### Mobile Controls and the Shared Reading Core
+
+`features.mobile_reader` is enabled by default. Set it to `false` to use the standard interface. The mobile module loads on demand when the viewport is at most 64rem wide and the primary input is coarse or cannot hover. Narrow desktop windows retain desktop controls; without JavaScript, the complete chapter remains readable.
+
+| Mobile action | Result |
+| --- | --- |
+| Tap the center or page badge | The center toggles the controls; the page badge opens them. Chapter list, search, bookmarks, text selection and settings are at the bottom |
+| In paginated modes, tap a page edge or swipe horizontally | Turn in the configured LTR / RTL direction; previous/next buttons follow chapter order |
+| Double-tap a paginated image | Toggle 2× image zoom; drag the enlarged image without turning pages |
+| Pinch or scroll a long strip | Keep native browser zoom and scrolling; after native zoom, pan in either direction without turning pages |
+| Enable text selection | Activate dialogue selection and copying; exit to restore canvas gestures |
+| Drag the page slider | Preview while dragging and navigate on release; cancellation preserves the reading position |
+| Choose double-page on a narrow screen | Temporarily display one page below 800px; restore two pages at wider sizes without changing the saved preference or exact target page |
+
+The mobile layer uses the existing controller, bookmark editor, URL and progress store. Closing a bookmark panel preserves its draft and target page. Page exit closes temporary panels and cancels unfinished gestures; a cached return reuses the reader. A delayed layout change captures the current long-image position before changing the document, then restores that position. An unfinished restoration is rescheduled with its original target. If native browser zoom is active in long-strip mode, the interface handoff waits until the original scale is restored; zoom and panning remain with the browser. The optional enhanced viewer takes exclusive input ownership when active.
+
 ### Standard Reader vs Opt-In `@yui540/comimi` Enhancement
 
 `EnhancedReader` (`features.comimi_reader`) delegates URL hashes (`#p<n>`, `#p<n>b<i>`), progress persistence, bookmarks (`gallery:favorites:*`), and long-strip/text-layer accuracy back to `reader.galleryReader`. Entering long-strip mode, checking "show text", or landing on a `#p<n>b<i>` search anchor automatically pauses the enhanced viewer and restores it cleanly when leaving those modes.

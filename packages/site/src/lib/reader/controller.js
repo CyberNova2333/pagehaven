@@ -14,18 +14,19 @@ export function createReaderController({
 }) {
   let page = 1, bubble = null, enhancement = null;
   let longView = null, scrollFrame = 0, suspended = false, resumeTarget = null;
-  let subscribers = [], publication = 0;
+  let subscribers = [], publication = 0, compactLayout = false;
   const { settings, resumeInLongMode } = loadReaderSettings({
     resumeInLongMode: browserHistory.state?.pagehavenLongResume === dataset.key,
     location: browserLocation, total, chapterUrl: dataset.url, readSavedProgress: progress.read, read: readSettings,
   });
   const isEnhanced = () => Boolean(enhancement);
-  const getState = () => ({ page, requestedPage: page, mode: settings.mode, dir: settings.dir, fit: settings.fit });
+  const effectiveMode = () => compactLayout && settings.mode === 'double' ? 'single' : settings.mode;
+  const getState = () => ({ page, requestedPage: page, mode: effectiveMode(), preferredMode: settings.mode, dir: settings.dir, fit: settings.fit });
   const clamp = (n) => clampPage(n, total);
-  const step = () => pageStep(settings.mode, isEnhanced());
+  const step = () => pageStep(effectiveMode(), isEnhanced());
   const spread = (n = page) => spreadStartFor(n, step());
-  const renderProgress = () => view.renderProgress(page, settings.mode);
-  const syncImages = () => images.sync(spread(), step(), settings.mode !== 'long' && !enhancement);
+  const renderProgress = () => view.renderProgress(page, effectiveMode());
+  const syncImages = () => images.sync(spread(), step(), effectiveMode() !== 'long' && !enhancement);
   const highlight = (n, b, center) => { bubble = view.highlight(n, b, center); };
 
   function publish() {
@@ -44,7 +45,7 @@ export function createReaderController({
   }
 
   function renderSettings() {
-    settingsControls.render(settings);
+    settingsControls.render({ ...settings, mode: effectiveMode(), preferredMode: settings.mode });
     overlays.syncImmersiveState();
     view.renderStage(spread(), step(), settings.dir);
     renderProgress();
@@ -224,6 +225,50 @@ export function createReaderController({
     publish();
   }
 
+  // 当前可用宽度只约束呈现，不改写用户选择，也不重新解释旧 hash 或续读记录。
+  function setCompactLayout(value) {
+    if (suspended || compactLayout === Boolean(value)) return;
+    const previousMode = effectiveMode();
+    compactLayout = Boolean(value);
+    if (previousMode === effectiveMode()) return;
+    renderSettings();
+    display(page);
+    if (bubble) view.centerHighlight();
+    else view.revealPageStart(page, true);
+    publish();
+  }
+
+  // 异步界面改变文档几何时，采样眼前的位置，再一次性换布局并归位。
+  // 恢复尚未完成时重排同一目标，不把旧布局的首帧测量当成新位置提交。
+  function updateLayout(change, compact = compactLayout) {
+    if (suspended) return;
+    const isLong = settings.mode === 'long';
+    const interrupted = isLong ? restoration.interrupt() : null;
+    let geometry = null;
+    if (isLong && !interrupted) {
+      updateLongPage(false);
+      rememberLongView(view.bubbleInView());
+      geometry = longView;
+    }
+    change();
+    compactLayout = Boolean(compact);
+    renderSettings();
+    if (interrupted) {
+      const { n, b, scroll, longOffset } = interrupted.target;
+      restoreLongPage(n, b, scroll, longOffset);
+      return;
+    }
+    display(page);
+    if (isLong && geometry) {
+      if (geometry.bubble) view.centerHighlight();
+      else win.scrollBy({ top: scrollDeltaForGeometry(view.longImagePosition(page), geometry.ratio, geometry.gap), behavior: 'instant' });
+      rememberLongView(view.bubbleInView());
+    } else if (bubble && !isLong) view.centerHighlight();
+    else if (!isLong) view.revealPageStart(page, true);
+    renderProgress();
+    publish();
+  }
+
   function go(delta) {
     if (suspended) return;
     if (enhancement) { enhancement.navigate(delta); return; }
@@ -270,6 +315,13 @@ export function createReaderController({
 
   const bridge = {
     getState,
+    isEnhanced,
+    setCompactLayout,
+    updateLayout,
+    closePanels: () => overlays.closeAll(),
+    hasBlockingOverlay: () => overlays.hasBlockingOverlay(),
+    turnToPage: (n) => selectPage(n, true),
+    goPhysical: (delta) => go(physicalDelta(delta, settings.dir)),
     subscribe(fn) {
       subscribers.push(fn);
       return () => { subscribers = subscribers.filter((item) => item !== fn); };
@@ -277,6 +329,7 @@ export function createReaderController({
     showPage: (n) => selectPage(n),
     showBubble,
     setEnhancement(adapter) {
+      if (enhancement === adapter) return;
       enhancement = adapter;
       if (!suspended) overlays.syncImmersiveState();
       syncImages();

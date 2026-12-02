@@ -67,7 +67,7 @@ export function parseByteRange(header, total) {
   return { start, end };
 }
 
-async function buildDemo({ rangeSearch = false, dataDir = join(sample, 'data'), publicDemo = false } = {}) {
+async function buildDemo({ rangeSearch = false, dataDir = join(sample, 'data'), publicDemo = false, mobileReader, comimiReader } = {}) {
   const work = await mkdtemp(join(tmpdir(), 'pagehaven-demo-'));
   const dist = join(work, 'dist');
   const out = join(work, 'out');
@@ -88,6 +88,8 @@ async function buildDemo({ rangeSearch = false, dataDir = join(sample, 'data'), 
     }
     config.site.logo = '/favicon.svg';
     Object.assign(config.features, { text_layer: true, range_search: Boolean(rangeSearch), platform_config: false });
+    if (!publicDemo && typeof mobileReader === 'boolean') config.features.mobile_reader = mobileReader;
+    if (!publicDemo && typeof comimiReader === 'boolean') config.features.comimi_reader = comimiReader;
     Object.assign(config.appearance, { show_search: true, show_library: true });
     await writeFile(env.CONFIG_FILE, JSON.stringify(config));
     for (const step of ['config', 'manifest', 'db', 'site', 'index', 'sitemap']) {
@@ -141,8 +143,8 @@ export async function exportPublicDemo(destination) {
   }
 }
 
-export async function startDemo({ host = '127.0.0.1', port = 4321, rangeSearch = false, dataDir = join(sample, 'data') } = {}) {
-  const { work, files } = await buildDemo({ rangeSearch, dataDir });
+export async function startDemo({ host = '127.0.0.1', port = 4321, rangeSearch = false, dataDir = join(sample, 'data'), mobileReader, comimiReader } = {}) {
+  const { work, files } = await buildDemo({ rangeSearch, dataDir, mobileReader, comimiReader });
   try {
     const server = createServer(async (req, res) => {
       const file = files.get(req.url.split('?')[0]);

@@ -11,7 +11,7 @@ Pagehaven 使用 `site.config.yaml` 作为唯一配置真相源（SSOT），通�
 | `images` | `hosts`、`prefix` | 1–2 个有效 CDN 主机；`prefix` 默认 `img/`（安全 ASCII 前缀） | 阅读器图片与前端检索库读取域名与路径前缀 |
 | `db` | `page_size`、`chunk_size`、`prefix`、`whole_download_max_bytes` | `page_size`: `4096`；`chunk_size`: `65536`；`prefix`: `db/`；上限 `31457280` | 控制 SQLite 页对齐、分块清单粒度及浏览器端整库下载保护上限 |
 | `search` | `request_chunk_size`、`min_match_length`、`api_path` | `4096`、`3`、`/api/search` | 页大小须与 `db.page_size` 一致。归一化后三字起走 FTS5，两字走 LIKE。函数路径为预留配置 |
-| `features` | `range_search`、`search_function`、`platform_config`、`text_layer`、`comimi_reader` | 默认 `false`、`false`、`true`、`true`、`false` | 分块检索、预留函数检索、平台文件、文字层和增强分页 |
+| `features` | `range_search`、`search_function`、`platform_config`、`text_layer`、`comimi_reader`、`mobile_reader` | 默认 `false`、`false`、`true`、`true`、`false`、`true` | 分块检索、预留函数检索、平台文件、文字层、增强分页和手机操作界面 |
 | `budgets` | `max_files`、`max_file_bytes` | 默认 `18000` 文件、`20971520` 字节（20 MiB） | 全站通用静态输出安全预算守卫 |
 | `headers` / `redirects` | HTTP 响应头映射与 301/302 跳转表 | 重定向源须为合法站内路径，目标严格限制在输出目录内 | 生成 `_headers`、`_redirects`、`edgeone.json` 与纯静态跳转 HTML |
 | `seo` | `indexnow_key` | `null` 或 `8–128` 位 `[A-Za-z0-9-]` | 非空时在 `dist/` 根目录写入 `<key>.txt` 并允许 `push:search` 推送新增 URL |

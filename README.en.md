@@ -28,7 +28,7 @@ Pagehaven is a **pure-static comic archive, multi-mode reader, and browser-side 
 
 | Area | What Pagehaven Delivers | Explicit Non-Goals & Hard Bounds |
 | --- | --- | --- |
-| Archive & Reader | One static HTML per chapter readable without JS, single/long-strip/double/Comimi layouts, `#p<n>b<i>` deep links | **No** user accounts, comments, SSR server runtimes, or online media upload portals |
+| Archive & Reader | One static HTML per chapter readable without JS; single/long-strip/double layouts, dedicated mobile controls, optional Comimi and `#p<n>b<i>` deep links | **No** user accounts, comments, SSR server runtimes, or online media upload portals |
 | Search & Chunking | Deterministic `normalizeText` + SQLite Wasm (`MATCH` >=3 / `LIKE` 2); optional verified HTTP Range reads in a worker | Rejects `<2`-char normalized queries; `30 MiB` whole-DB cap; opt in with `features.range_search`; raw OCR drafts excluded |
 | Shelves & Backups | Browser-local progress, bookmarks, 200-char notes, and schema-checked `pagehaven-reading-backup` JSON migration | Enforces `5 MiB` / `20,000`-record backup ceiling; **no** cloud account sync |
 | Static Delivery | Portable single build; private R2 upload + randomized live HTTPS proofs + ETag `If-Match` `manifest.json` flip | ESA hard cap `2,000` files (`<=1,999` app files); rejects `preview` on `github`/`all`; refuses embedded secrets or placeholder domains |

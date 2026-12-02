@@ -99,6 +99,7 @@ export function bindReaderInput(reader, { getMode, isEnhanced, go, goPhysical, o
     e.preventDefault();
   });
   reader.addEventListener('click', function (e) {
+    if (reader.galleryMobileInput?.handleClick(e)) return;
     if (isEnhanced()) return;
     if (e.target.closest('a') || e.target.closest('button') || e.target.closest('input') || e.target.closest('.toc') || e.target.closest('.settings') || e.target.closest('.reader-bookmarks') || e.target.closest('.chapter-find-popover') || e.target.closest('.text-copy-popover')) return;
     var boxEl = e.target.closest('.box');
@@ -114,6 +115,7 @@ export function bindReaderInput(reader, { getMode, isEnhanced, go, goPhysical, o
     if (!frame) return;
     var sel = window.getSelection();
     if (sel && sel.toString()) return;
+    if ((window.visualViewport?.scale ?? 1) > 1) return;
     if (overlays.isImmersiveViewport() && overlays.hasBlockingOverlay()) {
       overlays.closeAll();
       return;
@@ -129,7 +131,7 @@ export function bindReaderInput(reader, { getMode, isEnhanced, go, goPhysical, o
   var swipeStart = null;
   function canSwipePage() {
     // 首尾均检查浮层状态，手势开始后打开的面板也不能被底层翻页穿透。
-    return !isEnhanced() && getMode() !== 'long' && !overlays.hasBlockingOverlay() && !textCopy.isOpen()
+    return !reader.galleryMobileInput?.isActive() && !isEnhanced() && getMode() !== 'long' && !overlays.hasBlockingOverlay() && !textCopy.isOpen()
       && (window.visualViewport?.scale ?? 1) <= 1;
   }
   // 第二根手指可能落在阅读器外，整次缩放手势都应留给浏览器。

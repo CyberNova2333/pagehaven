@@ -14,6 +14,7 @@
 | 整库下载上限 (`whole_download_max_bytes`) | 浏览器整库下载 `.sqlite` 时的字节上限守卫（默认 30 MiB），流式读取超限即中断并在校验整份 SHA-256 后才交给 `sqlite-wasm` | [检索与分块模块](modules/search-db-and-chunkfetch.md) |
 | 分块取块基建 (`chunkfetch`) | `@gallery/core` 中已实现并单测的多源 HTTP Range 探测、EMA 延迟优选与逐块 SHA-256 校验层，供可选的浏览器 SQLite VFS 按需读取 | [检索与分块模块](modules/search-db-and-chunkfetch.md) |
 | 每话单 HTML 渐进阅读 | Astro 7.4 把同一话所有页与 `.box` 坐标框编入单一 HTML；无脚本时纵向可读，启用脚本后切换单页/条漫/双页与 `#p<n>b<i>` 定位 | [阅读器与书架模块](modules/static-reader-and-bookmarks.md) |
+| 本机阅读存储 (`localStorage`) | 当前浏览器中同源页面共用的阅读进度、偏好、书签和备注；读取或写入受限时仍可阅读，不等同于账号同步 | [阅读器与书架模块](modules/static-reader-and-bookmarks.md) |
 | 按组目录分页 (`series.json`) | 章节页面静态内联常量规模邻近目录，打开完整侧栏时懒加载作品分片 JSON 并按每组 100 话分页展示 | [阅读器与书架模块](modules/static-reader-and-bookmarks.md) |
 | 阅读备份 (`pagehaven-reading-backup`) | 浏览器端 `library`、`progress`、`bookmarks` 与 200 字 `notes` 的 JSON 迁移格式，受 5 MiB 与 20,000 条记录上限及严格字段白名单保护 | [阅读器与书架模块](modules/static-reader-and-bookmarks.md) |
 | 公开配置与部署控制模板分离 | `GENERATED_FILES`（`_headers`、`_redirects`、`edgeone.json`）随开关进 `dist`；`DEPLOY_CONFIG_FILES`（`wrangler.jsonc`、`esa.jsonc`）绝不复制进 `dist` | [配置与目标模块](modules/site-config-and-targets.md) |

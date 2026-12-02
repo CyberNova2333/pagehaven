@@ -1,0 +1,57 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Pagehaven · 页间 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
+const { series, issue, chapter, total, boxCount, showSearch, next, nextChapterUrl } = Astro.props;
+const hasSearch = boxCount > 0 || showSearch;
+const actionCount = 3 + Number(hasSearch) + Number(boxCount > 0);
+---
+
+<button id="mobile-menu-btn" class="mobile-page-hint" type="button" aria-label="打开阅读控制" aria-controls="reader-mobile-controls" aria-expanded="false" hidden>1 / {total}</button>
+
+<div id="reader-mobile-controls" class="reader-mobile-controls" hidden>
+  <header class="mobile-reader-top">
+    <a class="mobile-reader-icon" href={issue.url} aria-label={`返回「${issue.title}」目录`} title="返回目录"><span aria-hidden="true">‹</span></a>
+    <div class="mobile-reader-title">
+      <p>{series.title} · {issue.title}</p>
+      <h1>{chapter.title}</h1>
+    </div>
+    <button id="mobile-close-btn" class="mobile-reader-icon" type="button" aria-label="收起阅读控制" title="收起"><span aria-hidden="true">×</span></button>
+  </header>
+
+  <div class="mobile-reader-bottom" role="group" aria-label="手机阅读控制">
+    <div class="mobile-reader-progress">
+      <button id="mobile-page-prev" class="mobile-reader-icon" type="button" aria-label="上一页" title="上一页" disabled><span aria-hidden="true">‹</span></button>
+      <label class="mobile-visually-hidden" for="mobile-page-range">阅读页码</label>
+      <input id="mobile-page-range" type="range" min="1" max={total} step="1" value="1" disabled={total <= 1} aria-label="阅读页码" aria-valuetext={`第 1 页，共 ${total} 页`} />
+      <output id="mobile-page-output" for="mobile-page-range" aria-live="off">1 / {total}</output>
+      <button id="mobile-page-next" class="mobile-reader-icon" type="button" aria-label="下一页" title="下一页" disabled={total <= 1}><span aria-hidden="true">›</span></button>
+    </div>
+    <p id="mobile-layout-note" class="mobile-layout-note" hidden>当前屏幕较窄，暂以单页显示。</p>
+    <div class="mobile-reader-actions" style={`--mobile-action-count:${actionCount}`}>
+      <button id="mobile-toc-btn" class="mobile-reader-action" data-mobile-action="toc" type="button" aria-controls="toc" aria-expanded="false">
+        <span class="mobile-action-icon" aria-hidden="true">☰</span><span>目录</span>
+      </button>
+      {hasSearch && (
+        <button id="mobile-find-btn" class="mobile-reader-action" data-mobile-action="find" type="button" aria-controls="chapter-find-popover" aria-expanded="false">
+          <span class="mobile-action-icon" aria-hidden="true">⌕</span><span>搜索</span>
+        </button>
+      )}
+      <button id="mobile-bookmarks-btn" class="mobile-reader-action" data-mobile-action="bookmarks" type="button" aria-controls="reader-bookmarks" aria-expanded="false">
+        <span class="mobile-action-icon" aria-hidden="true">☆</span><span>书签</span>
+      </button>
+      {boxCount > 0 && (
+        <button id="mobile-text-btn" class="mobile-reader-action" data-mobile-action="text" type="button" aria-pressed="false" aria-label="选择画面文字">
+          <span class="mobile-action-icon mobile-text-icon" aria-hidden="true">字</span><span>选字</span>
+        </button>
+      )}
+      <button id="mobile-settings-btn" class="mobile-reader-action" data-mobile-action="settings" type="button" aria-controls="settings" aria-expanded="false">
+        <span class="mobile-action-icon" aria-hidden="true">⚙</span><span>设置</span>
+      </button>
+    </div>
+    {next && (
+      <a id="mobile-next-chapter" class="mobile-next-chapter" href={nextChapterUrl} rel="next" aria-label={`下一话：${next.title}`} hidden>
+        <span>下一话</span><span class="mobile-next-title">{next.title}</span><span aria-hidden="true">›</span>
+      </a>
+    )}
+  </div>
+</div>

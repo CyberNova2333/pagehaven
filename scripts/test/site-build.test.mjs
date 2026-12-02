@@ -175,6 +175,10 @@ test('站点构建：样本数据 → 每话一 HTML + 索引分片 + sitemap，
       assert.doesNotMatch(modules, /sqlite|search-config|search-form|search-results|createMangaViewer|comimi/i,
         `${key} 的书签模块不能带入检索执行器或默认关闭的增强分页`);
       assert.doesNotMatch(html, /id="enhanced-(?:option|toggle|viewer|status)"/, `${key} 默认不输出增强分页控件或容器`);
+      assert.match(html, /data-mobile-reader="1"/, '手机界面默认启用');
+      assert.match(html, /id="reader-mobile-controls"[^>]*hidden/, '手机控件静态隐藏，等待运行时确认输入能力');
+      assert.doesNotMatch(await pageScripts(DIST, html, { initialOnly: true }), /--reader-pan-x/,
+        '首屏依赖图不包含按需手机触摸实现');
     }
   });
 
@@ -554,12 +558,13 @@ test('站点构建：样本数据 → 每话一 HTML + 索引分片 + sitemap，
   // 下面的用例改动 src/generated/ 里的文件再直接跑 astro build，跑完原样放回：
   // 这些用例共用本测试自己的临时目录。
 
-  await t.test('features.comimi_reader 开：可选同源模块保留原图片、文字层与每话一 HTML', async () => {
+  await t.test('features.comimi_reader 开且 mobile_reader 关：增强模块保留原静态页，手机控件不输出', async () => {
     const cfgFile = join(GENERATED, 'site-config.json');
     const saved = await readFile(cfgFile, 'utf8');
     try {
       const cfg = JSON.parse(saved);
       cfg.features.comimi_reader = true;
+      cfg.features.mobile_reader = false;
       cfg.features.range_search = true;
       cfg.features.platform_config = false;
       await writeFile(cfgFile, JSON.stringify(cfg));
@@ -577,6 +582,8 @@ test('站点构建：样本数据 → 每话一 HTML + 索引分片 + sitemap，
         assert.deepEqual((await walk(dir)).filter((file) => extname(file) === '.html'), [join(dir, 'index.html')]);
         const html = await readFile(join(dir, 'index.html'), 'utf8');
         assert.match(html, /<input\b(?=[^>]*\bid="enhanced-toggle")(?=[^>]*\btype="checkbox")[^>]*>/);
+        assert.match(html, /data-mobile-reader="0"/);
+        assert.doesNotMatch(html, /id="(?:reader-mobile-controls|mobile-menu-btn|mobile-settings-close|mobile-bookmarks-close)"/);
         assert.match(html, /<div\b(?=[^>]*\bid="enhanced-viewer")(?=[^>]*\bhidden(?:\s|[=>]))[^>]*>/);
         const pages = [...html.matchAll(/<section\b[^>]*\bclass="page"[^>]*>([\s\S]*?)<\/section>/g)];
         assert.equal(pages.length, chapter.pages.length, `${chapter.key} 的原阅读器页不能被替换为空容器`);

@@ -28,7 +28,7 @@
 
 | 维度 | 能做到什么程度（已实现能力） | 明确不能做什么（非目标与硬限制） |
 | --- | --- | --- |
-| 归档与阅读 | Astro 每话单 HTML 渐进增强阅读，无 JS 可读图文，支持单页/条漫/双页、`#p<n>b<i>` 跳转与可选 Comimi 分页 | **不做**账号登录、评论系统、SSR 服务器或在线传图管理后台 |
+| 归档与阅读 | Astro 每话单 HTML，无 JS 可读图文；单页/条漫/双页、独立手机操作、`#p<n>b<i>` 跳转与可选 Comimi 分页 | **不做**账号登录、评论系统、SSR 服务器或在线传图管理后台 |
 | 台词检索与分块 | `normalizeText` + SQLite Wasm（≥3 字 `MATCH` / 2 字 `LIKE`）；Worker 可按需取块并校验 SHA-256 | 归一化 `<2` 字拒绝查询；整库下载限 `30 MiB`；`features.range_search` 默认关闭；未校对 OCR 不自动进索引 |
 | 书架与备份迁移 | `localStorage` 持久化进度/书签/200 字笔记；`pagehaven-reading-backup` JSON 白名单校验迁入迁出 | 单份备份硬限 `5 MiB` / `20,000` 条记录；**不做**云端跨设备账号同步 |
 | 托管预算与发布 | 四端同源构建；R2 上传 + 随机 HTTPS 证明核对 + `If-Match` 条件激活线上 `manifest.json` | ESA 硬上限 `2,000` 文件（业务 ≤ `1,999`）；`github`/`all` 拒收预览部署；`site.config.yaml` 禁止写凭据与示例域 |

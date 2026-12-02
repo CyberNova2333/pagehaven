@@ -11,6 +11,28 @@ import { chromium } from 'playwright';
 import { parse, stringify } from 'yaml';
 import { parseByteRange, parseDemoArgs, startDemo } from '../demo.mjs';
 
+// 手机入口经由真实可见控件进入共享控制器；不调用桥接绕过 UI。
+async function openMobileMenu(page) {
+  if (await page.locator('#mobile-close-btn').isVisible()) return;
+  await page.locator('#mobile-menu-btn').tap();
+}
+async function closeMobileMenu(page) {
+  if (await page.locator('#mobile-close-btn').isVisible()) await page.locator('#mobile-close-btn').tap();
+}
+async function mobileAction(page, action) {
+  await openMobileMenu(page);
+  await page.locator('#mobile-' + action + '-btn').tap();
+}
+async function setMobileMode(page, mode) {
+  await mobileAction(page, 'settings');
+  await page.locator('#settings input[name="reader-mode"][value="' + mode + '"]').check();
+  await page.locator('#mobile-settings-close').tap();
+}
+async function mobileTurn(page, delta) {
+  await openMobileMenu(page);
+  await page.locator(delta > 0 ? '#mobile-page-next' : '#mobile-page-prev').tap();
+}
+
 test('关闭本地预览会释放浏览器预连接，重复关闭可等待同一次清理', { timeout: 30_000 }, async (t) => {
   const demo = await startDemo({ port: 0 });
   const socket = connect(demo.port, '127.0.0.1');
@@ -51,7 +73,8 @@ test('阅读器同步入口：延迟加载增强模块时仍能首次定位和�
       };
     });
     assert.notEqual(state.readyState, 'complete');
-    assert.deepEqual(state.bridge, ['getState', 'refresh', 'setEnhancement', 'showBubble', 'showPage', 'subscribe']);
+    assert.deepEqual(state.bridge, ['closePanels', 'getState', 'goPhysical', 'hasBlockingOverlay', 'isEnhanced',
+      'refresh', 'setCompactLayout', 'setEnhancement', 'showBubble', 'showPage', 'subscribe', 'turnToPage', 'updateLayout']);
     assert.deepEqual(state.pages, ['p2']);
     assert.equal(state.bubble, 'p2b0');
   } finally {
@@ -69,6 +92,7 @@ test('阅读器布局契约：手机、平板与桌面的模式、锚点和无�
   const url = 'http://127.0.0.1:' + demo.port + '/beacon/v1/signal/';
   const cases = [
     { name: '手机竖屏单页', width: 390, height: 844, touch: true, mode: 'single' },
+    { name: '手机竖屏保留双页偏好', width: 390, height: 844, touch: true, mode: 'double' },
     { name: '手机横屏单页', width: 844, height: 390, touch: true, mode: 'single' },
     { name: '平板竖屏双页', width: 820, height: 1180, touch: true, mode: 'double' },
     { name: '平板横屏 RTL 双页', width: 1180, height: 820, touch: true, mode: 'double', dir: 'rtl' },
@@ -79,6 +103,8 @@ test('阅读器布局契约：手机、平板与桌面的模式、锚点和无�
     { name: '桌面无脚本', width: 1440, height: 900, touch: false },
   ];
   for (const { name, width, height, touch, mode, dir = 'ltr' } of cases) {
+    const mobile = Boolean(mode && touch && width <= 1024);
+    const effectiveMode = mobile && width < 800 && mode === 'double' ? 'single' : mode;
     const context = await browser.newContext({
       viewport: { width, height }, isMobile: touch, hasTouch: touch,
       javaScriptEnabled: Boolean(mode), reducedMotion: 'reduce',
@@ -91,6 +117,7 @@ test('阅读器布局契约：手机、平板与桌面的模式、锚点和无�
         globalThis.localStorage.setItem('gallery:reader:settings', JSON.stringify({ mode, dir, fit: 'screen' }));
       }, { mode, dir });
       await page.goto(url + '#p2b0');
+      if (mobile) await page.locator('#mobile-menu-btn').waitFor({ state: 'visible' });
       if (mode) {
         await page.locator('#p2b0.hl').waitFor({ state: 'visible' });
         if (mode === 'long') await page.waitForFunction(() => {
@@ -134,6 +161,8 @@ test('阅读器布局契约：手机、平板与桌面的模式、锚点和无�
             [...el.attributes].some((a) => a.name.startsWith('data-astro-cid'))),
           directPage: box.closest('.page')?.id,
           findParent: doc.getElementById('chapter-find-btn')?.parentElement?.id,
+          findInPager: Boolean(doc.getElementById('chapter-find-btn')?.closest('.pager')),
+          mobileBadge: visible(doc.getElementById('mobile-menu-btn')),
           bookmarksParent: doc.getElementById('reader-bookmarks')?.parentElement?.id,
         };
       });
@@ -156,11 +185,20 @@ test('阅读器布局契约：手机、平板与桌面的模式、锚点和无�
         assert.equal(actual.toolbar, false, name);
       } else {
         assert.equal(actual.state.requestedPage, 2, name);
-        assert.equal(actual.state.mode, mode, name);
-        if (mode === 'single') {
+        assert.equal(actual.state.preferredMode, mode, name + '：保留读者选择');
+        assert.equal(actual.state.mode, effectiveMode, name);
+        assert.equal(actual.mobileBadge, mobile, name);
+        if (mobile) {
+          assert.equal(actual.toolbar, false, name + '：使用手机专用控制');
+          assert.ok(actual.arrows.every((r) => r.width === 0 && r.height === 0), name);
+          assert.equal(actual.longTools, false, name);
+          assert.equal(actual.findInPager, true, name + '：共享搜索所有者不搬进隐藏长条工具');
+          assert.equal(actual.bookmarksParent, 'reader', name);
+        }
+        if (effectiveMode === 'single') {
           assert.deepEqual(actual.visiblePages, ['p2'], name);
-          if (width < 768) assert.ok(actual.arrows.every((r) => r.y >= actual.pageRects[1].y + actual.pageRects[1].height), name);
-        } else if (mode === 'double') {
+          if (!mobile && width < 768) assert.ok(actual.arrows.every((r) => r.y >= actual.pageRects[1].y + actual.pageRects[1].height), name);
+        } else if (effectiveMode === 'double') {
           assert.deepEqual(actual.visiblePages, ['p1', 'p2'], name);
           const [p1, p2] = actual.pageRects;
           assert.ok(dir === 'rtl' ? p1.x > p2.x : p1.x < p2.x, name + '：跨页方向');
@@ -169,9 +207,11 @@ test('阅读器布局契约：手机、平板与桌面的模式、锚点和无�
         } else {
           assert.deepEqual(actual.visiblePages, ['p1', 'p2'], name);
           assert.ok(actual.pageRects[1].y > actual.pageRects[0].y, name);
-          assert.equal(actual.longTools, true, name);
-          assert.equal(actual.findParent, 'long-tools', name);
-          assert.equal(actual.bookmarksParent, 'long-jump-panel', name);
+          if (!mobile) {
+            assert.equal(actual.longTools, true, name);
+            assert.equal(actual.findParent, 'long-tools', name);
+            assert.equal(actual.bookmarksParent, 'long-jump-panel', name);
+          }
         }
       }
     } finally {
@@ -215,9 +255,11 @@ test('本地样本站：手机视口从台词跳到气泡，翻页后由首页�
   await page.locator('#p1b0.hl').waitFor();
   assert.equal(await page.locator('#p1b0').innerText(), '今晚，灯塔会亮吗？');
   await page.locator('#p1[data-image-state="loaded"]').waitFor();
-  await page.locator('#page-next').click();
+  await mobileTurn(page, 1);
   await page.locator('#p2[data-image-state="loaded"]').waitFor();
   assert.equal(await page.locator('#p2 img').evaluate((img) => img.naturalWidth), 800);
+  await openMobileMenu(page);
+  await page.locator('.mobile-reader-top a').tap();
   await page.locator('a[href="/"]').first().click();
   const resume = page.locator('#continue-list a');
   await resume.waitFor();
@@ -239,6 +281,8 @@ test('台词链接：从画面复制气泡，在新浏览器直接定位，剪�
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
   await page.goto(chapter + '?from=shelf#p2');
   await page.locator('#p2[data-image-state="loaded"]').waitFor();
+  await mobileAction(page, 'text');
+  await closeMobileMenu(page);
   await page.locator('#p2b0').tap();
   const share = page.getByRole('button', { name: '复制台词链接' });
   assert.equal(await share.isVisible(), true);
@@ -272,7 +316,9 @@ test('台词链接：从画面复制气泡，在新浏览器直接定位，剪�
     globalThis.document.execCommand = () => false;
   });
   await page.locator('#text-copy-link').tap();
-  await page.locator('#page-prev').tap();
+  await page.getByRole('button', { name: '关闭文字浮窗' }).tap();
+  await mobileTurn(page, -1);
+  await closeMobileMenu(page);
   await page.locator('#p1b0').tap();
   await page.evaluate(() => {
     globalThis.rejectCopy(new Error('旧气泡的复制请求已拒绝'));
@@ -305,7 +351,7 @@ test('首页精选作品：首次一键开读，从另一标签翻页后可直�
   await readerTab.goto(origin);
   await readerTab.getByRole('link', { name: '开始阅读' }).tap();
   await readerTab.waitForURL(chapter);
-  await readerTab.locator('#page-next').tap();
+  await mobileTurn(readerTab, 1);
   await readerTab.locator('#p2.current').waitFor();
   const resume = home.getByRole('link', { name: '继续阅读：晚潮' });
   await resume.waitFor();
@@ -348,7 +394,7 @@ test('本期目录：按话显示阅读页码，从本期最近一话续读，�
 
   const reader = await context.newPage();
   await reader.goto(origin + chapter);
-  await reader.locator('#page-next').tap();
+  await mobileTurn(reader, 1);
   await row.getByText('读至第 2 页').waitFor();
   assert.equal(await row.getAttribute('href'), chapter + '#p2');
   await reader.goto(origin + '/beacon/v2/signal/');
@@ -401,21 +447,21 @@ test('顺序阅读：末页和末组可跨期进入下一话第一页，即使�
   await page.getByRole('link', { name: '看，回港的信号！' }).tap();
   await page.locator('#p2b0.hl').waitFor();
   await page.goto(previous);
-  const next = page.getByRole('toolbar').getByRole('link', { name: '下一话：晚潮' });
+  await openMobileMenu(page);
+  const next = page.locator('#mobile-next-chapter');
   assert.equal(await next.isVisible(), false);
-  await page.locator('#page-next').tap();
+  await mobileTurn(page, 1);
   await next.waitFor();
-  await page.locator('#page-prev').tap();
+  await mobileTurn(page, -1);
   assert.equal(await next.isVisible(), false);
-  await page.locator('#page-next').tap();
-  // 翻页后画面可以占满视口。键盘焦点回到页码旁时，链接要露出吸顶导航。
-  await page.locator('#page-input').focus();
-  await next.evaluate((link) => globalThis.scrollBy(0, link.getBoundingClientRect().top - 20));
+  await mobileTurn(page, 1);
+  // 末页入口位于手机操作区末尾；按 Tab 可到达，并且没有被画布或面板遮挡。
+  await page.locator('#mobile-settings-btn').focus();
   await page.keyboard.press('Tab');
   assert.equal(await next.evaluate((link) => {
     const rect = link.getBoundingClientRect();
-    return link === globalThis.document.activeElement && globalThis.document.elementFromPoint(
-      rect.left + rect.width / 2, rect.top + rect.height / 2) === link;
+    return link === globalThis.document.activeElement && link.contains(globalThis.document.elementFromPoint(
+      rect.left + rect.width / 2, rect.top + rect.height / 2));
   }), true);
   await page.keyboard.press('Enter');
   await page.waitForURL(opening);
@@ -426,16 +472,18 @@ test('顺序阅读：末页和末组可跨期进入下一话第一页，即使�
     return image.top >= header.bottom && image.top < globalThis.innerHeight;
   }
   await page.waitForFunction(openingInView);
-  assert.equal(await page.locator('#page-input').inputValue(), '1');
+  assert.equal(await page.locator('#reader').evaluate((reader) => reader.galleryReader.getState().page), 1);
   assert.equal(await page.locator('.box.hl').count(), 0);
   assert.equal(await page.locator('a[rel="next"]').count(), 0);
 
+  await page.setViewportSize({ width: 844, height: 390 });
   await page.goto(previous + '#p1');
-  await page.locator('#mode-double').tap();
-  assert.equal(await page.locator('#page-input').inputValue(), '1');
+  await setMobileMode(page, 'double');
+  assert.equal(await page.locator('#reader').evaluate((reader) => reader.galleryReader.getState().mode), 'double');
+  assert.equal(await page.locator('#reader').evaluate((reader) => reader.galleryReader.getState().page), 1);
   await next.tap();
   await page.waitForURL(opening);
-  assert.equal(await page.locator('#page-input').inputValue(), '1');
+  assert.equal(await page.locator('#reader').evaluate((reader) => reader.galleryReader.getState().page), 1);
 
   const staticPage = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 320, height: 640 } });
   await staticPage.goto(previous);
@@ -480,7 +528,7 @@ test('手机单页：当前图片响应未到时，下一页不会抢先请求',
   await page.locator('#p2[data-image-state="loaded"]').waitFor({ state: 'attached' });
   assert.deepEqual(requests, [await first.evaluate((img) => img.src), await second.evaluate((img) => img.src)]);
   assert.equal(await second.evaluate((img) => img.fetchPriority), 'low');
-  await page.locator('#page-next').click();
+  await mobileTurn(page, 1);
   assert.equal(await second.evaluate((img) => img.fetchPriority), 'high');
   assert.equal(await first.getAttribute('loading'), 'lazy');
 });
@@ -768,7 +816,9 @@ test('手机横屏读高图：从页中点到下一页能看见开头，开头�
   const page = await browser.newPage({
     viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce',
   });
+  await page.addInitScript(() => globalThis.localStorage.setItem('gallery:reader:settings', JSON.stringify({ fit: 'width' })));
   await page.goto('http://127.0.0.1:' + demo.port + '/beacon/v1/signal/');
+  await page.locator('#mobile-menu-btn').waitFor({ state: 'visible' });
   await page.locator('#p1[data-image-state="loaded"]').waitFor();
   const frame = page.locator('.page.current .frame');
   // 将已显示的画面移到固定位置，再走真实触屏或键盘入口。
@@ -802,7 +852,7 @@ test('手机横屏读高图：从页中点到下一页能看见开头，开头�
   assert.equal(saved.n, 2);
 });
 
-test('手机双页：搜索命中的第二页在切换模式、收藏和续读时仍是同一页', { timeout: 120_000 }, async (t) => {
+test('手机双页偏好：窄屏暂用单页，搜索命中页在模式、收藏和续读间保持一致', { timeout: 120_000 }, async (t) => {
   const demo = await startDemo({ port: 0 });
   t.after(demo.close);
   const browser = await chromium.launch();
@@ -818,37 +868,46 @@ test('手机双页：搜索命中的第二页在切换模式、收藏和续读�
   await page.goto(origin + '/search/?q=回港');
   await page.getByRole('link', { name: '看，回港的信号！' }).tap();
   async function checkBubble(mode) {
-    assert.equal(await page.locator('#mode-' + mode).getAttribute('aria-pressed'), 'true');
+    await page.locator('#mobile-menu-btn').waitFor({ state: 'visible' });
     await page.waitForFunction(() => {
       const box = globalThis.document.querySelector('#p2b0.hl')?.getBoundingClientRect();
       const header = globalThis.document.querySelector('.topbar').getBoundingClientRect();
       return box?.height > 0 && box.top >= header.bottom && box.bottom <= globalThis.innerHeight;
     });
-    assert.equal(await page.locator('#page-input').inputValue(), '2');
+    const state = await page.locator('#reader').evaluate((reader) => reader.galleryReader.getState());
+    assert.equal(state.preferredMode, mode);
+    assert.equal(state.mode, mode === 'double' ? 'single' : mode);
+    assert.equal(state.page, 2);
     assert.equal(new URL(page.url()).hash, '#p2b0');
-    assert.equal(await page.locator('#p1').isVisible(), mode !== 'single');
+    assert.equal(await page.locator('#p1').isVisible(), mode === 'long');
   }
   await checkBubble('double');
+  await openMobileMenu(page);
+  assert.equal(await page.locator('#mobile-layout-note').isVisible(), true);
+  await mobileAction(page, 'bookmarks');
   await page.getByRole('button', { name: '收藏当前页' }).tap();
   assert.equal(await page.locator('[data-bookmark-message]').innerText(), '已收藏第 2 页。');
+  await page.locator('#mobile-bookmarks-close').tap();
   for (const mode of ['single', 'double', 'long']) {
-    await page.locator('#mode-' + mode).tap();
+    await setMobileMode(page, mode);
+    await closeMobileMenu(page);
     await checkBubble(mode);
   }
   await page.goto(origin);
   const resume = page.locator('#continue-list a');
   assert.equal(await resume.getAttribute('href'), chapter + '#p2');
   await resume.tap();
-  await page.locator('#long-jump summary').tap();
+  await mobileAction(page, 'bookmarks');
   await page.getByRole('link', { name: '查看全部书签' }).tap();
   const saved = page.locator('[data-bookmark-id] a');
   assert.equal(await saved.getAttribute('href'), chapter + '#p2');
   await saved.tap();
-  assert.equal(await page.locator('#page-input').inputValue(), '2');
+  await page.locator('#mobile-menu-btn').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#reader').evaluate((reader) => reader.galleryReader.getState().page), 2);
 });
 
-test('手机长条阅读：途中查看页码、保留跳页草稿，并从气泡精确跳到目标页', { timeout: 120_000 }, async (t) => {
-  const demo = await startDemo({ port: 0 });
+test('关闭手机界面后：旧长条跳页入口保留草稿，并从气泡精确跳到目标页', { timeout: 120_000 }, async (t) => {
+  const demo = await startDemo({ port: 0, mobileReader: false });
   t.after(demo.close);
   const browser = await chromium.launch();
   t.after(() => browser.close());
@@ -909,25 +968,26 @@ test('手机长条阅读途中可以原地查台词，取消保留画面，选�
   await page.addInitScript(() => globalThis.localStorage.setItem('gallery:reader:settings', JSON.stringify({ mode: 'long' })));
   await page.goto('http://127.0.0.1:' + demo.port + '/beacon/v1/signal/#p2b0');
   await page.locator('#p2b0.hl').waitFor();
-  const trigger = page.getByRole('button', { name: '搜索台词', exact: true });
+  await page.locator('#mobile-menu-btn').waitFor({ state: 'visible' });
+  const trigger = page.locator('#mobile-find-btn');
   const input = page.getByRole('searchbox', { name: '搜索漫画内容' });
-  const summary = page.locator('#long-jump summary');
   const waitForProgress = (n) => page.waitForFunction((expected) =>
     JSON.parse(globalThis.localStorage.getItem('gallery:progress:beacon/v1/signal'))?.n === expected, n);
   const scrollY = () => page.evaluate(() => globalThis.scrollY);
   const readingY = await scrollY();
-  const toolbar = await page.locator('.pager').boundingBox();
-  assert.ok(toolbar.y + toolbar.height < 0, '章首工具栏已在视口外');
+  assert.equal(await page.locator('.pager').isVisible(), false, '手机画布隐藏旧工具栏');
+  await openMobileMenu(page);
   assert.ok(await trigger.evaluate((button) => {
     const rect = button.getBoundingClientRect();
     return button.contains(button.ownerDocument.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
   }), '搜索按钮应在当前视口内且可直接点到');
 
-  await summary.tap();
+  await mobileAction(page, 'bookmarks');
   await page.getByRole('button', { name: '添加备注' }).tap();
   const note = page.locator('#reader-bookmark-note');
   await note.fill('再看这一格');
-  await trigger.tap();
+  await page.locator('#mobile-bookmarks-close').tap();
+  await mobileAction(page, 'find');
   assert.equal(await note.isVisible(), false);
   await input.fill('不存在的台词');
   await page.getByText('本话未找到匹配，回车可在全作中搜索。').waitFor();
@@ -937,10 +997,11 @@ test('手机长条阅读途中可以原地查台词，取消保留画面，选�
   assert.equal(await scrollY(), readingY);
   await waitForProgress(2);
   assert.equal(new URL(page.url()).hash, '#p2b0');
-  await summary.tap();
+  await mobileAction(page, 'bookmarks');
   assert.equal(await note.inputValue(), '再看这一格');
 
-  await trigger.tap();
+  await page.locator('#mobile-bookmarks-close').tap();
+  await mobileAction(page, 'find');
   await input.fill('今晚燈塔');
   await page.locator('#chapter-find-list button').first().tap();
   await page.locator('#p1b0.hl').waitFor();
@@ -948,10 +1009,13 @@ test('手机长条阅读途中可以原地查台词，取消保留画面，选�
   await waitForProgress(1);
   assert.equal(await trigger.evaluate((el) => el === el.ownerDocument.activeElement), true);
   assert.equal(new URL(page.url()).hash, '#p1b0');
-  await page.locator('#mode-single').tap();
-  assert.equal(await page.locator('.pager #chapter-find-btn').isVisible(), true);
-  await page.locator('#mode-long').tap();
-  assert.equal(await page.locator('#long-tools #chapter-find-btn').isVisible(), true);
+  for (const mode of ['single', 'long']) {
+    await setMobileMode(page, mode);
+    assert.equal(await trigger.isVisible(), true);
+    assert.equal(await page.locator('.pager #chapter-find-btn').count(), 1);
+    assert.equal(await page.locator('#long-tools').isVisible(), false);
+    assert.equal(await page.locator('#reader-bookmarks').evaluate((panel) => panel.parentElement.id), 'reader');
+  }
   assert.equal(await trigger.count(), 1);
 });
 
@@ -965,9 +1029,9 @@ test('手机长条书签：在当前画面收藏，滚动后仍将备注保存�
   const chapter = '/beacon/v1/signal/';
   await page.goto('http://127.0.0.1:' + demo.port + chapter + '#p1b0');
   await page.locator('#p1b0.hl').waitFor();
+  await page.locator('#mobile-menu-btn').waitFor({ state: 'visible' });
   const readingY = await page.evaluate(() => globalThis.scrollY);
-  const summary = page.locator('#long-jump summary');
-  await summary.tap();
+  await mobileAction(page, 'bookmarks');
   const toggle = page.getByRole('button', { name: '收藏当前页' });
   assert.ok(await toggle.evaluate((el) => {
     const rect = el.getBoundingClientRect();
@@ -981,10 +1045,11 @@ test('手机长条书签：在当前画面收藏，滚动后仍将备注保存�
   await page.getByRole('button', { name: '添加备注' }).tap();
   const note = page.locator('#reader-bookmark-note');
   await note.fill('回来看这一格');
-  await summary.tap();
+  await page.locator('#mobile-bookmarks-close').tap();
+  await closeMobileMenu(page);
   await page.locator('#p2').evaluate((p) => p.scrollIntoView());
-  await page.waitForFunction(() => globalThis.document.getElementById('long-page-number').textContent === '2');
-  await summary.tap();
+  await page.waitForFunction(() => globalThis.document.getElementById('reader').galleryReader.getState().page === 2);
+  await mobileAction(page, 'bookmarks');
   assert.equal(await note.inputValue(), '回来看这一格');
   assert.equal(await page.locator('[data-bookmark-editing-page]').innerText(), '第 1 页');
   await page.getByRole('button', { name: '保存书签和备注' }).tap();
@@ -993,7 +1058,7 @@ test('手机长条书签：在当前画面收藏，滚动后仍将备注保存�
   const saved = page.locator('[data-bookmark-id]').filter({ hasText: '回来看这一格' });
   assert.equal(await saved.locator('a').getAttribute('href'), chapter + '#p1');
   await saved.locator('a').tap();
-  await page.locator('#long-jump summary').tap();
+  await mobileAction(page, 'bookmarks');
   assert.equal(await page.locator('[data-bookmark-current-note]').innerText(), '回来看这一格');
   assert.equal(await page.locator('[data-bookmark-toggle]').getAttribute('aria-pressed'), 'true');
 });
@@ -1058,19 +1123,28 @@ test('手机长条阅读：横竖屏切换保留正在看的画面和台词，�
     }));
     await page.setViewportSize(size);
   }
+  async function waitForPaintedArt(fraction) {
+    await waitForArt(fraction);
+    // 全宽长图可能先被浏览器按比例缩放，DOM 已命中但 resize 尚未派发。
+    // 看见新方向的画面后才驱动下一次滚动，并再次守住同一 2px 几何条件。
+    await page.evaluate(() => new Promise((resolve) => {
+      globalThis.requestAnimationFrame(() => globalThis.requestAnimationFrame(resolve));
+    }));
+    await waitForArt(fraction);
+  }
   await waitForBubble();
   await rotateTo(landscape);
   await waitForBubble();
   assert.equal(new URL(page.url()).hash, '#p2b0');
   await scrollToArt(0.57);
   await rotateTo(portrait);
-  await waitForArt(0.57);
+  await waitForPaintedArt(0.57);
   assert.equal(await page.locator('#long-page-number').innerText(), '2');
   assert.equal(new URL(page.url()).hash, '#p2b0');
 
   await scrollToArt(0.68);
   await rotateTo(landscape);
-  await waitForArt(0.68);
+  await waitForPaintedArt(0.68);
   await page.goto(origin);
   await page.getByRole('link', { name: '继续阅读：晚潮' }).tap();
   await waitForArt(0.68);
@@ -1175,7 +1249,7 @@ test('从台词接着读长图：刷新和前进后退恢复各次停留处，�
   await atPosition(0.42);
 
   // 再次选中同一句台词时，回到气泡。下次刷新也要尊重这次选择。
-  await page.locator('#chapter-find-btn').tap();
+  await mobileAction(page, 'find');
   await page.locator('#chapter-find-input').fill('回港');
   await page.locator('#chapter-find-list button').tap();
   await atBubble();
@@ -1534,14 +1608,14 @@ test('手机话内查找：选中结果后可直接阅读气泡，保留逐处�
       layer.append(box);
     }
   });
-  const open = page.locator('#chapter-find-btn');
+  const open = page.locator('#mobile-find-btn');
   const panel = page.locator('#chapter-find-popover');
   const input = page.locator('#chapter-find-input');
   const results = page.locator('#chapter-find-list button');
   const expand = page.getByRole('button', { name: '返回结果' });
   const count = page.locator('#chapter-find-count');
   const next = page.getByRole('button', { name: '下一处匹配' });
-  await open.tap();
+  await mobileAction(page, 'find');
   await input.fill('今晚');
   await results.nth(39).waitFor();
   const full = await panel.boundingBox();
@@ -1552,8 +1626,8 @@ test('手机话内查找：选中结果后可直接阅读气泡，保留逐处�
   assert.equal(await count.innerText(), '1/44');
   assert.ok(await page.locator('#p1b0').evaluate((box) => {
     const rect = box.getBoundingClientRect();
-    return box.contains(box.ownerDocument.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
-  }), '命中气泡的中心应在视口中且可直接点到');
+    return box.closest('.frame').contains(box.ownerDocument.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+  }), '命中气泡的中心应在视口中，未选字时点击仍落在画布上');
   await page.getByRole('button', { name: '上一处匹配' }).tap();
   await page.locator('#p2b43.hl').waitFor();
   assert.equal(await count.innerText(), '44/44');
@@ -1579,7 +1653,7 @@ test('手机话内查找：选中结果后可直接阅读气泡，保留逐处�
   assert.equal(await panel.isVisible(), false);
   assert.equal(await open.getAttribute('aria-expanded'), 'false');
   assert.equal(await page.evaluate(() => globalThis.scrollY), readingY);
-  await open.tap();
+  await mobileAction(page, 'find');
   assert.equal(await input.inputValue(), '回港');
   assert.equal(await results.first().isVisible(), true);
 });
@@ -1772,14 +1846,15 @@ test('中文输入：取消候选时保留阅读器、书架备注草稿和话�
   await page.addInitScript(() => globalThis.localStorage.setItem('gallery:reader:settings', JSON.stringify({ mode: 'long' })));
   await page.goto('http://127.0.0.1:' + demo.port + '/beacon/v1/signal/#p2b0');
   await page.locator('#p2b0.hl').waitFor();
-  await page.locator('#long-jump summary').tap();
+  await mobileAction(page, 'bookmarks');
   await page.getByRole('button', { name: '添加备注' }).tap();
   await cancelCandidate(page.locator('#reader-bookmark-note'), '回港');
   await page.getByRole('button', { name: '保存书签和备注' }).tap();
   assert.equal(await page.locator('[data-bookmark-current-note]').innerText(), '回港');
 
-  const trigger = page.getByRole('button', { name: '搜索台词', exact: true });
-  await trigger.tap();
+  await page.locator('#mobile-bookmarks-close').tap();
+  const trigger = page.locator('#mobile-find-btn');
+  await mobileAction(page, 'find');
   const query = page.getByRole('searchbox', { name: '搜索漫画内容' });
   const clear = page.getByRole('button', { name: '清空搜索词' });
   await query.fill('回');
@@ -1801,12 +1876,12 @@ test('中文输入：取消候选时保留阅读器、书架备注草稿和话�
   assert.equal(await query.isVisible(), false);
   assert.equal(await trigger.evaluate((button) => button === button.ownerDocument.activeElement), true);
   assert.equal(new URL(page.url()).hash, '#p2b0');
-  await trigger.tap();
+  await mobileAction(page, 'find');
   await query.press('Enter');
   await page.locator('#p1b0.hl').waitFor();
   await page.getByRole('button', { name: '返回结果' }).press('Escape');
 
-  await page.locator('#long-jump summary').tap();
+  await mobileAction(page, 'bookmarks');
   await page.getByRole('link', { name: '查看全部书签' }).tap();
   const edit = page.getByRole('button', { name: '编辑备注' });
   await edit.tap();

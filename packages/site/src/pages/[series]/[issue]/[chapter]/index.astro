@@ -15,6 +15,7 @@ import Base from '../../../../layouts/Base.astro';
 import readerRuntime from 'virtual:pagehaven-reader-runtime';
 import ChapterHeader from '../../../../components/reader/ChapterHeader.astro';
 import ReaderToolbar from '../../../../components/reader/ReaderToolbar.astro';
+import ReaderMobileControls from '../../../../components/reader/ReaderMobileControls.astro';
 import ReaderFindPopover from '../../../../components/reader/ReaderFindPopover.astro';
 import ReaderCopyPopover from '../../../../components/reader/ReaderCopyPopover.astro';
 import ReaderSettings from '../../../../components/reader/ReaderSettings.astro';
@@ -77,6 +78,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
     class="reader"
     data-hosts={JSON.stringify(hosts)}
     data-total={total}
+    data-mobile-reader={features.mobile_reader ? '1' : '0'}
     data-key={chapter.key}
     data-url={chapter.url}
     data-title={chapter.title}
@@ -86,6 +88,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
     data-issue={issue.title}
   >
     <ReaderToolbar {total} {boxCount} {showSearch} {next} {nextChapterUrl} />
+    {features.mobile_reader && <ReaderMobileControls {series} {issue} {chapter} {total} {boxCount} {showSearch} {next} {nextChapterUrl} />}
 
     <ReaderFindPopover {boxCount} {showSearch} {series} />
 
@@ -97,7 +100,7 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
 
     <ReaderPages {chapter} {boxesByN} {hosts} />
 
-    <ReaderBookmarks />
+    <ReaderBookmarks mobileEnabled={features.mobile_reader} />
 
     <ReaderLongTools {total} />
   </div>
@@ -107,10 +110,12 @@ const boxCount = text.pages.reduce((n, p) => n + p.boxes.length, 0);
   <script>
     import { mountChapterFind } from '../../../../lib/chapter-find.js';
     import { mountReaderImages } from '../../../../lib/reader-images.js';
+    import { installMobileReader } from '../../../../lib/reader/mobile-loader.js';
     const reader = document.getElementById('reader');
     if (reader) {
       mountReaderImages(reader, { hosts: JSON.parse(reader.dataset.hosts || '[]') });
       mountChapterFind(reader);
+      installMobileReader(reader);
     }
   </script>
 

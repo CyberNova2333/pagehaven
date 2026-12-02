@@ -38,6 +38,7 @@ export function createReaderOverlays(reader, {
     return !isEnhanced() && mode !== 'long' && fit === 'screen';
   }
   function isImmersiveViewport() {
+    if (bodyEl?.classList.contains('reader-mobile')) return false;
     if (!isImmersiveConfig()) return false;
     if (doc.fullscreenElement) return true;
     return Boolean(immersiveMql && immersiveMql.matches);
@@ -148,6 +149,12 @@ export function createReaderOverlays(reader, {
     findInput.focus({ preventScroll: true });
     if (typeof findInput.select === 'function') findInput.select();
   }
+  function returnFocus(button) {
+    if (!button) return;
+    const mobileId = button === findBtn ? 'mobile-find-btn' : 'mobile-' + button.id;
+    const target = bodyEl?.classList.contains('reader-mobile') ? doc.getElementById(mobileId) || button : button;
+    target.focus({ preventScroll: true });
+  }
   function openFind() {
     if (!findPopover || !findInput) return false;
     openPanel(toc, false);
@@ -168,7 +175,7 @@ export function createReaderOverlays(reader, {
     if (!open) return false;
     const returnTo = !toc.hidden ? tocBtn : (!settingsPanel.hidden ? settingsBtn : ((findPopover && !findPopover.hidden) ? findBtn : (bookmarksPopoverOpen ? bookmarksBtn : null)));
     closeAll();
-    if (returnTo) returnTo.focus({ preventScroll: returnTo === findBtn });
+    returnFocus(returnTo);
     return true;
   }
   function togglePinnedHud() {
@@ -196,7 +203,7 @@ export function createReaderOverlays(reader, {
       findInput.addEventListener('keydown', function (e) {
         if (e.key !== 'Escape' || isImeKey(e)) return;
         openPanel(findPopover, false);
-        if (findBtn) findBtn.focus({ preventScroll: true });
+        returnFocus(findBtn);
         e.preventDefault();
       });
       if (findBtn) {
@@ -212,7 +219,7 @@ export function createReaderOverlays(reader, {
       if (findClose) {
         findClose.addEventListener('click', function () {
           openPanel(findPopover, false);
-          if (findBtn) findBtn.focus({ preventScroll: true });
+          returnFocus(findBtn);
         });
       }
     }

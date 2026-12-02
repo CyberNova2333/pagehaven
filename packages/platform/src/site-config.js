@@ -74,6 +74,7 @@ export const SiteConfigSchema = z
       platform_config: z.boolean().default(true),
       text_layer: z.boolean().default(true),
       comimi_reader: z.boolean().default(false),
+      mobile_reader: z.boolean().default(true),
     }),
     budgets: z.strictObject({
       // 仓库通用预算只许收紧；ESA 等目标的额外限制由平台注册表在部署前检查。

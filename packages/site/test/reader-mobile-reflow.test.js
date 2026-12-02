@@ -1,0 +1,216 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Pagehaven · 页间 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createReaderController } from '../src/lib/reader/controller.js';
+import { imagePosition, readingMarker, findLongPage, bubbleVisible } from '../src/lib/reader/long-layout.js';
+
+// 布局输入独立于控制器：隐藏页头、改变图片宽度和页间距会同时改变实际几何。
+// DOM/CSS 的真实变化另由移动浏览器回归覆盖；这里控制恢复帧和生命周期的精确交错。
+function fixture({ mode = 'long', hash = '#p2', savedOffset = 3000 } = {}) {
+  const total = 6, frames = new Map(), writes = [], preferenceWrites = [];
+  const desktop = { top: 282, header: 112, height: 2548, gap: 16, name: 'desktop' };
+  const mobile = { top: 0, header: 0, height: 2925, gap: 0, name: 'mobile' };
+  let layout = { ...desktop }, id = 0, pendingScroll = false, highlighted = null, presented = null, reads = 0;
+  let stored = { n: 2, url: '/sample/v/c/', longOffset: savedOffset };
+  const location = { hash, search: '?resume' };
+  const history = {
+    state: null,
+    replaceState(state, _title, url) {
+      this.state = state;
+      if (url !== undefined) {
+        location.hash = url.includes('#') ? url.slice(url.indexOf('#')) : '';
+        if (!url.startsWith('#')) location.search = '';
+      }
+    },
+  };
+  const win = {
+    innerWidth: 390, innerHeight: 844, scrollY: 0, visualViewport: { scale: 1 },
+    performance: { getEntriesByType: () => [{ type: 'reload' }] },
+    requestAnimationFrame(callback) { frames.set(++id, callback); return id; },
+    cancelAnimationFrame(frame) { frames.delete(frame); },
+    scrollBy({ top }) { scrollTo(win.scrollY + top); },
+  };
+  const top = (n) => layout.top + (n - 1) * (layout.height + layout.gap);
+  const rect = (n) => ({ top: top(n) - win.scrollY, height: layout.height });
+  const position = (n = controller.getState().page) => imagePosition(rect(n), layout.header, win.innerHeight);
+  function scrollTo(y) {
+    win.scrollY = Math.max(0, Math.min(y, top(total) + layout.height + 844 - win.innerHeight));
+    pendingScroll = true;
+  }
+  function bubbleRect() {
+    if (!highlighted) return { top: -100, bottom: -80 };
+    const y = top(highlighted.n) + layout.height / 2 - win.scrollY;
+    return { top: y, bottom: y + 20 };
+  }
+  function centerBubble() {
+    if (highlighted) scrollTo(top(highlighted.n) + layout.height / 2 + 10 - win.innerHeight / 2);
+  }
+  const view = {
+    renderStage() {}, renderProgress() {}, resumeTip() {},
+    renderPage(n, first, count) { presented = { n, first, count }; },
+    setPageNumber() {},
+    highlight(n, b, center = true) {
+      highlighted = b === null ? null : { n, b };
+      if (center) centerBubble();
+      return highlighted ? 'p' + n + 'b' + b : null;
+    },
+    hasBubble: () => true,
+    bubbleInView: () => Boolean(highlighted) && bubbleVisible(bubbleRect(), 0, win.innerHeight, layout.header),
+    centerHighlight: centerBubble,
+    longImagePosition: position,
+    currentLongPage: () => findLongPage(total, (i) => top(i + 1) - win.scrollY,
+      readingMarker(win.innerHeight, layout.header), () => false),
+    scrollToPage(n) { scrollTo(top(n) - layout.header); },
+    revealPageStart() {},
+  };
+  const progress = {
+    read() { reads++; return stored; },
+    commit(n, longOffset, options) {
+      stored = { n, url: '/sample/v/c/', longOffset };
+      writes.push({ n, longOffset, options, layout: layout.name, actualOffset: position(n).offset / position(n).height });
+    },
+    revisitedBubbleOffset() {},
+  };
+  const controller = createReaderController({
+    dataset: { key: 'sample/v/c', url: '/sample/v/c/' }, total, view, progress, win,
+    doc: { readyState: 'complete' }, browserHistory: history, browserLocation: location,
+    images: { sync() {}, suspend() {}, resume() {} },
+    settingsControls: { render() {}, renderBrightness() {} },
+    overlays: { syncImmersiveState() {}, hideForPageExit() {}, restoreAfterPageShow() {}, closeAll() {}, hasBlockingOverlay: () => false },
+    textCopy: { hide() {} },
+    readSettings: () => JSON.stringify({ mode, dir: 'ltr', fit: 'screen' }),
+    writeSettings: (value) => preferenceWrites.push(value),
+  });
+  function step() {
+    if (pendingScroll) { pendingScroll = false; controller.onScroll(); }
+    const batch = [...frames.values()];
+    frames.clear();
+    for (const callback of batch) callback();
+  }
+  function flush() {
+    for (let count = 0; frames.size || pendingScroll; count++) {
+      assert.ok(count < 20, '布局恢复必须在有限帧内收敛');
+      step();
+    }
+  }
+  function changeLayout(name, compact = true) {
+    controller.bridge.updateLayout(() => { layout = { ...(name === 'mobile' ? mobile : desktop) }; }, compact);
+  }
+  controller.start();
+  return {
+    controller, location, frames, writes, preferenceWrites, win, step, flush, changeLayout, position,
+    ratio: () => position().offset / position().height,
+    readCount: () => reads, stored: () => stored, presented: () => presented,
+    bubbleRect, bubbleVisible: view.bubbleInView,
+    scrollToRatio(n, ratio) { scrollTo(top(n) - layout.header + layout.height * ratio); },
+  };
+}
+
+const close = (actual, expected, message) => assert.ok(Math.abs(actual - expected) < 0.000001, message + ': ' + actual);
+
+test('手机布局：长图恢复完成后延迟接管及退出保持图内位置，不重读旧进度或改写偏好', () => {
+  const f = fixture();
+  f.flush();
+  close(f.ratio(), 0.3, '初始续读位置');
+  const reads = f.readCount(), count = f.writes.length;
+  for (const layout of ['mobile', 'desktop', 'mobile']) {
+    f.changeLayout(layout);
+    f.flush();
+    assert.equal(f.controller.getState().page, 2);
+    assert.equal(f.location.hash, '#p2');
+    close(f.ratio(), 0.3, '界面变化后的图内位置');
+  }
+  assert.equal(f.writes.length, count, '纯几何转换不假冒一次阅读导航');
+  assert.equal(f.readCount(), reads, '不通过旧存储重新决定位置');
+  assert.deepEqual(f.preferenceWrites, []);
+  f.controller.checkpointLongPage();
+  assert.equal(f.stored().longOffset, 3000);
+});
+
+for (const firstFrameDone of [false, true]) {
+  test('手机布局：' + (firstFrameDone ? '恢复首二帧之间' : '恢复首帧之前') + '接管重排原目标，迟到旧帧不能提交错误测量', () => {
+    const f = fixture();
+    if (firstFrameDone) f.step();
+    const stale = [...f.frames.values()];
+    const before = f.writes.length;
+    f.changeLayout('mobile');
+    for (const callback of stale) callback();
+    assert.equal(f.writes.length, before, '已取消的旧回调不能再写进度');
+    f.flush();
+    assert.equal(f.controller.getState().page, 2);
+    close(f.ratio(), 0.3, '新布局按原恢复目标定位');
+    assert.equal(f.stored().longOffset, 3000);
+    assert.ok(f.writes.slice(before).every((entry) =>
+      entry.layout === 'mobile' && Math.abs(entry.actualOffset - 0.3) < 0.000001), '只提交新布局中的真实测量');
+  });
+}
+
+test('手机布局：采样尚未派发 scroll 的真实位置，不能把读者带回此前已保存的位置', () => {
+  const f = fixture();
+  f.flush();
+  f.scrollToRatio(3, 0.42);
+  f.changeLayout('mobile');
+  f.flush();
+  assert.equal(f.controller.getState().page, 3);
+  assert.equal(f.location.hash, '#p3');
+  close(f.ratio(), 0.42, '布局变化之前的最新实际位置');
+  f.controller.checkpointLongPage();
+  assert.equal(f.stored().n, 3);
+  assert.equal(f.stored().longOffset, 4200);
+});
+
+test('手机布局：可见台词保持居中，已离屏台词保留当前图内位置而不重新跳回', () => {
+  for (const visible of [true, false]) {
+    const f = fixture({ hash: '#p2b0' });
+    f.flush();
+    assert.equal(f.bubbleVisible(), true);
+    if (!visible) {
+      f.scrollToRatio(2, 0.82);
+      f.controller.onScroll();
+      f.flush();
+      assert.equal(f.bubbleVisible(), false);
+    }
+    const ratio = f.ratio();
+    f.changeLayout('mobile');
+    f.flush();
+    assert.equal(f.location.hash, '#p2b0');
+    assert.equal(f.controller.getState().page, 2);
+    if (visible) close((f.bubbleRect().top + f.bubbleRect().bottom) / 2, f.win.innerHeight / 2, '可见台词居中');
+    else {
+      close(f.ratio(), ratio, '离屏台词不覆盖新的阅读位置');
+      assert.equal(f.bubbleVisible(), false);
+    }
+  }
+});
+
+test('手机布局：恢复重排之后立即进入 BFCache，返回仍完成同一图内目标', () => {
+  const f = fixture();
+  f.step();
+  f.changeLayout('mobile');
+  f.controller.suspend(true);
+  const writes = f.writes.length;
+  f.flush();
+  assert.equal(f.writes.length, writes);
+  f.controller.resume(true);
+  f.flush();
+  assert.equal(f.controller.getState().page, 2);
+  close(f.ratio(), 0.3, '缓存返回恢复重排目标');
+  assert.equal(f.stored().longOffset, 3000);
+});
+
+test('手机布局：窄屏双页降为单页再回宽屏，精确页与用户双页偏好互不覆盖', () => {
+  const f = fixture({ mode: 'double', hash: '#p4' });
+  f.flush();
+  const writes = f.writes.length;
+  f.changeLayout('mobile', true);
+  assert.equal(f.controller.getState().mode, 'single');
+  assert.equal(f.controller.getState().preferredMode, 'double');
+  assert.deepEqual(f.presented(), { n: 4, first: 4, count: 1 });
+  f.controller.bridge.setCompactLayout(false);
+  assert.equal(f.controller.getState().mode, 'double');
+  assert.deepEqual(f.presented(), { n: 4, first: 3, count: 2 });
+  assert.equal(f.location.hash, '#p4');
+  assert.equal(f.writes.length, writes);
+  assert.deepEqual(f.preferenceWrites, []);
+});

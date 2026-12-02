@@ -69,6 +69,7 @@
 | [章节模板组件](../packages/site/src/components/reader/ReaderPages.astro) | 构建期输出静态漫画页及文字层，同行目录的标题、工具栏、搜索、复制、设置、长条工具和页尾导航保持 DOM 契约 | `Astro.props`、`boxStyle`、`imageUrl` | [章节路由](../packages/site/src/pages/[series]/[issue]/[chapter]/index.astro) 组装所有组件 |
 | [阅读器样式入口](../packages/site/src/styles/reader/index.css) | 11 个全局样式分片按原顺序合并，不新增请求或气泡作用域属性 | `@import`、`is:global` | Astro 构建期内联至每话 HTML |
 | [阅读器运行时](../packages/site/src/lib/reader/runtime.js) | 同步组装、桥接和事件接线 | `mountReader` | [构建期打包器](../packages/site/build/reader-runtime.mjs) 从 bootstrap 生成内联 IIFE，单测和 Astro 共用 |
+| [手机操作层](../packages/site/src/lib/reader/mobile-controls.js) | 按需手机界面、共享面板与输入所有权，临时单页不改偏好 | [加载入口](../packages/site/src/lib/reader/mobile-loader.js)、[触摸仲裁](../packages/site/src/lib/reader/mobile-input.js)、`mountMobileControls` | 经 `galleryReader` 提交导航和布局；独立控件与样式复用标准业务状态 |
 | [统一控制器](../packages/site/src/lib/reader/controller.js) | 唯一阅读状态、导航与恢复、提交、订阅及生命周期 | `createReaderController`、[导航计算](../packages/site/src/lib/reader/navigation.js)、[长图几何](../packages/site/src/lib/reader/long-layout.js) | 运行时组装，各消费者沿用 `galleryReader` 桥接 |
 | [页面呈现](../packages/site/src/lib/reader/presentation.js) / [图片优先级](../packages/site/src/lib/reader/image-priority.js) | DOM 标记、几何读取、按钮和气泡；当前及下一跨页请求优先级 | `createReaderPresentation`、`createImagePriority` | 根据控制器命令更新，不写阅读进度；错误切源继续独立 |
 | [恢复事务](../packages/site/src/lib/reader/restoration.js) / [进度仓库](../packages/site/src/lib/reader/progress.js) | 独立事务身份、取消与首帧提交；本机进度、标签及历史快照 | `createLongRestoration`、`createReaderProgress` | 控制器协调布局与页面状态，仓库不改公开存储格式 |

@@ -11,7 +11,7 @@ assert.ok(script, '阅读器同步打包产物必须存在');
 function readerFixture({
   mode = 'single', dir = 'ltr', saved = 1, savedUrl, savedOffset, hash = '', search = '', total = 6,
   pageHeight = 1000, pageGap = 0, readerTop = 100, viewportHeight = 800,
-  documentHeight, readyState = 'complete', bubbleTop = 30, missingBubble = false, bookmarkDraft = false,
+  documentHeight, readyState = 'complete', bubbleTop = 30, missingBubble = false, bookmarkDraft = false, copyPopover = false,
 } = {}) {
   const nodes = new Map();
   const frames = new Map();
@@ -89,6 +89,11 @@ function readerFixture({
   settings.querySelector = () => element('', 'INPUT');
   nodes.get('toc').hidden = true;
   settings.hidden = true;
+  if (copyPopover) {
+    for (const id of ['text-copy-popover', 'text-copy-preview', 'text-copy-btn', 'text-copy-link', 'text-copy-manual', 'text-copy-close']) element(id);
+    nodes.get('text-copy-popover').hidden = true;
+    nodes.get('text-copy-manual').hidden = true;
+  }
   if (bookmarkDraft) {
     element('bookmarks-btn', 'BUTTON');
     const bookmarks = element('reader-bookmarks');
@@ -623,6 +628,37 @@ test('缩放、被系统取消或触点不匹配的手势不触发翻页，随�
   r.window.visualViewport.scale = 1;
   r.swipe(-110);
   assert.equal(r.current(), 3);
+});
+
+test('原生放大：手机接管等待期间的基础画布点击不翻页，主动气泡复制和还原后导航仍可用', () => {
+  for (const mode of ['single', 'long']) {
+    const r = readerFixture({ mode, hash: '#p2b0', copyPopover: true });
+    r.flush();
+    r.reader.galleryMobileInput = { isActive: () => false, handleClick: () => false };
+    r.window.visualViewport = { scale: 2 };
+    const writes = r.writes.length, beforeScroll = r.window.scrollY;
+    for (const side of ['right', 'left']) {
+      r.clickHalf(side);
+      assert.equal(r.current(), 2);
+      assert.equal(r.location.hash, '#p2b0');
+      assert.equal(r.window.scrollY, beforeScroll);
+      assert.equal(r.writes.length, writes);
+    }
+    const box = r.nodes.get('p2b0');
+    box.textContent = '原生放大后仍可复制台词';
+    box.closest = (selector) => selector === '.box' ? box : null;
+    r.reader.fire('click', { target: box });
+    assert.equal(r.nodes.get('text-copy-popover').hidden, false);
+    assert.equal(r.nodes.get('text-copy-preview').textContent, box.textContent);
+    assert.equal(r.current(), 2);
+    r.clickHalf('center');
+    assert.equal(r.nodes.get('text-copy-popover').hidden, true, '空白点击仍可以关闭复制浮窗');
+    assert.equal(r.writes.length, writes);
+    r.window.visualViewport.scale = 1;
+    r.clickHalf('right');
+    if (mode === 'single') assert.equal(r.current(), 3);
+    else assert.ok(r.window.scrollY > beforeScroll, '还原后长条轻点继续滚动');
+  }
 });
 
 test('阅读器：定位到目录链接后，空格与方向键不改漫画页码', () => {

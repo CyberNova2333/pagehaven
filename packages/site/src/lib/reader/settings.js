@@ -68,25 +68,26 @@ export function createSettingsControls(reader) {
     reader.classList.add('fit-' + settings.fit);
     if (settings.mode !== 'long' && longJump) longJump.open = false;
     if (findBtn && longTools) {
-      var findControls = settings.mode === 'long' ? longTools : findToolbar;
+      var findControls = settings.mode === 'long' && !document.body?.classList.contains('reader-mobile') ? longTools : findToolbar;
       if (findBtn.parentNode !== findControls) findControls.prepend(findBtn);
     }
     // 共用同一个书签编辑器，切换模式时保留事件监听、备注草稿和目标页。
     if (bookmarksEl && longPanel) {
-      if (settings.mode === 'long' && bookmarksEl.parentNode !== longPanel) longPanel.appendChild(bookmarksEl);
-      else if (settings.mode !== 'long' && bookmarksEl.parentNode === longPanel) reader.insertBefore(bookmarksEl, longTools);
+      var useLongPanel = settings.mode === 'long' && !document.body?.classList.contains('reader-mobile');
+      if (useLongPanel && bookmarksEl.parentNode !== longPanel) longPanel.appendChild(bookmarksEl);
+      else if (!useLongPanel && bookmarksEl.parentNode === longPanel) reader.insertBefore(bookmarksEl, longTools);
     }
     reader.classList.toggle('rtl', settings.dir === 'rtl');
     reader.style.setProperty('--reader-brightness', String(settings.brightness / 100));
     if (brightness) brightness.value = String(settings.brightness);
-    var modeInput = settingsPanel.querySelector('input[name="reader-mode"][value="' + settings.mode + '"]');
+    var modeInput = settingsPanel.querySelector('input[name="reader-mode"][value="' + (settings.preferredMode || settings.mode) + '"]');
     if (modeInput) modeInput.checked = true;
     var fitInput = settingsPanel.querySelector('input[name="reader-fit"][value="' + settings.fit + '"]');
     if (fitInput) fitInput.checked = true;
     var dirInput = settingsPanel.querySelector('input[name="reader-dir"][value="' + settings.dir + '"]');
     if (dirInput) dirInput.checked = true;
     modeBtns.forEach(function (item) {
-      if (item.el) item.el.setAttribute('aria-pressed', String(item.mode === settings.mode));
+      if (item.el) item.el.setAttribute('aria-pressed', String(item.mode === (settings.preferredMode || settings.mode)));
     });
     if (fitBtn) {
       var isScreen = settings.fit === 'screen';

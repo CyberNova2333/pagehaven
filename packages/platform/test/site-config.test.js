@@ -6,6 +6,23 @@ import { generateAll, parseSiteConfig } from '../src/index.js';
 
 const source = yaml.load(await readFile(new URL('../../../site.config.yaml', import.meta.url), 'utf8'));
 
+test('手机操作界面默认开启，可显式关闭，拒绝非布尔值且不改变平台产物', async () => {
+  const config = structuredClone(source);
+  delete config.features.mobile_reader;
+  assert.equal(parseSiteConfig(yaml.dump(config)).features.mobile_reader, true);
+  const baseline = await generateAll(parseSiteConfig(yaml.dump(config)));
+  for (const enabled of [true, false]) {
+    config.features.mobile_reader = enabled;
+    const parsed = parseSiteConfig(yaml.dump(config));
+    assert.equal(parsed.features.mobile_reader, enabled);
+    assert.deepEqual(await generateAll(parsed), baseline);
+  }
+  for (const invalid of ['true', 'false', 0, 1, null]) {
+    config.features.mobile_reader = invalid;
+    assert.throws(() => parseSiteConfig(yaml.dump(config)), /features\.mobile_reader/);
+  }
+});
+
 test('旧配置未声明增强分页时保持关闭，显式布尔值可开启或关闭', () => {
   const config = structuredClone(source);
   delete config.features.comimi_reader;
