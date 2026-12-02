@@ -262,7 +262,10 @@ export function createReaderController({
     if (isLong && geometry) {
       if (geometry.bubble) view.centerHighlight();
       else win.scrollBy({ top: scrollDeltaForGeometry(view.longImagePosition(page), geometry.ratio, geometry.gap), behavior: 'instant' });
-      rememberLongView(view.bubbleInView());
+      const pos = rememberLongView(view.bubbleInView());
+      // 居中台词在新布局中的图内偏移会变化；可见画面与续读快照同帧更新。
+      // 相同比例的纯几何转换由进度仓库去重，不新增一次阅读记录。
+      commitLongPosition(page, pos, false);
     } else if (bubble && !isLong) view.centerHighlight();
     else if (!isLong) view.revealPageStart(page, true);
     renderProgress();
