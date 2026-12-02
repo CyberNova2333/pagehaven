@@ -55,6 +55,23 @@ test('恢复事务：旧 DOMContentLoaded 和已入队的旧动画帧即使迟�
   assert.equal(f.controller.isActive(), false);
 });
 
+test('恢复事务：仅完整定位后可采样，重新定位的同步回调不能沿用旧完成标记', () => {
+  const f = fixture({ onPosition(controller) { assert.equal(controller.isPositioned(), false); } });
+  assert.equal(f.controller.isPositioned(), false);
+  f.controller.start({ n: 2 });
+  assert.equal(f.controller.isPositioned(), false);
+  f.frame();
+  assert.equal(f.controller.isPositioned(), true);
+  f.win.innerWidth = 844;
+  assert.equal(f.controller.isPositioned(), false);
+  f.frame(); // 宽度变化排入下一次定位。
+  f.win.innerWidth = 390; // 再次定位时宽度恰好回到旧值，回调中仍须视为未定位。
+  f.frame();
+  assert.equal(f.controller.isPositioned(), true);
+  f.frame();
+  assert.equal(f.controller.isPositioned(), false);
+});
+
 test('恢复事务：prepare、position 或 commit 重入均不会继续调度旧事务', () => {
   for (const boundary of ['onPrepare', 'onPosition', 'onCommit']) {
     const f = fixture({ [boundary]: (controller, target) => { if (target.n === 4) controller.start({ n: 2 }); } });

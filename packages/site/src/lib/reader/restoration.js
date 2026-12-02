@@ -24,6 +24,7 @@ export function createLongRestoration({ prepare, position, commit, settle, doc =
         if (!isCurrent()) return;
         tx.frame = 0;
         const width = win.innerWidth;
+        tx.positionedWidth = null; // position 内的同步订阅仍处于未完成定位的边界。
         const actual = position(target, isCurrent);
         // DOM 呈现会通知订阅者；订阅者可同步切换模式或请求另一页。
         if (!isCurrent()) return;
@@ -49,12 +50,16 @@ export function createLongRestoration({ prepare, position, commit, settle, doc =
     } else schedule();
   }
 
+  function isPositioned() {
+    return current !== null && current.positionedWidth === win.innerWidth;
+  }
+
   function interrupt() {
     if (!current) return null;
-    const state = { target: current.target, positioned: current.positionedWidth === win.innerWidth };
+    const state = { target: current.target, positioned: isPositioned() };
     cancel();
     return state;
   }
 
-  return { start, cancel, interrupt, isActive: () => current !== null };
+  return { start, cancel, interrupt, isPositioned, isActive: () => current !== null };
 }

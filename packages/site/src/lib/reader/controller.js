@@ -68,7 +68,13 @@ export function createReaderController({
   }
 
   function updateLongPage(notify = true) {
-    if (settings.mode !== 'long' || suspended || restoration.isActive()) return;
+    if (settings.mode !== 'long' || suspended) return;
+    if (restoration.isActive()) {
+      // 首帧定位已提交后，读者可能在稳定帧之前继续滚动、切模式或离开。
+      // 此时采样眼前画面；尚未定位或宽度已变时仍由原恢复目标负责。
+      if (!restoration.isPositioned()) return;
+      restoration.cancel();
+    }
     if (longView && longView.width !== win.innerWidth && longView.n === page && (win.visualViewport?.scale ?? 1) === 1) {
       if (longView.bubble && longView.bubble === bubble) view.centerHighlight();
       else {
@@ -112,7 +118,7 @@ export function createReaderController({
   }
 
   function checkpointLongPage(reclaim = false) {
-    if (settings.mode !== 'long' || suspended || restoration.isActive()) return;
+    if (settings.mode !== 'long' || suspended) return;
     const pos = updateLongPage();
     if (pos && settings.mode === 'long' && !suspended && !restoration.isActive()) commitLongPosition(page, pos, false, reclaim);
   }
@@ -239,11 +245,12 @@ export function createReaderController({
   }
 
   // 异步界面改变文档几何时，采样眼前的位置，再一次性换布局并归位。
-  // 恢复尚未完成时重排同一目标，不把旧布局的首帧测量当成新位置提交。
+  // 尚未定位时重排同一目标；已经定位后，以读者眼前的最新画面交接布局。
   function updateLayout(change, compact = compactLayout) {
     if (suspended) return;
     const isLong = settings.mode === 'long';
-    const interrupted = isLong ? restoration.interrupt() : null;
+    const transaction = isLong ? restoration.interrupt() : null;
+    const interrupted = transaction?.positioned ? null : transaction;
     let geometry = null;
     let atPageStart = false;
     if (isLong && !interrupted) {

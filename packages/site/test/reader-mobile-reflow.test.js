@@ -199,6 +199,72 @@ for (const firstFrameDone of [false, true]) {
   });
 }
 
+for (const persisted of [false, true]) {
+  test('长图首帧：定位后滚动并立即' + (persisted ? '进入页面缓存' : '离开') + '，不等稳定帧也保存眼前位置', () => {
+    const f = fixture({ hash: '#p2b0' });
+    f.step(); // 只执行定位首帧，第二帧仍在队列中。
+    const stale = [...f.frames.values()];
+    f.scrollToRatio(2, 0.82);
+    f.controller.suspend(persisted);
+    assert.equal(f.stored().n, 2);
+    assert.equal(f.stored().longOffset, 8200);
+    assert.deepEqual(f.tabPosition(), { n: 2, longOffset: 8200, visitId: 'layout-visit', bubble: 'p2b0' });
+    assert.deepEqual(f.historyState().pagehavenBubble, f.tabPosition());
+    const count = f.writes.length;
+    for (const callback of stale) callback();
+    assert.equal(f.writes.length, count, '迟到的稳定帧不能改回旧位置');
+    f.controller.resume(persisted);
+    f.flush();
+    close(f.ratio(), 0.82, '缓存返回或挂起后保留实际位置');
+    assert.equal(f.stored().longOffset, 8200);
+  });
+}
+
+test('长图首帧：定位后的检查点保存新位置，布局交接不再重播旧气泡', () => {
+  for (const action of ['checkpoint', 'layout']) {
+    const f = fixture({ hash: '#p2b0' });
+    f.step();
+    f.scrollToRatio(2, 0.82);
+    if (action === 'checkpoint') f.controller.checkpointLongPage();
+    else f.changeLayout('mobile');
+    assert.equal(f.stored().longOffset, 8200, action + ' 应在同一调用内提交实际位置');
+    f.flush();
+    close(f.ratio(), 0.82, action + ' 稳定后仍停留在新位置');
+    assert.equal(f.bubbleVisible(), false);
+    assert.equal(f.location.hash, '#p2b0');
+  }
+});
+
+test('长图首帧：读者已滚到另一页时切换分页模式，使用眼前页而非恢复目标页', () => {
+  const f = fixture({ hash: '#p2b0' });
+  f.step();
+  f.scrollToRatio(3, 0.42);
+  f.controller.setMode('single');
+  assert.equal(f.controller.getState().page, 3);
+  assert.equal(f.controller.getState().mode, 'single');
+  assert.equal(f.stored().n, 3);
+  assert.equal(f.location.hash, '#p3');
+  f.flush();
+  assert.equal(f.controller.getState().page, 3);
+});
+
+test('长图首帧：尚未定位或宽度失配时不采样临时几何，缓存返回继续原恢复目标', () => {
+  for (const widthChanged of [false, true]) {
+    const f = fixture({ hash: '#p2b0' });
+    if (widthChanged) { f.step(); f.win.innerWidth = 844; }
+    const before = f.stored();
+    f.scrollToRatio(3, 0.82);
+    f.controller.checkpointLongPage();
+    f.controller.suspend(true);
+    assert.deepEqual(f.stored(), before, '未完成的定位不能保存临时画面');
+    f.controller.resume(true);
+    f.flush();
+    assert.equal(f.controller.getState().page, 2);
+    assert.equal(f.bubbleVisible(), true);
+    assert.equal(f.location.hash, '#p2b0');
+  }
+});
+
 test('手机布局：采样尚未派发 scroll 的真实位置，不能把读者带回此前已保存的位置', () => {
   const f = fixture();
   f.flush();
