@@ -2,6 +2,7 @@
 // This file is part of Pagehaven · 页间 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 // 两种构建共用查询、分页与展示，只有启用分块的页面入口提供 Worker 工厂。
 import { isSearchableQuery } from '@gallery/core/fold-text';
+import { loadSearchResources } from './resources.js';
 
 function createWorkerClient({ config, workerFactory }) {
   let worker = null;
@@ -132,9 +133,8 @@ export function mountSearch({
 
   function getInThreadDb() {
     if (!dbPromise) {
-      dbPromise = Promise.all([import('./whole.js'), import('./query.js')])
-        .then(async ([{ loadWholeDb }, { queryLines }]) => {
-          const { db } = await loadWholeDb({ config, fetchImpl: fetchImpl ?? fetch, signal: controller.signal });
+      const attempt = loadSearchResources({ config, fetchImpl: fetchImpl ?? fetch, signal: controller.signal })
+        .then(({ db, queryLines }) => {
           if (controller.signal.aborted) {
             db.close();
             controller.signal.throwIfAborted();
@@ -143,9 +143,10 @@ export function mountSearch({
           return { db, queryLines };
         })
         .catch((e) => {
-          dbPromise = null;
+          if (dbPromise === attempt) dbPromise = null;
           throw e;
         });
+      dbPromise = attempt;
     }
     return dbPromise;
   }

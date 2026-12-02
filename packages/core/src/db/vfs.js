@@ -5,7 +5,7 @@
 //
 // 为什么在同一个 sqlite3 实例上只注册一次 VFS：wasm 里的 VFS 链表与 C 结构体是全局状态，
 // 复用单一 'pagehaven-range' VFS、按虚拟路径区分打开的 DB，能避免重复分配 C 结构体或注销泄漏。
-import { initSqlite } from './build.js';
+import { initSqlite } from './open.js';
 
 export const RANGE_VFS_NAME = 'pagehaven-range';
 const VALID_SECTOR_SIZES = new Set([512, 1024, 2048, 4096, 8192, 16384, 32768, 65536]);

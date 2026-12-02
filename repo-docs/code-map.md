@@ -24,7 +24,8 @@
 | [永久台词编号](../packages/core/src/text-anchors.js) | 重导入保留可确认编号，记录游标，分离阅读顺序与锚点 | `reconcileTextAnchors / boxesInReadingOrder` | LabelPlus 导入、站点与检索模型 |
 | [LabelPlus 解析](../packages/core/src/labelplus.js) | 精确分隔符解析与 1 起行号可疑行告警 | `parseLabelPlus / labelPlusToChapterText` | LabelPlus 导入入口 |
 | [路径校验](../packages/core/src/object-path.js) | 约束纯 ASCII 相对前缀与对象 key | `isSafeObjectPrefix / isSafeObjectKey` | 平台配置、发布计划、浏览器加载器 |
-| [检索库构建](../packages/core/src/db/build.js) | 建表、事务插入、`lines_fts rebuild`、`journal_mode=DELETE` 与 `VACUUM` | `buildGalleryDb / openGalleryDb / SCHEMA_SQL` | 检索建库与搜索单测 |
+| [检索库构建](../packages/core/src/db/build.js) | 建表、事务插入、`lines_fts rebuild`、`journal_mode=DELETE` 与 `VACUUM` | `buildGalleryDb / SCHEMA_SQL` | 检索建库与搜索单测 |
+| [开库运行时](../packages/core/src/db/open.js) | 共享 SQLite 初始化与内存开库，不引入建库模型；旧导出保持兼容 | `initSqlite / openGalleryDb` | 整库加载、Range VFS 与建库 |
 | [分块摘要](../packages/core/src/db/chunks.js) | 调用 `crypto.subtle` 计算整库与 64 KiB 分块 SHA-256 | `computeChunkManifest / sha256Hex` | 检索建库与取块校验 |
 | [Range 分块](../packages/core/src/chunkfetch/chunked-file.js) | Range 探测、并发去重、EMA 选源、块校验与 `needs-whole` 信号 | `ChunkedFile / DEFAULT_RETRY` | 与同步读取器共用探测、选源和重试逻辑 |
 
@@ -52,6 +53,7 @@
 | [按块读取](../packages/core/src/db/vfs.js) | 将 SQLite 页读取映射到已验证的分块 | `openChunkedGalleryDb / SyncChunkedFile` | [查询 Worker](../packages/search/src/worker.js) |
 | [检索库加载](../packages/search/src/load.js) | 使用固定的分块清单或预算内整库下载 | `loadGalleryDb / FETCH_TIMEOUT_MS / DEFAULT_WHOLE_DOWNLOAD_MAX_BYTES` | 搜索挂载入口 |
 | [查询调度](../packages/search/src/query.js) | `<2` 拒绝、`===2` LIKE 降级、`>=3` FTS5 短语 `MATCH` 与 `#p<n>b<i>` 结果拼装 | `prepareQuery / queryLines / RESULT_LIMIT` | 搜索挂载入口 |
+| [并行资源准备](../packages/search/src/resources.js) | 独立加载查询模块与数据库，取消失败尝试并关闭未交接的库 | `loadSearchResources` | 默认整库路径与 Worker 启动失败后的回退 |
 | [页面挂载](../packages/search/src/mount.js) | 检查台词覆盖率与查询长度，首次有效查询加载检索代码 | `mountSearch` | 站点搜索页脚本 |
 
 验证入口：`packages/search/test/search.test.js`、`packages/search/test/empty-state.test.js`、`packages/site/test/search-page.test.js`。

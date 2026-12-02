@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // This file is part of Pagehaven · 页间 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
-import { openGalleryDb, sha256Hex } from '@gallery/core/db/index';
+import { initSqlite, openGalleryDb } from '@gallery/core/db/open';
+import { sha256Hex } from '@gallery/core/db/chunks';
 import { isSafeObjectKey, isSafeObjectPrefix } from '@gallery/core/object-path';
 
 export const FETCH_TIMEOUT_MS = 20_000;
@@ -165,15 +166,27 @@ export async function resolveDbConfig({ config, fetchImpl = fetch, signal, allow
 }
 
 export async function openWholeDb({ hosts, meta, maxBytes }, fetchImpl, signal) {
-  if (meta.size > maxBytes) throw new Error(`检索库 ${meta.size} 字节超过整份下载上限 ${maxBytes} 字节`);
-  const fetched = await firstHost(hosts, (host) => downloadWhole(fetchImpl, `${host}/${meta.key}`, meta, maxBytes, signal), signal);
   signal?.throwIfAborted();
-  const db = await openGalleryDb(fetched.value);
-  if (signal?.aborted) {
-    db.close();
-    signal.throwIfAborted();
+  if (meta.size > maxBytes) throw new Error(`检索库 ${meta.size} 字节超过整份下载上限 ${maxBytes} 字节`);
+  const controller = new AbortController();
+  const loadSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+  try {
+    // 运行时加载与受控下载可以重叠；摘要不符的字节仍不会交给 SQLite。
+    const [fetched] = await Promise.all([
+      firstHost(hosts, (host) => downloadWhole(fetchImpl, `${host}/${meta.key}`, meta, maxBytes, loadSignal), loadSignal),
+      initSqlite(),
+    ]);
+    loadSignal.throwIfAborted();
+    const db = await openGalleryDb(fetched.value);
+    if (loadSignal.aborted) {
+      db.close();
+      loadSignal.throwIfAborted();
+    }
+    return { db, meta, host: fetched.host, mode: 'whole' };
+  } catch (error) {
+    controller.abort(error);
+    throw error;
   }
-  return { db, meta, host: fetched.host, mode: 'whole' };
 }
 
 export async function loadWholeDb({ config, fetchImpl = fetch, signal }) {

@@ -16,9 +16,11 @@
 1. **判断是否需要台词检索**。搜索页默认显示台词输入框。首次进入「找作品」（`/search/#titles`）才读取作品目录，按正题、别名、作者等过滤全部作品。结果每次追加 50 部。切回台词后仍可返回先前的作品筛选结果。台词表单先检查 `coverage`，再用 `foldText` 折叠输入、转小写并按 Unicode 码位计数。无台词或不足两字时就地提示。首次有效查询才加载 SQLite 运行时和 OpenCC 词典，带 `?q=` 的直达链接也走同一路径。提交不同关键词或切换作品范围后，`q` 和 `series` 记入当前标签页的浏览历史。后退或前进会从 URL 恢复表单并重新检索，重复提交相同条件仍可重试。
    - 在「找作品」点开详情后，当前历史条目记住筛选词、已展开数量和作品地址。后退重建页面时，按最新目录找到这部作品并恢复焦点。新标签打开相同地址时从首批浏览。[作品筛选实现](../../packages/site/src/lib/title-search.js)
    - 作品地址须对应站内单段作品 ID。目录中仍有有效作品时可继续筛选，全部条目损坏时可重新加载。
-2. **读取固定发布版本**。搜索页绑定 `config.db.release`。默认从 CDN 下载整库，读取响应流时执行 `db.whole_download_max_bytes` 上限，默认 30 MiB，整库 SHA-256 匹配后再打开。开启 `features.range_search` 后，首次有效查询创建 Worker。Worker 先验证页面固定的 `chunksSha256`，再用清单中的摘要逐块校验。旧数据库指针缺少清单摘要时沿用整库路径。
+2. **读取固定发布版本**。搜索页绑定 `config.db.release`。默认整库路径先并行加载查询模块和数据库加载器；加载器就绪并确认版本与预算后，立即并行下载数据库、初始化 SQLite，无需等繁简词典。读取响应流时执行 `db.whole_download_max_bytes` 上限，默认 30 MiB，整库 SHA-256 匹配后再打开。开启 `features.range_search` 后，首次有效查询创建 Worker。Worker 先验证页面固定的 `chunksSha256`，再用清单中的摘要逐块校验。旧数据库指针缺少清单摘要时沿用整库路径。
    - 静态托管有时会用 gzip 传输完整的 SQLite 文件。浏览器能读到有效的 `Content-Length` 时，先用它检查传输是否超过下载预算。启用 gzip 时，该头记录压缩后的字节数。随后，加载器对浏览器解压后的正文逐段执行同一预算，并按发布清单核对完整文件的长度和 SHA-256。[整库读取实现](../../packages/search/src/whole.js)
    - 旧页面缺少固定版本时仍可读发布清单。清单正文上限为 64 MiB，超限会取消读取并尝试下一个图源。
+   - [并行资源加载器](../../packages/search/src/resources.js) 为每次尝试单独管理取消与数据库所有权。查询模块加载失败或页面销毁时，正在下载的库被取消；已经打开或随后才返回的库也会关闭。下一次重试不受旧任务收尾影响。SQLite 初始化仍由[开库运行时入口](../../packages/core/src/db/open.js)共享，未改变建库、旧导出或 Worker 的初始化实例。
+   - 开库运行时入口不依赖建库模型，默认整库浏览器包不再夹带 Zod 模型校验代码。真正的首次查询仍需下载 SQLite Wasm 和词典，资源传输速度会影响等待时间；并行加载不承诺固定首查时长。
 3. **混合查询调度 (`queryLines`)**：
    - 归一化长度 **`>= 3`**：对引号转义为 FTS5 短语 `ftsPhrase(normalized)`，查询 `lines_fts MATCH ?`；
    - 归一化长度 **`=== 2`**：因 trigram 索引最小为 3 字符，转用 `likePattern(normalized)` 执行 `l.text_norm LIKE ? ESCAPE '\'` 扫表（可选拼入 `s.id = ?` 过滤）；
@@ -41,6 +43,7 @@ Worker 把 SQLite 的同步读请求交给分块读取器。相同块可从缓�
 
 - SQLite 建库与对象路径测试：[db.test.js](../../packages/core/test/db.test.js)、[build-db.test.mjs](../../scripts/test/build-db.test.mjs)、[object-prefix.test.mjs](../../scripts/test/object-prefix.test.mjs)
 - 检索查询与空态回归：[search.test.js](../../packages/search/test/search.test.js)、[empty-state.test.js](../../packages/search/test/empty-state.test.js)、[search-page.test.js](../../packages/site/test/search-page.test.js)
+- 并行加载与资源回收：[search-resources.test.js](../../packages/search/test/search-resources.test.js)、[浏览器请求门闩回归](../../scripts/test/search-loading.test.mjs)
 - 分块 Range 与校验单测：[chunkfetch.test.js](../../packages/core/test/chunkfetch.test.js)
 
 ## 延伸阅读
