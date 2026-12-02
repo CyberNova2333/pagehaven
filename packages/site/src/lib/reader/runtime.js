@@ -8,6 +8,7 @@ import { createTextCopy } from './text-copy.js';
 import { createReaderOverlays } from './overlays.js';
 import { bindNavigationControls, bindStageNavigation, bindFullscreenButton, bindReaderInput } from './input.js';
 import { createReaderProgress } from './progress.js';
+import { bindWheelNavigation } from './wheel-input.js';
 
 // 同步组合根：只查找 DOM、组装模块、挂载桥接和注册事件。
 export function mountReader() {
@@ -46,6 +47,11 @@ export function mountReader() {
     getMode: () => controller.getState().mode, isEnhanced: controller.isEnhanced,
     go: controller.go, goPhysical: controller.goPhysical, overlays, textCopy,
   });
-  window.addEventListener('pagehide', (event) => { controller.suspend(event.persisted); resetInput(); });
+  const resetWheel = bindWheelNavigation(reader, {
+    getMode: () => controller.getState().mode, isEnhanced: controller.isEnhanced, go: controller.go,
+    canScrollPage: (delta) => !overlays.isImmersiveViewport() && view.canScrollPage(delta), overlays, textCopy,
+  });
+  controller.bridge.subscribe(resetWheel);
+  window.addEventListener('pagehide', (event) => { controller.suspend(event.persisted); resetInput(); resetWheel(); });
   window.addEventListener('pageshow', (event) => controller.resume(event.persisted));
 }

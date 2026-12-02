@@ -91,6 +91,15 @@ export function createReaderPresentation(reader, pages, { doc = document, win = 
       win.scrollBy({ top: page.getBoundingClientRect().top - visibleTop, behavior: 'instant' });
     }
   }
+  function canScrollPage(direction) {
+    const viewport = win.visualViewport, top = viewport?.offsetTop ?? 0;
+    const visibleTop = Math.max(top, headerBottom()), visibleBottom = top + (viewport?.height ?? win.innerHeight);
+    // 只读当前一页/跨页的图像边界，页尾工具与整章页数不参与判定。
+    return marked.some((page) => {
+      const image = page.querySelector('img').getBoundingClientRect();
+      return direction > 0 ? image.bottom > visibleBottom + 1 : image.top < visibleTop - 1;
+    });
+  }
   function resumeTip(n) {
     let tip = doc.getElementById('resume-tip');
     if (!tip) {
@@ -106,6 +115,6 @@ export function createReaderPresentation(reader, pages, { doc = document, win = 
     hasBubble: (n, b) => Boolean(bubbleNode(n, b)),
     atPageStart: (n) => Math.abs(pages[n - 1].getBoundingClientRect().top - headerBottom()) <= 1,
     centerHighlight: () => highlighted?.scrollIntoView({ block: 'center', behavior: 'instant' }),
-    scrollToPage, revealPageStart, resumeTip,
+    scrollToPage, revealPageStart, canScrollPage, resumeTip,
   };
 }
