@@ -340,15 +340,48 @@ test('loadGalleryDb：缺少长度头的超额响应在读取时取消，不消�
   assert.equal(request.signal.aborted, true);
 });
 
+test('loadGalleryDb：整库透明解压后核对实际长度和摘要，兼容跨域未公开的编码头', async () => {
+  const maxBytes = DB_META.size + 1;
+  const config = { ...BASE_CONFIG, db: { ...BASE_CONFIG.db, release: DB_META, whole_download_max_bytes: maxBytes } };
+  // Fetch 给出解码后的正文，但 Content-Length 仍计传输字节。公开样本站的 gzip 长度为 1567。
+  for (const [type, encoding, length] of [
+    ['basic', 'gzip', 1567],
+    ['cors', null, 1567],
+    ['basic', 'br', DB_META.size + 1],
+  ]) {
+    const headers = { 'Content-Length': String(length) };
+    if (encoding) headers['Content-Encoding'] = encoding;
+    const response = new Response(DB_BYTES, { headers });
+    Object.defineProperty(response, 'type', { value: type });
+    const loaded = await loadGalleryDb({ config, fetchImpl: async () => response });
+    try { assert.equal(queryLines(loaded.db, '漫画作者').rows.length, 1); }
+    finally { loaded.db.close(); }
+  }
+  const headers = { 'Content-Encoding': 'gzip', 'Content-Length': '1567' };
+  const loadDecoded = (bytes) => loadGalleryDb({ config, fetchImpl: async () => new Response(bytes, { headers }) });
+  await assert.rejects(loadDecoded(DB_BYTES.subarray(1)), /响应截断/);
+  await assert.rejects(loadDecoded(new Uint8Array(DB_META.size + 1)), /长度超过 manifest/);
+  await assert.rejects(loadDecoded(new Uint8Array(maxBytes + 1)), /超过整份下载上限/);
+  await assert.rejects(loadDecoded(new Uint8Array(DB_META.size)), /sha256/);
+});
+
 test('loadGalleryDb：响应头宣布超限时不读 body，尺寸撒谎或摘要不符可换源', async () => {
-  let cancelled = false;
-  let pulls = 0;
   const config = { ...BASE_CONFIG, db: { ...BASE_CONFIG.db, release: DB_META, whole_download_max_bytes: DB_META.size } };
-  await assert.rejects(loadGalleryDb({ config, fetchImpl: async () => new Response(new ReadableStream({
-    pull() { pulls++; }, cancel() { cancelled = true; },
-  }, { highWaterMark: 0 }), { headers: { 'Content-Length': String(DB_META.size + 1) } }) }), /超过整份下载上限/);
-  assert.equal(pulls, 0);
-  assert.equal(cancelled, true);
+  for (const [type, encoding] of [['basic', null], ['basic', 'gzip'], ['cors', null]]) {
+    let cancelled = false;
+    let pulls = 0;
+    const stream = new ReadableStream({
+      pull(controller) { pulls++; controller.close(); },
+      cancel() { cancelled = true; },
+    }, { highWaterMark: 0 });
+    const headers = { 'Content-Length': String(DB_META.size + 1) };
+    if (encoding) headers['Content-Encoding'] = encoding;
+    const response = new Response(stream, { headers });
+    Object.defineProperty(response, 'type', { value: type });
+    await assert.rejects(loadGalleryDb({ config, fetchImpl: async () => response }), /超过整份下载上限/);
+    assert.equal(pulls, 0);
+    assert.equal(cancelled, true);
+  }
   for (const payload of [DB_BYTES.slice(0, -1), new Uint8Array(DB_BYTES.length)]) {
     const loaded = await loadGalleryDb({
       config: { ...config, images: { hosts: ['first.example', 'second.example'] } },

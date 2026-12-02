@@ -77,10 +77,13 @@ export async function readBoundedResponse(fetchImpl, url, { maxBytes, exactLengt
     res = await fetchImpl(url, { signal: requestSignal(signal, controller) });
     if (!res.ok) throw new Error(`HTTP ${res.status}：${url}`);
     const length = res.headers?.get('content-length');
-    if (length !== null && length !== undefined && /^\d+$/.test(length)) {
+    if (length != null && /^\d+$/.test(length)) {
       const announced = Number(length);
       if (announced > maxBytes) throw new Error(`响应长度 ${announced} 超过${overflowLabel} ${maxBytes} 字节`);
-      if (exactLength !== null && announced !== exactLength) throw new Error(`长度 ${announced} 与 manifest 的 ${exactLength} 不符`);
+      // Content-Length 计传输字节，Fetch 的流已解码。跨域响应还可能隐藏编码头。
+      const encoding = res.headers?.get('content-encoding')?.toLowerCase();
+      const unencoded = encoding === 'identity' || (!encoding && res.type !== 'cors');
+      if (unencoded && exactLength !== null && announced !== exactLength) throw new Error(`长度 ${announced} 与 manifest 的 ${exactLength} 不符`);
     }
     if (!res.body?.getReader) throw new Error('响应没有可读取的数据流');
     reader = res.body.getReader();

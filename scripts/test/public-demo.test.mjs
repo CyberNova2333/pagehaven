@@ -6,6 +6,7 @@ import { createServer } from 'node:http';
 import { readFile, readdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve, relative, sep, extname } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { chromium } from 'playwright';
 import { exportPublicDemo } from '../demo.mjs';
 
@@ -35,7 +36,15 @@ test('公开样本站仅包含原创示例、同源素材、静态检索与许�
       if (pathname.endsWith('/')) pathname += 'index.html';
       const file = resolve(out, '.' + pathname);
       if (!file.startsWith(out + sep)) throw new Error('path');
-      res.writeHead(200, { 'Content-Type': mime[extname(file)] ?? 'application/octet-stream' }).end(await readFile(file));
+      const body = await readFile(file);
+      const headers = { 'Content-Type': mime[extname(file)] ?? 'application/octet-stream' };
+      if (extname(file) === '.sqlite') {
+        // 静态托管按压缩体长度发送整库，浏览器的 Fetch 流提供解压后的字节。
+        const compressed = gzipSync(body);
+        res.writeHead(200, { ...headers, 'Content-Encoding': 'gzip', 'Content-Length': compressed.length }).end(compressed);
+      } else {
+        res.writeHead(200, headers).end(body);
+      }
     } catch { if (!res.headersSent) res.writeHead(404); res.end(); }
   });
   await new Promise((ok, fail) => server.once('error', fail).listen(0, '127.0.0.1', ok));
@@ -61,7 +70,15 @@ test('公开样本站仅包含原创示例、同源素材、静态检索与许�
   await page.locator('#search-input').fill('灯塔');
   const fetched = page.waitForResponse(r => r.url().endsWith('.sqlite'));
   await page.locator('#search-form button').click();
-  assert.equal((await fetched).status(), 200);
+  const dbResponse = await fetched;
+  assert.equal(dbResponse.status(), 200);
+  assert.equal(await dbResponse.headerValue('content-encoding'), 'gzip');
+  const encodedSize = Number(await dbResponse.headerValue('content-length'));
+  const { db } = JSON.parse(await page.locator('#search-config').textContent());
+  assert.ok(encodedSize > 0 && encodedSize < db.release.size);
+  const resultStatus = page.locator('#search-status').filter({ hasText: /找到|没有匹配|暂不可用/ });
+  await resultStatus.waitFor();
+  assert.match(await resultStatus.textContent(), /找到 1 条台词/);
   await page.locator('#search-results a').first().click();
   await page.locator('#p1b0.hl').waitFor();
   assert.equal(await page.locator('#p1b0').innerText(), '今晚，灯塔会亮吗？');
