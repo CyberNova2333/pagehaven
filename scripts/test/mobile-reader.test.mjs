@@ -52,7 +52,17 @@ async function fixture(t) {
         ...(process.env.PAGEHAVEN_TEST_BFCACHE_CHROMIUM
           ? { executablePath: process.env.PAGEHAVEN_TEST_BFCACHE_CHROMIUM }
           : { channel: 'chromium' }),
-        ignoreDefaultArgs: ['--disable-back-forward-cache'], args: ['--enable-features=BackForwardCache'],
+        ignoreDefaultArgs: ['--disable-back-forward-cache'],
+        args: [
+          '--enable-features=BackForwardCache',
+          // 此浏览器仅供手机 BFCache 用例。导航撤销 CDP 的临时触摸覆盖时，
+          // 原生设备默认值仍须是触屏，避免 pagehide 前意外切成桌面而改变测试前提。
+          // Chromium: blink/common/switches.cc 规定 --blink-settings 的 name=value 格式；
+          // https://github.com/chromium/chromium/blob/main/third_party/blink/common/switches.cc
+          // PointerCoarseType=2、HoverNone=1：
+          // https://github.com/chromium/chromium/blob/main/third_party/blink/public/mojom/webpreferences/web_preferences.mojom
+          '--blink-settings=primaryPointerType=2,availablePointerTypes=2,primaryHoverType=1,availableHoverTypes=1',
+        ],
       });
     }
     const context = await (useBackForwardCache ? cacheBrowser : browser).newContext({
@@ -565,9 +575,12 @@ test('移动阅读真实浏览器：触摸、面板与桌面共存', { timeout: 
       const probe = globalThis.mobileCacheProbe = {
         id: globalThis.crypto.randomUUID(), hidden: null, restored: null,
         mobileOnHide: null, blockedAfterHide: null, blockedOnShow: null,
+        coarseOnHide: null, noHoverOnHide: null,
       };
       globalThis.addEventListener('pagehide', (event) => {
         probe.hidden = event.persisted;
+        probe.coarseOnHide = globalThis.matchMedia('(pointer: coarse)').matches;
+        probe.noHoverOnHide = globalThis.matchMedia('(hover: none)').matches;
         probe.mobileOnHide = globalThis.document.body.classList.contains('reader-mobile');
         probe.blockedAfterHide = globalThis.document.getElementById('reader').galleryReader.hasBlockingOverlay();
       });
@@ -584,11 +597,13 @@ test('移动阅读真实浏览器：触摸、面板与桌面共存', { timeout: 
     const restored = await page.evaluate(() => globalThis.mobileCacheProbe);
     assert.equal(restored.id, instance);
     assert.equal(restored.hidden, true);
+    assert.equal(restored.coarseOnHide, true, '离开时仍须是原生触屏设备，不能被 CDP 覆盖撤销改变前提');
+    assert.equal(restored.noHoverOnHide, true, '离开时仍须保持手机无悬停能力');
     assert.equal(restored.mobileOnHide, true);
     assert.equal(restored.blockedAfterHide, false, '离开页面已关闭共享面板，不能遗留内部阻挡');
     assert.equal(restored.blockedOnShow, false, '恢复时不能出现视觉关闭而内部仍打开的浮层');
 
-    // Chromium 的 CDP 触摸覆盖在 BFCache 返回后会丢失，重新施加设备输入能力。
+    // BFCache 返回后重新施加 CDP 的触摸事件注入能力。
     // 上述生命周期断言先于覆盖恢复，不能被退回桌面的清理分支掩盖。
     const cdp = await context.newCDPSession(page);
     await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
