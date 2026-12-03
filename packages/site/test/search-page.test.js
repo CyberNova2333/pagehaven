@@ -179,6 +179,25 @@ test('作品别名命中时显示正题；旧索引没有别名仍可过滤', as
   assert.deepEqual(page.titles, ['雨天故事']);
 });
 
+test('连续筛选保留简介、别名、作者、画师和标签匹配，清空后恢复目录顺序', async () => {
+  const page = metadataSearch([
+    { ...catalog[0], description: 'Cloud harbor', altTitles: ['Afterglow'], authors: ['Lin'], artists: ['Kei'], tags: ['幻想'] },
+    { ...catalog[1], description: 'Ocean', authors: ['Noa'], artists: ['Mina'], tags: ['幻想'] },
+  ]);
+  await settle();
+  for (const [query, expected] of [
+    [' HARBOR ', ['晴天故事']], ['afterGLOW', ['晴天故事']],
+    ['lin', ['晴天故事']], ['KEI', ['晴天故事']], ['Mina', ['雨天故事']],
+    ['幻想', ['晴天故事', '雨天故事']], ['故事 cloud', ['晴天故事']],
+    ['ＣＬＯＵＤ', []], ['ocean', ['雨天故事']], ['', ['晴天故事', '雨天故事']],
+  ]) {
+    page.input(query);
+    await settle();
+    assert.deepEqual(page.titles, expected, query);
+  }
+  assert.equal(page.requests, 1);
+});
+
 test('大目录分批追加，过滤可找到末批作品，清空条件回到首批', async () => {
   const all = Array.from({ length: 123 }, (_, i) => ({ title: '作品' + i, url: '/s' + i + '/', chapters: 2 }));
   const page = metadataSearch(all);

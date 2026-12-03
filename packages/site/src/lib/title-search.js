@@ -22,6 +22,7 @@ export function mountTitleSearch(doc, fetchCatalog = fetch) {
   const more = doc.getElementById('meta-more');
   const history = doc.defaultView?.history;
   let cache;
+  let searchText;
   let sequence = 0;
   let matches = [];
   let shown = 0;
@@ -88,9 +89,11 @@ export function mountTitleSearch(doc, fetchCatalog = fetch) {
     try {
       const items = await load();
       if (request !== sequence) return;
-      matches = keyword ? items.filter((series) => [series.title, series.description].concat(
+      // 成功目录在本页保持不变，首次筛选时才建立文本索引，后续输入复用。
+      if (keyword && !searchText) searchText = items.map((series) => [series.title, series.description].concat(
         series.altTitles || [], series.authors || [], series.artists || [], series.tags || [],
-      ).join(' ').toLowerCase().includes(keyword)) : items;
+      ).join(' ').toLowerCase());
+      matches = keyword ? items.filter((_series, index) => searchText[index].includes(keyword)) : items;
       shown = 0;
       list.textContent = '';
       if (!matches.length) {

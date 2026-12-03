@@ -63,6 +63,7 @@ export function mountChapterToc(toc, { fetcher, timeoutMs = 15000, getStorage } 
   const { seriesId, chapterKey } = toc.dataset;
   let phase = 'idle';
   let rows = [];
+  let searchText;
   let pageIndex = 0;
   let matchedCount = 0;
   let jumpDraft = false;
@@ -138,7 +139,9 @@ export function mountChapterToc(toc, { fetcher, timeoutMs = 15000, getStorage } 
     const previousScroll = list.scrollTop;
     const query = filter.value.trim().normalize('NFKC').toLowerCase();
     const progressMode = progressFilter?.value ?? 'all';
-    const matches = rows.filter((row) => `${row.title} ${row.issue}`.normalize('NFKC').toLowerCase().includes(query)
+    // 索引文本只随目录变化；清空筛选和切换分组不重复规范化全作品标题。
+    if (query && !searchText) searchText = rows.map((row) => `${row.title} ${row.issue}`.normalize('NFKC').toLowerCase());
+    const matches = rows.filter((row, index) => (!query || searchText[index].includes(query))
       && (progressMode === 'all' || progress.get(row.key)?.state === progressMode));
     // 筛选创建独立数组；倒序作用于整个结果，再分组，不修改原索引。
     if (order?.value === 'desc') matches.reverse();
@@ -280,6 +283,7 @@ export function mountChapterToc(toc, { fetcher, timeoutMs = 15000, getStorage } 
       const loadedCurrent = loaded.find((row) => row.key === chapterKey);
       if (!loadedCurrent) throw new Error('目录缺少当前章');
       rows = loaded;
+      searchText = undefined;
       for (const row of rows) progressKeys.add(PROGRESS_PREFIX + row.key);
       currentRow = loadedCurrent;
       phase = 'ready';

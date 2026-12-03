@@ -82,7 +82,8 @@
 | [台词复制](../packages/site/src/lib/reader/text-copy.js) / [面板与 HUD](../packages/site/src/lib/reader/overlays.js) | 局部浮窗状态、复制版本、面板互斥、焦点及计时器 | `createTextCopy`、`createReaderOverlays` | 只读阅读模式及增强状态，通过命令协调界面 |
 | [话内台词查找](../packages/site/src/lib/chapter-find.js) | 在本话文字层中匹配全站索引使用的台词，展示原文并交给阅读器定位气泡 | `mountChapterFind` | 阅读工具栏与 `/` 快捷键 |
 | [继续阅读入口](../packages/site/src/lib/continue-reading.js) | 从当前目录恢复最近阅读，并在跨标签更新和后退后同步链接 | `mountHomeReading / mountSeriesReading / mountIssueReading` | 首页、作品页与本期目录 |
-| [作品搜索](../packages/site/src/lib/title-search.js) | 首次打开时取目录，匹配全量作品并分批展示 | `mountTitleSearch` | 搜索页「找作品」 |
+| [作品搜索](../packages/site/src/lib/title-search.js) | 首次打开时取目录，非空筛选按需缓存文本，匹配全量作品并分批展示 | `mountTitleSearch` | 搜索页「找作品」 |
+| [完整章节目录](../packages/site/src/lib/chapter-toc.js) | 按需加载、缓存规范化筛选文本、独立刷新进度，再按顺序分组展示 | `mountChapterToc / parseChapterIndex` | 阅读器目录侧栏 |
 | [本地阅读进度](../packages/site/src/lib/reading-progress.js) | 解析旧记录并按当前目录匹配 URL、限制页码 | `parseProgressRecord / progressForChapter` | 首页、作品、书架、章节目录 |
 | [书架列表](../packages/site/src/lib/library-controls.js) | 全量筛选缓存、每批 50 部增量展示及原生导航返回位置 | `mountLibrary / mountSeriesLibrary` | 书架页、作品页 |
 | [页码书签存储](../packages/site/src/lib/bookmarks.js) | 共享收藏与备注、失败操作及冲突恢复；只缓存最近章节相同原文的收藏解析 | `createBookmarkStore` | 普通及增强阅读器、书架书签 |

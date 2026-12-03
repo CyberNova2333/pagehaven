@@ -375,6 +375,47 @@ test('进度筛选与文字筛选组合使用内存缓存，定位当前章恢�
   f.api.destroy();
 });
 
+test('连续文字筛选保留全半角匹配，倒序和外部进度更新不会错配章节', async () => {
+  const data = index();
+  data.issues[0].title = 'Ｖｏｌ. Ａ';
+  data.issues[0].chapters[0].title = 'ＡＬＰＨＡ';
+  data.issues[0].chapters[1].title = 'BETA';
+  data.issues[1].title = 'Vol. B';
+  data.issues[1].chapters[0].title = 'ＡＬＰＨＡ';
+  const f = fixture({ hidden: false, fetcher: async () => response(data), records: {
+    [progressKey('sample/v1/c1')]: savedProgress('sample/v1/c1', 2),
+    [progressKey('sample/v2/c3')]: savedProgress('sample/v2/c3', 1),
+  } });
+  const filter = (value) => { f.nodes.filter.value = value; f.nodes.filter.fire('input'); };
+  const hrefs = () => f.links().map((link) => link.href);
+  await settle();
+  filter(' alpha ');
+  assert.deepEqual(hrefs(), ['/sample/v1/c1/#p2', '/sample/v2/c3/#p1']);
+  changeOrder(f, 'desc');
+  assert.deepEqual(hrefs(), ['/sample/v2/c3/#p1', '/sample/v1/c1/#p2']);
+  filter(' ＶＯＬ. Ａ ');
+  assert.deepEqual(hrefs(), ['/sample/v1/c2/', '/sample/v1/c1/#p2']);
+  f.nodes['progress-filter'].value = 'started';
+  f.nodes['progress-filter'].fire('change');
+  assert.deepEqual(hrefs(), ['/sample/v1/c1/#p2']);
+  f.storage.values.set(progressKey('sample/v1/c2'), JSON.stringify(savedProgress('sample/v1/c2', 3)));
+  f.window.fire('storage', { key: progressKey('sample/v1/c2') });
+  assert.deepEqual(hrefs(), ['/sample/v1/c2/#p3', '/sample/v1/c1/#p2']);
+  filter('ALPHA');
+  assert.deepEqual(hrefs(), ['/sample/v2/c3/#p1', '/sample/v1/c1/#p2']);
+  f.nodes['progress-filter'].value = 'all';
+  f.nodes['progress-filter'].fire('change');
+  filter('');
+  assert.deepEqual(hrefs(), ['/sample/v2/c3/#p1', '/sample/v1/c2/#p3', '/sample/v1/c1/#p2']);
+  changeOrder(f, 'asc');
+  assert.deepEqual(hrefs(), ['/sample/v1/c1/#p2', '/sample/v1/c2/#p3', '/sample/v2/c3/#p1']);
+  filter('ｂｅｔａ');
+  assert.deepEqual(hrefs(), ['/sample/v1/c2/#p3']);
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.storage.mutations, 0);
+  f.api.destroy();
+});
+
 test('目录隐藏期间不读进度，重新打开和相关外部修改会刷新缓存但不重复取索引', async () => {
   const pending = deferred();
   const f = fixture({ fetcher: () => pending.promise });
