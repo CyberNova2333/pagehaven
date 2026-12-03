@@ -26,66 +26,80 @@ function parseEntry(value) {
  */
 export function createLibraryStore({ getStorage = () => window.localStorage, now = Date.now } = {}) {
   const pending = new Map();
+  const lastKnown = new Map();
   let limited = false;
   const keyFor = (seriesId) => {
     if (!isId(seriesId)) throw new TypeError('作品标识无效');
     return LIBRARY_PREFIX + seriesId;
   };
 
+  function readRaw(seriesId) {
+    try {
+      const raw = getStorage().getItem(keyFor(seriesId));
+      lastKnown.set(seriesId, raw);
+      return { raw, known: true, readable: true };
+    } catch {
+      limited = true;
+      return { raw: lastKnown.get(seriesId) ?? null, known: lastKnown.has(seriesId), readable: false };
+    }
+  }
+  function flush(seriesId, change, current = readRaw(seriesId)) {
+    if (!current.readable) return;
+    // 别的窗口已完成相同操作时只解除待保存状态，不重复改写。
+    if (current.raw === change.after) { pending.delete(seriesId); return; }
+    // 重试沿用失败前的上下文；未知原值不能被当作空记录覆盖。
+    change.conflict = change.known ? current.raw !== change.expectedRaw : current.raw !== null;
+    if (change.conflict) return;
+    try {
+      const storage = getStorage();
+      if (change.after === null) storage.removeItem(keyFor(seriesId));
+      else storage.setItem(keyFor(seriesId), change.after);
+      lastKnown.set(seriesId, change.after);
+      pending.delete(seriesId);
+    } catch { limited = true; }
+  }
+  function changeEntry(seriesId, entry) {
+    const current = readRaw(seriesId);
+    // 明确再次操作建立新意图，重试本身不重新取得覆盖外部值的授权。
+    const change = { entry, after: entry === null ? null : JSON.stringify(entry),
+      expectedRaw: current.raw, known: current.known, conflict: false };
+    pending.set(seriesId, change);
+    flush(seriesId, change, current);
+    return change.conflict ? { persisted: false, conflict: true } : { persisted: !pending.has(seriesId) };
+  }
+  const hasConflict = () => [...pending.values()].some((change) => change.conflict);
+
   return {
     get limited() { return limited; },
     get hasPending() { return pending.size > 0; },
+    get hasConflict() { return hasConflict(); },
     retryPending() {
-      for (const [seriesId, entry] of [...pending]) {
-        try {
-          const storage = getStorage();
-          if (entry === null) storage.removeItem(keyFor(seriesId));
-          else storage.setItem(keyFor(seriesId), JSON.stringify(entry));
-          pending.delete(seriesId);
-        } catch { limited = true; }
-      }
-      return { persisted: pending.size === 0 };
+      for (const [seriesId, change] of [...pending]) flush(seriesId, change);
+      const persisted = pending.size === 0;
+      return hasConflict() ? { persisted, conflict: true } : { persisted };
     },
     discardPending() { pending.clear(); },
     read(seriesId) {
       if (!isId(seriesId)) return null;
       if (pending.has(seriesId)) {
-        const entry = pending.get(seriesId);
+        const { entry } = pending.get(seriesId);
         return entry ? { ...entry } : null;
       }
-      let raw;
-      try { raw = getStorage().getItem(keyFor(seriesId)); }
-      catch { limited = true; return null; }
-      try { return parseEntry(JSON.parse(raw)); }
+      const current = readRaw(seriesId);
+      if (!current.readable) return null;
+      try { return parseEntry(JSON.parse(current.raw)); }
       catch { return null; }
     },
     set(seriesId, status) {
-      const key = keyFor(seriesId);
+      keyFor(seriesId);
       if (!isStatus(status)) throw new TypeError('阅读状态无效');
       const updatedAt = now();
       if (!Number.isSafeInteger(updatedAt) || updatedAt < 0) throw new TypeError('书架更新时间无效');
-      const entry = { version: 1, status, updatedAt };
-      try {
-        getStorage().setItem(key, JSON.stringify(entry));
-        pending.delete(seriesId);
-        return { persisted: true };
-      } catch {
-        limited = true;
-        pending.set(seriesId, entry);
-        return { persisted: false };
-      }
+      return changeEntry(seriesId, { version: 1, status, updatedAt });
     },
     remove(seriesId) {
-      const key = keyFor(seriesId);
-      try {
-        getStorage().removeItem(key);
-        pending.delete(seriesId);
-        return { persisted: true };
-      } catch {
-        limited = true;
-        pending.set(seriesId, null);
-        return { persisted: false };
-      }
+      keyFor(seriesId);
+      return changeEntry(seriesId, null);
     },
   };
 }

@@ -881,6 +881,51 @@ test('放弃书架失败删除恢复已保存记录，不清理磁盘或其他�
 });
 
 
+for (const action of ['set', 'remove']) {
+  test(`书架失败${action === 'set' ? '修改' : '删除'}与其他窗口更新冲突时保留恢复入口和备份保护`, () => {
+    const f = libraryFixture({ records: { [shelfKey('sample')]: saved('want', 1) } });
+    f.storage.denyWrite = true;
+    if (action === 'set') {
+      const select = f.row('sample').querySelector('select');
+      select.value = 'reading';
+      select.fire('change');
+    } else f.row('sample').querySelector('[data-library-action="remove"]').fire('click');
+    assert.equal(f.controller.hasPending, true);
+    const external = JSON.stringify(saved('read', 99));
+    f.storage.data.set(shelfKey('sample'), external);
+    f.storage.denyWrite = false;
+    f.win.fire('storage', { key: shelfKey('sample') });
+    const writes = f.storage.operations.length;
+    f.nodes.retry.focus();
+    f.nodes.retry.fire('click');
+
+    assert.equal(f.storage.data.get(shelfKey('sample')), external, '重试不能覆盖其他窗口的新状态');
+    assert.equal(f.storage.operations.length, writes);
+    assert.equal(f.store.hasConflict, true);
+    assert.equal(f.controller.hasPending, true, '冲突仍是待保存状态，备份入口继续受保护');
+    assert.equal(f.summaries.at(-1).pending, true);
+    assert.equal(f.nodes.pending.hidden, false);
+    assert.match(f.nodes.feedback.textContent, /其他窗口已修改/);
+    assert.match(f.nodes['storage-note'].textContent, /放弃书架未保存修改/);
+    assert.doesNotMatch(f.nodes.feedback.textContent, /本页书架修改已保存/);
+    assert.equal(f.root.ownerDocument.activeElement, f.nodes.retry, '冲突未解除时不能将焦点移出恢复控件');
+    if (action === 'set') assert.equal(f.row('sample').querySelector('select').value, 'reading');
+    else assert.equal(f.row('sample'), undefined, '失败的移除意图仍保留在本页');
+
+    f.nodes.discard.fire('click');
+    assert.equal(f.storage.operations.length, writes, '放弃只重新读取，不清理或覆盖存储');
+    assert.equal(f.storage.data.get(shelfKey('sample')), external);
+    assert.equal(f.controller.hasPending, false);
+    assert.equal(f.store.hasConflict, false);
+    assert.equal(f.summaries.at(-1).pending, false);
+    assert.equal(f.nodes.pending.hidden, true);
+    assert.equal(f.row('sample').querySelector('select').value, 'read');
+    assert.match(f.nodes.feedback.textContent, /已放弃/);
+    assert.equal(f.root.ownerDocument.activeElement, f.nodes.search);
+    f.controller.destroy();
+  });
+}
+
 function largeShelf(size) {
   const data = Array.from({ length: size }, (_, i) => ({
     id: 's' + i, title: '故事 ' + i, url: '/s' + i + '/', coverUrl: null, authors: ['共同作者'],

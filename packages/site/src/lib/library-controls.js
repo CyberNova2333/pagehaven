@@ -7,6 +7,7 @@ import { resumeHref } from './reading-progress.js';
 const ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const LIBRARY_PAGE_SIZE = 50;
 const TEMPORARY_NOTE = '浏览器未允许保存书架，本页操作仅临时保留；离开或刷新页面后可能丢失。';
+const CONFLICT_NOTE = '其他窗口已修改待保存的书架记录，已暂停重试，避免覆盖新状态。可点击“放弃书架未保存修改”重新读取已保存记录，再按需要操作。';
 const PROGRESS_NOTE = '部分阅读记录暂时无法读取，最近阅读与继续阅读可能不完整；原记录不会被改动。';
 const statusLabel = (value) => READING_STATUSES.find((status) => status.value === value)?.label ?? '';
 
@@ -274,8 +275,8 @@ export function mountLibrary(root, options = {}) {
     empty.textContent = entries.length ? '没有符合筛选条件的作品。试试其他状态或清空搜索。'
       : catalog.length ? '书架还是空的。在作品页点击“加入书架”，把想读的故事留在这里。'
         : '当前还没有作品。内容发布后，即可在作品页加入书架。';
-    storageNote.hidden = !store.limited && !progressLimited;
-    storageNote.textContent = [store.limited ? TEMPORARY_NOTE : '', progressLimited ? PROGRESS_NOTE : ''].filter(Boolean).join(' ');
+    storageNote.hidden = !store.limited && !store.hasConflict && !progressLimited;
+    storageNote.textContent = [store.hasConflict ? CONFLICT_NOTE : store.limited ? TEMPORARY_NOTE : '', progressLimited ? PROGRESS_NOTE : ''].filter(Boolean).join(' ');
   }
   function historyCard(item) {
     const { series, issue, chapter, n, ts } = item;
@@ -405,7 +406,7 @@ export function mountLibrary(root, options = {}) {
   const onRetry = () => {
     if (destroyed) return;
     const result = store.retryPending();
-    refresh(result.persisted ? '本页书架修改已保存。' : '仍有书架修改未能保存，请重试或放弃本页未保存修改。');
+    refresh(result.conflict ? CONFLICT_NOTE : result.persisted ? '本页书架修改已保存。' : '仍有书架修改未能保存，请重试或放弃本页未保存修改。');
     returnFromRecovery();
   };
   const onDiscard = () => {

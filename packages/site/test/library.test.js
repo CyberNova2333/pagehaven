@@ -367,3 +367,152 @@ test('书架对共享历史样例只从登记键恢复', () => {
     assert.equal(readReadingProgress(catalog, f.storage).rows[0]?.n ?? null, resume, raw);
   }
 });
+
+function pendingStorageFixture({ readDenied = false } = {}) {
+  const f = storageFixture([
+    [LIBRARY_PREFIX + 'sample', serialized('want', 1)],
+    [LIBRARY_PREFIX + 'other', serialized('want', 2)],
+  ]);
+  const access = { readDenied, writeDenied: true, now: 20 };
+  const attempts = [];
+  const storage = {
+    getItem(key) { if (access.readDenied) throw new Error('read denied'); return f.storage.getItem(key); },
+    setItem(key, value) {
+      attempts.push(['set', key]);
+      if (access.writeDenied) throw new Error('quota');
+      f.storage.setItem(key, value);
+    },
+    removeItem(key) {
+      attempts.push(['remove', key]);
+      if (access.writeDenied) throw new Error('remove denied');
+      f.storage.removeItem(key);
+    },
+  };
+  const store = createLibraryStore({ getStorage: () => storage, now: () => access.now });
+  return { ...f, access, attempts, store };
+}
+
+for (const action of ['set', 'remove']) {
+  test('书架失败' + (action === 'set' ? '修改' : '删除') + '重试不能覆盖另一窗口后来保存的同一作品', () => {
+    const f = pendingStorageFixture();
+    const key = LIBRARY_PREFIX + 'sample';
+    assert.deepEqual(f.store.read('sample'), record('want', 1));
+    const first = action === 'set' ? f.store.set('sample', 'reading') : f.store.remove('sample');
+    assert.deepEqual(first, { persisted: false });
+    const newer = serialized('read', 99);
+    f.data.set(key, newer);
+    f.access.writeDenied = false;
+    const attempts = f.attempts.length;
+    assert.deepEqual(f.store.retryPending(), { persisted: false, conflict: true });
+    assert.equal(f.data.get(key), newer);
+    assert.equal(f.attempts.length, attempts, '冲突重试不能尝试写入或删除');
+    assert.equal(f.store.hasPending, true);
+    assert.equal(f.store.hasConflict, true);
+    assert.deepEqual(f.store.read('sample'), action === 'set' ? record('reading', 20) : null, '保留本页未保存意图');
+    assert.deepEqual(f.store.retryPending(), { persisted: false, conflict: true });
+    assert.equal(f.attempts.length, attempts, '重复重试不能把外部新值重新当作原基线');
+    f.store.discardPending();
+    assert.equal(f.store.hasPending, false);
+    assert.equal(f.store.hasConflict, false);
+    assert.equal(f.attempts.length, attempts, '放弃只清本页意图');
+    assert.deepEqual(f.store.read('sample'), record('read', 99));
+  });
+}
+
+test('未知书架原值且读取失败时不尝试写，恢复后仅空目标允许完成新操作', () => {
+  for (const action of ['set', 'remove']) for (const occupied of [false, true]) {
+    const f = pendingStorageFixture({ readDenied: true });
+    const key = LIBRARY_PREFIX + 'sample';
+    f.access.writeDenied = false;
+    assert.equal(f.store.read('sample'), null);
+    const first = action === 'set' ? f.store.set('sample', 'reading') : f.store.remove('sample');
+    assert.deepEqual(first, { persisted: false });
+    assert.equal(f.attempts.length, 0, '读取失败而写接口可用时也不能盲写');
+    if (!occupied) f.data.delete(key);
+    f.access.readDenied = false;
+    assert.deepEqual(f.store.retryPending(), occupied ? { persisted: false, conflict: true } : { persisted: true });
+    assert.equal(f.store.hasPending, occupied);
+    assert.equal(f.data.get(key) ?? null, occupied ? serialized('want', 1) : action === 'set' ? serialized('reading', 20) : null);
+    if (occupied || action === 'remove') assert.equal(f.attempts.length, 0);
+  }
+});
+
+test('已知书架原值仅用作重试基线，本次读取失败不能凭旧快照立即写', () => {
+  for (const changed of [false, true]) {
+    const f = pendingStorageFixture();
+    const key = LIBRARY_PREFIX + 'sample';
+    assert.deepEqual(f.store.read('sample'), record('want', 1));
+    f.access.readDenied = true;
+    f.access.writeDenied = false;
+    assert.deepEqual(f.store.set('sample', 'reading'), { persisted: false });
+    assert.equal(f.attempts.length, 0);
+    if (changed) f.data.set(key, serialized('read', 99));
+    f.access.readDenied = false;
+    assert.deepEqual(f.store.retryPending(), changed ? { persisted: false, conflict: true } : { persisted: true });
+    assert.equal(f.data.get(key), changed ? serialized('read', 99) : serialized('reading', 20));
+  }
+});
+
+test('书架重试逐作品完成，冲突项保留，外部改回原值后可按原意图继续', () => {
+  const f = pendingStorageFixture();
+  const key = LIBRARY_PREFIX + 'sample';
+  const other = LIBRARY_PREFIX + 'other';
+  f.store.set('sample', 'reading');
+  f.store.set('other', 'read');
+  f.data.set(key, serialized('read', 99));
+  f.access.writeDenied = false;
+  assert.deepEqual(f.store.retryPending(), { persisted: false, conflict: true });
+  assert.equal(f.data.get(key), serialized('read', 99));
+  assert.equal(f.data.get(other), serialized('read', 20));
+  f.data.set(other, serialized('want', 88));
+  assert.deepEqual(f.store.retryPending(), { persisted: false, conflict: true });
+  assert.equal(f.data.get(other), serialized('want', 88), '已成功项不再回放');
+  f.data.set(key, serialized('want', 1));
+  assert.deepEqual(f.store.retryPending(), { persisted: true });
+  assert.equal(f.store.hasConflict, false);
+  assert.equal(f.data.get(key), serialized('reading', 20), '不因重试刷新原操作时间');
+  assert.equal(f.data.get(other), serialized('want', 88));
+});
+
+test('外部已完成相同书架操作时重试仅解除待保存，写接口仍不可用也能完成', () => {
+  for (const action of ['set', 'remove']) {
+    const f = pendingStorageFixture();
+    const key = LIBRARY_PREFIX + 'sample';
+    if (action === 'set') f.store.set('sample', 'reading');
+    else f.store.remove('sample');
+    if (action === 'set') f.data.set(key, serialized('reading', 20));
+    else f.data.delete(key);
+    const attempts = f.attempts.length;
+    assert.deepEqual(f.store.retryPending(), { persisted: true });
+    assert.equal(f.store.hasPending, false);
+    assert.equal(f.attempts.length, attempts, '幂等完成不要求再次写入');
+  }
+});
+
+test('明确再次修改或移除建立新书架意图，新的读取失败仍不能强写', () => {
+  for (const action of ['set', 'remove']) for (const denyNewRead of [false, true]) {
+    const f = pendingStorageFixture();
+    const key = LIBRARY_PREFIX + 'sample';
+    f.store.set('sample', 'reading');
+    f.data.set(key, serialized('read', 99));
+    f.access.writeDenied = false;
+    assert.deepEqual(f.store.retryPending(), { persisted: false, conflict: true });
+    f.access.readDenied = denyNewRead;
+    f.access.now = 100;
+    const attempts = f.attempts.length;
+    const next = action === 'set' ? f.store.set('sample', 'want') : f.store.remove('sample');
+    assert.deepEqual(next, { persisted: !denyNewRead });
+    if (denyNewRead) {
+      assert.equal(f.attempts.length, attempts);
+      assert.equal(f.data.get(key), serialized('read', 99));
+      f.data.set(key, serialized('reading', 101));
+      f.access.readDenied = false;
+      assert.deepEqual(f.store.retryPending(), { persisted: false, conflict: true }, '新意图也只比较其创建时的已知上下文');
+      assert.equal(f.data.get(key), serialized('reading', 101));
+    } else {
+      assert.equal(f.store.hasConflict, false);
+      assert.equal(f.store.hasPending, false);
+      assert.equal(f.data.get(key) ?? null, action === 'set' ? serialized('want', 100) : null);
+    }
+  }
+});

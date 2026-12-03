@@ -86,6 +86,7 @@
 | [完整章节目录](../packages/site/src/lib/chapter-toc.js) | 按需加载、缓存规范化筛选文本、独立刷新进度，再按顺序分组展示 | `mountChapterToc / parseChapterIndex` | 阅读器目录侧栏 |
 | [本地阅读进度](../packages/site/src/lib/reading-progress.js) | 解析旧记录并按当前目录匹配 URL、限制页码 | `parseProgressRecord / progressForChapter` | 首页、作品、书架、章节目录 |
 | [书架列表](../packages/site/src/lib/library-controls.js) | 全量筛选缓存、每批 50 部增量展示及原生导航返回位置 | `mountLibrary / mountSeriesLibrary` | 书架页、作品页 |
+| [作品书架存储](../packages/site/src/lib/library.js) | 阅读状态与失败意图；重试核对原值，保留外部冲突及备份保护 | `createLibraryStore / retryPending / discardPending` | 作品收藏与书架列表 |
 | [页码书签存储](../packages/site/src/lib/bookmarks.js) | 共享收藏与备注、失败操作及冲突恢复；只缓存最近章节相同原文的收藏解析 | `createBookmarkStore` | 普通及增强阅读器、书架书签 |
 | [书架与备份迁移](../packages/site/src/lib/reading-backup.js) | `pagehaven-reading-backup` v1 页码备份、v2 长图位置备份与 5 MiB / 20k 条上限校验 | `parseReadingBackup / MAX_BACKUP_BYTES / MAX_BACKUP_RECORDS` | 书架页与阅读状态迁移 |
 
