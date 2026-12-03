@@ -26,6 +26,10 @@ function element(id) {
       for (const fn of listeners.get(name) ?? []) fn(event);
       return event;
     },
+    dispatchEvent(event) {
+      for (const fn of listeners.get(event.type) ?? []) fn(event);
+      return !event.defaultPrevented;
+    },
     focus(options) { this.focused = options ?? true; },
     select() { this.selected = true; },
     contains(node) { return node === this; },
@@ -38,7 +42,7 @@ function fixture(ids) {
   const nodes = new Map(ids.map((id) => [id, element(id)]));
   const doc = { ...element('document'), getElementById: (id) => nodes.get(id) ?? null,
     querySelector: () => null, execCommand: () => false, body: element('body'), documentElement: element('root') };
-  const win = { ...element('window'), innerWidth: 800, innerHeight: 600, matchMedia: () => ({ matches: true }), getSelection: () => null };
+  const win = { ...element('window'), Event, innerWidth: 800, innerHeight: 600, matchMedia: () => ({ matches: true }), getSelection: () => null };
   const reader = { ...element('reader'), dataset: { url: '/sample/v/c/' } };
   return { get: (id) => nodes.get(id), doc, win, reader };
 }
@@ -204,4 +208,88 @@ test('面板模块：关闭书签浮窗保留备注草稿和 HUD 状态，但只
   editor.hidden = true;
   assert.equal(overlays.hasOpenOverlay(), false, '结束草稿后原 HUD 判据也恢复');
   assert.equal(overlays.hasBlockingOverlay(), false);
+});
+
+function panelFixture() {
+  const f = fixture(['toc', 'toc-btn', 'toc-close', 'settings', 'settings-btn', 'bookmarks-btn',
+    'reader-bookmarks', 'chapter-find-btn', 'chapter-find-popover', 'chapter-find-close', 'chapter-find-input']);
+  const viewport = { matches: true };
+  f.win.matchMedia = () => viewport;
+  const overlays = createReaderOverlays(f.reader, {
+    doc: f.doc, win: f.win, getSettings: () => ({ mode: 'single', fit: 'screen' }), isEnhanced: () => false,
+    textCopy: { isOpen: () => false, hide() {} }, schedule: () => 1, cancel() {},
+  });
+  overlays.bindFindControls();
+  overlays.bindPanelControls();
+  overlays.syncImmersiveState();
+  return { ...f, overlays, viewport };
+}
+
+test('面板模块：每个话内查找关闭入口同步结束当前会话，已经关闭时不重复通知', () => {
+  const closes = [
+    (f) => f.overlays.closeAll(),
+    (f) => f.get('toc-btn').fire('click'),
+    (f) => f.get('settings-btn').fire('click'),
+    (f) => f.get('bookmarks-btn').fire('click'),
+    (f) => f.get('chapter-find-close').fire('click'),
+    (f) => f.get('chapter-find-input').fire('keydown', { key: 'Escape' }),
+    (f) => f.get('chapter-find-btn').fire('click'),
+  ];
+  for (const close of closes) {
+    const f = panelFixture();
+    let closed = 0;
+    f.get('chapter-find-popover').addEventListener('pagehaven:chapter-find-close', () => {
+      closed++;
+      assert.equal(f.get('chapter-find-popover').hidden, true, '通知前先提交关闭状态');
+      assert.equal(f.get('chapter-find-btn').getAttribute('aria-expanded'), 'false');
+    });
+    f.overlays.closeAll();
+    assert.equal(closed, 0);
+    f.overlays.openFind();
+    close(f);
+    assert.equal(closed, 1, '关闭调用返回前即令旧提交失效');
+    f.overlays.closeAll();
+    assert.equal(closed, 1, '已经关闭时不产生新的会话结束');
+    f.overlays.openFind();
+    assert.equal(closed, 1, '同一任务中重新打开不撤销已发生的关闭通知');
+  }
+});
+
+test('面板模块：关闭通知内同步重新打开查找，旧关闭不覆盖新状态', () => {
+  const f = panelFixture();
+  let closed = 0;
+  f.get('chapter-find-popover').addEventListener('pagehaven:chapter-find-close', () => {
+    closed++;
+    f.overlays.openFind();
+  });
+  f.overlays.openFind();
+  f.get('chapter-find-btn').fire('click');
+  assert.equal(closed, 1);
+  assert.equal(f.get('chapter-find-popover').hidden, false);
+  assert.equal(f.get('chapter-find-btn').getAttribute('aria-expanded'), 'true');
+  assert.deepEqual(f.get('chapter-find-input').focused, { preventScroll: true });
+});
+
+test('面板模块：缓存返回短窗口时恢复书签实际显隐，随后手机接管不留下隐藏阻挡', () => {
+  const f = panelFixture();
+  const editor = { ...element('bookmark-editor'), hidden: false, value: '仍属于开始编辑页的草稿' };
+  f.get('reader-bookmarks').querySelector = (selector) =>
+    selector === '[data-bookmark-editor]:not([hidden])' ? editor : null;
+  f.get('bookmarks-btn').fire('click');
+  f.overlays.hideForPageExit();
+  assert.equal(f.doc.body.classList.contains('hud-bookmarks-open'), false);
+  f.viewport.matches = false;
+  f.overlays.restoreAfterPageShow();
+  assert.equal(f.doc.body.classList.contains('hud-bookmarks-open'), true);
+  assert.equal(f.get('bookmarks-btn').getAttribute('aria-expanded'), 'true');
+  assert.equal(f.overlays.hasBlockingOverlay(), true, '打开状态与恢复的浮窗一致');
+  f.doc.body.classList.add('reader-mobile');
+  f.overlays.syncImmersiveState();
+  assert.equal(f.doc.body.classList.contains('hud-bookmarks-open'), true, '手机 CSS 可以呈现仍打开的书签');
+  f.get('bookmarks-btn').fire('click');
+  assert.equal(f.doc.body.classList.contains('hud-bookmarks-open'), false);
+  assert.equal(f.get('bookmarks-btn').getAttribute('aria-expanded'), 'false');
+  assert.equal(f.overlays.hasBlockingOverlay(), false);
+  assert.equal(editor.hidden, false);
+  assert.equal(editor.value, '仍属于开始编辑页的草稿');
 });

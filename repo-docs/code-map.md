@@ -79,8 +79,8 @@
 | [恢复事务](../packages/site/src/lib/reader/restoration.js) / [进度仓库](../packages/site/src/lib/reader/progress.js) | 独立事务身份、取消、首帧提交与可采样状态；本机进度、标签及历史快照 | `createLongRestoration`、`createReaderProgress` | 控制器协调布局与页面状态，仓库不改公开存储格式 |
 | [阅读设置](../packages/site/src/lib/reader/settings.js) / [输入事件](../packages/site/src/lib/reader/input.js) | 偏好读写、控件呈现及键鼠触摸命令；共享面板 Escape 先于增强快捷键处理，画布输入区分打开浮层与保留草稿 | `loadReaderSettings`、`createSettingsControls`、`bindReaderInput` | 运行时接线，持久化格式及导航语义不变 |
 | [桌面滚轮输入](../packages/site/src/lib/reader/wheel-input.js) | 累积明确位移、整次手势消费、输入所有权和生命周期隔离；图内原生滚动后不接管尾流 | `bindWheelNavigation` | 运行时接线，经呈现层读取当前跨页边界，只向统一控制器提交逻辑翻页 |
-| [台词复制](../packages/site/src/lib/reader/text-copy.js) / [面板与 HUD](../packages/site/src/lib/reader/overlays.js) | 局部浮窗状态、复制版本、面板互斥、焦点及计时器 | `createTextCopy`、`createReaderOverlays` | 只读阅读模式及增强状态，通过命令协调界面 |
-| [话内台词查找](../packages/site/src/lib/chapter-find.js) | 在本话文字层中匹配全站索引使用的台词，展示原文并交给阅读器定位气泡 | `mountChapterFind` | 阅读工具栏与 `/` 快捷键 |
+| [台词复制](../packages/site/src/lib/reader/text-copy.js) / [面板与 HUD](../packages/site/src/lib/reader/overlays.js) | 局部浮窗状态、复制版本、面板互斥、同步关闭通知、缓存恢复、焦点及计时器 | `createTextCopy`、`createReaderOverlays` | 只读阅读模式及增强状态，通过命令协调界面 |
+| [话内台词查找](../packages/site/src/lib/chapter-find.js) | 在本话文字层中匹配台词；异步提交绑定查询及面板周期，成功后才定位或扩搜 | `mountChapterFind` | 阅读工具栏与 `/` 快捷键 |
 | [继续阅读入口](../packages/site/src/lib/continue-reading.js) | 从当前目录恢复最近阅读，并在跨标签更新和后退后同步链接 | `mountHomeReading / mountSeriesReading / mountIssueReading` | 首页、作品页与本期目录 |
 | [作品搜索](../packages/site/src/lib/title-search.js) | 首次打开时取目录，非空筛选按需缓存文本，匹配全量作品并分批展示 | `mountTitleSearch` | 搜索页「找作品」 |
 | [完整章节目录](../packages/site/src/lib/chapter-toc.js) | 按需加载、缓存规范化筛选文本、独立刷新进度，再按顺序分组展示 | `mountChapterToc / parseChapterIndex` | 阅读器目录侧栏 |

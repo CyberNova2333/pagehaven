@@ -35,6 +35,7 @@ export function mountChapterFind(reader) {
   let groupStart = 0;
   let needle;
   let revision = 0;
+  let submissionRevision = 0;
   let pending;
   let normalizeText;
   let imeEnter = false;
@@ -149,7 +150,7 @@ export function mountChapterFind(reader) {
     }
     if (!valid || !hasText) {
       status.textContent = !valid && query ? '请至少输入 2 个字（空格和标点不计入）。' : prompt;
-      return;
+      return valid && !hasText;
     }
 
     if (!normalizeText) {
@@ -158,9 +159,9 @@ export function mountChapterFind(reader) {
         ({ normalizeText } = await import('@gallery/core/normalize'));
       } catch {
         if (current === revision) status.textContent = '话内查找加载失败，请刷新后重试。';
-        return;
+        return false;
       }
-      if (current !== revision) return;
+      if (current !== revision) return false;
     }
     if (!entries) {
       entries = Array.from(reader.querySelectorAll('.text-layer .box'), (box) => {
@@ -176,6 +177,7 @@ export function mountChapterFind(reader) {
     } else {
       status.textContent = more ? '本话未找到匹配，回车可在全作中搜索。' : '本话未找到匹配的台词。';
     }
+    return true;
   }
 
   function refresh() {
@@ -184,12 +186,18 @@ export function mountChapterFind(reader) {
 
   async function submit(direction) {
     const current = revision;
-    await pending;
-    // 首次按回车可能早于词典加载完成；输入已改或用户已关闭面板时取消这次跳转。
-    if (current !== revision || form.closest('[hidden]')) return;
+    const submission = submissionRevision;
+    const completed = await pending;
+    // 等待只属于当前查询和面板周期；关闭后重开或离站不能复活旧回车。
+    // 加载失败也不是“查完但无匹配”，不能因此自动离开本话去全作搜索。
+    if (!completed || current !== revision || submission !== submissionRevision || form.closest('[hidden]')) return;
     if (hits.length) jump(cursor < 0 && direction < 0 ? -1 : cursor + direction);
     else if (more && isSearchableQuery(input.value.trim())) form.submit();
   }
+
+  const invalidateSubmission = () => { submissionRevision += 1; };
+  panel.addEventListener('pagehaven:chapter-find-close', invalidateSubmission);
+  doc.defaultView.addEventListener('pagehide', invalidateSubmission);
 
   list.addEventListener('click', (event) => {
     const button = event.target.closest('button[data-hit-index]');

@@ -119,6 +119,7 @@ export function createReaderOverlays(reader, {
 
   function openPanel(el, open) {
     if (!el) return;
+    const closedFind = el === findPopover && !open && !el.hidden;
     el.hidden = !open;
     if (el === toc && tocBtn) tocBtn.setAttribute('aria-expanded', String(Boolean(open)));
     if (el === settingsPanel && settingsBtn) settingsBtn.setAttribute('aria-expanded', String(Boolean(open)));
@@ -133,6 +134,8 @@ export function createReaderOverlays(reader, {
       scheduleHudTopClose();
       scheduleHudBottomClose();
     }
+    // 同步终止本次面板会话的待提交操作；在显示状态提交后通知，允许监听者重新打开。
+    if (closedFind) el.dispatchEvent(new win.Event('pagehaven:chapter-find-close'));
   }
   function closeAll() {
     openPanel(toc, false);
@@ -191,8 +194,9 @@ export function createReaderOverlays(reader, {
   }
   function restoreAfterPageShow() {
     syncImmersiveState();
+    // 缓存返回时可能暂处于矮窗口；仍打开的书签状态不能只在沉浸视口恢复。
+    if (bookmarksPopoverOpen) setBookmarksPopover(true);
     if (isImmersiveViewport()) {
-      if (bookmarksPopoverOpen) setBookmarksPopover(true);
       if (hudPinned) setHudTop(true);
       if (hudPinned || hasOpenOverlay()) setHudBottom(true);
     }

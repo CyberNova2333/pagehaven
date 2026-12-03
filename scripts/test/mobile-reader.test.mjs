@@ -619,6 +619,101 @@ test('移动阅读真实浏览器：触摸、面板与桌面共存', { timeout: 
     assert.deepEqual(errors, []);
   });
 
+  await t.test('桌面真实 BFCache 经矮窗口恢复，书签浮层在桌面和触屏接管后均与阻挡状态一致', async (t) => {
+    // 与手机缓存用例分开保留原生细指针；先完成真实桌面操作，再改变窗口与输入设备。
+    const browser = await chromium.launch({
+      ...(process.env.PAGEHAVEN_TEST_BFCACHE_CHROMIUM
+        ? { executablePath: process.env.PAGEHAVEN_TEST_BFCACHE_CHROMIUM }
+        : { channel: 'chromium' }),
+      ignoreDefaultArgs: ['--disable-back-forward-cache'],
+      args: ['--enable-features=BackForwardCache'],
+    });
+    t.after(() => browser.close());
+    for (const mobile of [false, true]) {
+      await t.test(mobile ? '矮窄窗口返回后实际触屏接管' : '矮窗口返回后恢复桌面高度', async (t) => {
+        const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+        t.after(() => context.close());
+        await context.addInitScript((key) => {
+          globalThis.localStorage.setItem(key, JSON.stringify({ mode: 'single', fit: 'screen', dir: 'ltr' }));
+        }, SETTINGS);
+        const page = await context.newPage();
+        page.setDefaultTimeout(10_000);
+        const errors = [];
+        page.on('pageerror', (error) => errors.push(error.message));
+        await page.goto(f.origin + CHAPTER + '#p3');
+        await page.waitForFunction(() => Boolean(globalThis.document.getElementById('reader')?.galleryReader));
+        await page.locator('.page.current[data-image-state="loaded"]').first().waitFor();
+        await page.mouse.move(640, 790);
+        await page.locator('#bookmarks-btn').click();
+        const instance = await page.evaluate(() => {
+          const probe = globalThis.desktopCacheProbe = {
+            id: globalThis.crypto.randomUUID(), hidden: null, restored: null,
+            mobileOnHide: null, fineOnHide: null, heightOnShow: null, blockedOnShow: null, bookmarkOnShow: null,
+          };
+          globalThis.addEventListener('pagehide', (event) => {
+            probe.hidden = event.persisted;
+            probe.mobileOnHide = globalThis.document.body.classList.contains('reader-mobile');
+            probe.fineOnHide = globalThis.matchMedia('(pointer: fine)').matches;
+          });
+          globalThis.addEventListener('pageshow', (event) => {
+            probe.restored = event.persisted;
+            probe.heightOnShow = globalThis.innerHeight;
+            probe.blockedOnShow = globalThis.document.getElementById('reader').galleryReader.hasBlockingOverlay();
+            probe.bookmarkOnShow = globalThis.document.body.classList.contains('hud-bookmarks-open');
+          });
+          return probe.id;
+        });
+        await page.goto(f.origin + '/library/');
+        await page.setViewportSize({ width: mobile ? 390 : 1280, height: 400 });
+        await page.goBack({ waitUntil: 'commit' });
+        await page.waitForFunction(() => globalThis.desktopCacheProbe?.restored === true);
+        const restored = await page.evaluate(() => globalThis.desktopCacheProbe);
+        assert.equal(restored.id, instance);
+        assert.equal(restored.hidden, true);
+        assert.equal(restored.mobileOnHide, false);
+        assert.equal(restored.fineOnHide, true);
+        assert.equal(restored.heightOnShow, 400, '必须在矮窗口中完成缓存恢复，随后再改变显示与输入');
+        assert.equal(restored.blockedOnShow, true, '桌面返回保留已打开的书签状态');
+        assert.equal(restored.bookmarkOnShow, true, '实际显示标记必须同步恢复，不能遗留隐藏阻挡');
+
+        let cdp;
+        if (mobile) {
+          cdp = await context.newCDPSession(page);
+          await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+          await page.waitForFunction(() => globalThis.document.body.classList.contains('reader-mobile')
+            && Boolean(globalThis.document.getElementById('reader')?.galleryMobileInput));
+          await page.waitForFunction(() => globalThis.document.getElementById('mobile-bookmarks-btn').getAttribute('aria-expanded') === 'true');
+        } else {
+          await page.setViewportSize({ width: 1280, height: 800 });
+          await page.mouse.move(640, 400);
+        }
+        const displayed = await page.locator('#reader-bookmarks').evaluate((el) => {
+          const style = globalThis.getComputedStyle(el);
+          return { display: style.display, opacity: style.opacity, pointerEvents: style.pointerEvents };
+        });
+        assert.notEqual(displayed.display, 'none');
+        assert.equal(displayed.opacity, '1');
+        assert.equal(displayed.pointerEvents, 'auto');
+        assert.equal(await page.locator('#bookmarks-btn').getAttribute('aria-expanded'), 'true');
+        assert.equal(await page.evaluate(() => globalThis.document.getElementById('reader').galleryReader.hasBlockingOverlay()), true);
+        await expectPage(page, 3);
+        if (mobile) await page.locator('#mobile-bookmarks-close').click();
+        else await page.keyboard.press('Escape');
+        assert.equal(await page.evaluate(() => globalThis.document.getElementById('reader').galleryReader.hasBlockingOverlay()), false);
+        assert.equal(await page.locator('#bookmarks-btn').getAttribute('aria-expanded'), 'false');
+        if (mobile) {
+          await swipe(page, cdp, -1);
+        } else {
+          // Escape 正常把焦点归还书签按钮；画布点击才是离开控件后继续阅读。
+          const point = await canvasPoint(page, 0.8);
+          await page.mouse.click(point.x, point.y);
+        }
+        await expectPage(page, 4);
+        assert.deepEqual(errors, []);
+      });
+    }
+  });
+
   await t.test('桌面保留原输入，无脚本手机仍能浏览六页和原生锚点', async (t) => {
     const desktop = await f.open(t, { mobile: false, viewport: { width: 1280, height: 800 } });
     assert.equal(await desktop.page.locator('body').evaluate((body) => body.classList.contains('reader-mobile')), false);
