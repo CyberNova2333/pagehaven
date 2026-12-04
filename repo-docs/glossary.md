@@ -20,6 +20,7 @@
 | 公开配置与部署控制模板分离 | `GENERATED_FILES`（`_headers`、`_redirects`、`edgeone.json`）随开关进 `dist`；`DEPLOY_CONFIG_FILES`（`wrangler.jsonc`、`esa.jsonc`）绝不复制进 `dist` | [配置与目标模块](modules/site-config-and-targets.md) |
 | ESA 总量上限 (`1,024,000,000` B / 2,000 文件) | 阿里云 ESA 静态托管硬配额；扣除 1 个部署验证文件及 4,096 B 预留后，业务静态产物最多容纳 1,999 文件 | [发布流水线模块](modules/release-pipeline-and-proofs.md) |
 | 随机部署证明 (`deploy-proof`) | 部署前注入临时上传副本的随机文件，绑定目标、版本、指纹与环境；CLI 退出 0 后须从目标 HTTPS 根地址实测读回匹配才记录成功回执 | [发布流水线模块](modules/release-pipeline-and-proofs.md) |
+| 混合 TLS 密钥交换 (`X25519MLKEM768`) | 存储客户端在 TLS 1.3 中唯一允许的密钥交换组；存储端及 HTTPS 代理不支持时请求失败，证书验证与 SigV4 对象签名继续独立执行 | [发布流水线模块](modules/release-pipeline-and-proofs.md) |
 | 条件启用 (`release:activate`) | 所有选定目标回执一致后，使用存储 `ETag`（`If-Match` / `If-None-Match`）原子更新 R2 共享指针 `manifest.json` 的步骤 | [发布流水线模块](modules/release-pipeline-and-proofs.md) |
 | `BUILD_WORK_DIR` | 单次独立构建的隔离工作根目录环境变量，统一隔离站点生成数据、Astro 缓存、平台模板以及默认的 `dist/` 与 `out/` 输出 | [一次真实主流程](walkthroughs/one-real-run.md) |
 | `DIST_DIR` | 静态站点 HTML、索引分片与 sitemap 输出目录的覆盖环境变量（默认指向仓库根 `dist` 或 `BUILD_WORK_DIR/dist`） | [一次真实主流程](walkthroughs/one-real-run.md) |

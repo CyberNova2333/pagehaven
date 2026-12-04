@@ -25,7 +25,7 @@ test('ESA 测试连接使用真实 HTTP：替换 DNS 后仍保留原 Host、路�
   const host = `staging.unit-fixture.invalid:${server.address().port}`;
   const verifier = createStagingVerifier('127.0.0.1');
   try {
-    // 保留默认 fetch 和默认 Agent，捕获 Node 内置 fetch 与 Undici 包接口不兼容的回归。
+    // 保留原生 fetch 与默认连接器，实证官方兼容层仍保留目标地址和响应语义。
     const response = await verifier.fetchImpl(`http://${host}/release.json`, {
       redirect: 'error', signal: AbortSignal.timeout(5000),
     });

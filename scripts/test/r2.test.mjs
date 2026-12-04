@@ -6,8 +6,10 @@
 // 本文件末尾，另有两个脚本级端到端（build-manifest / write-status / publish-plan）也走真 HTTP。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
+import { promisify } from 'node:util';
 import {
   R2_ENV_KEYS,
   r2Endpoint,
@@ -379,4 +381,29 @@ test('客户端：真发 HTTP —— 路径式寻址、key 转义、签名头齐
   assert.match(err.message, /HTTP 403 AccessDenied nope/);
   // 404 走封装的 null 分支：这个假存储对 HEAD 回 404（没有响应体，只有状态码）
   assert.equal(await headObject(client, 'bkt', 'db/none.json'), null);
+});
+
+test('本机 HTTP 存储直连，已启用的环境代理不会收到签名请求', {
+  skip: !process.allowedNodeEnvironmentFlags.has('--use-env-proxy'),
+}, async (t) => {
+  const storage = await fakeServer((_req, res) => res.end('storage'));
+  t.after(() => storage.close());
+  const proxy = await fakeServer((_req, res) => res.end('proxy'));
+  t.after(() => proxy.close());
+  const script = `
+    const { r2ClientFromEnv } = await import(process.argv[1]);
+    const { client, bucket } = r2ClientFromEnv();
+    const response = await client.request('GET', bucket, 'test');
+    process.stdout.write(await response.text());
+  `;
+  const { stdout } = await promisify(execFile)(process.execPath, [
+    '--use-env-proxy', '--input-type=module', '-e', script, new URL('../lib/r2.mjs', import.meta.url).href,
+  ], {
+    env: { ...FULL_ENV, R2_ENDPOINT: storage.endpoint, http_proxy: proxy.endpoint, no_proxy: '' },
+    timeout: 8000,
+  });
+  assert.equal(proxy.seen.length, 0);
+  assert.equal(stdout, 'storage');
+  assert.equal(storage.seen.length, 1);
+  assert.match(storage.seen[0].headers.authorization, /^AWS4-HMAC-SHA256 /);
 });

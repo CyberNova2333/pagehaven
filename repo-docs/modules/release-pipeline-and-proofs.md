@@ -6,6 +6,8 @@
 
 ## 不可变上传与发布状态核对
 
+R2 客户端对远程存储端点使用 TLS 1.3 和 `X25519MLKEM768`，同时校验证书链和主机名。自建 S3 兼容端点和已启用的 HTTPS 代理也需要支持该组；不支持时请求失败，不回退经典密钥交换。本机 HTTP 模拟端点直接连接，不经过环境代理。对象请求继续使用 SigV4。客户端只加载锁定 Undici 的连接器与协议兼容层，不替换全局请求连接器；其他模块的代理行为保持原样。
+
 1. **R2 发布 (`publish:r2`)**：[R2 发布入口](../../scripts/publish-r2.mjs) 与 [发布计划](../../scripts/lib/publish-plan.mjs) 读取 `OUT_DIR` 中的 `manifest.json`，仅上传新增 WebP 图片与带版本号的 SQLite 及分块摘要，随后写出不可变 `manifest-<version>.json` 并把线上当前指针另存为 `OUT_DIR` 下的 `manifest-previous.json` 供后续 SEO 差分。
    - 核对对象时必须读完全部分页。清单 XML 损坏、条数不符或翻页标记重复会终止本次核对。签名存储请求始终使用配置的端点。
 2. **三阶段指针控制 (`release.mjs`)**：[发布守卫](../../scripts/lib/release.mjs) 中的 `releasePlan` 校验目标有效性，并在 `environment === 'production'` 且存在真实部署目标时拒绝 `example.org`、`localhost` 等占位域名；若 `environment === 'preview'` 且选了 `github` 或 `all`，立即在上传前拒绝。`prepareRelease` 记录线上清单的 `ETag` 与内容指纹到 `release-state.json`；`activateRelease` 在全部选定目标回执均一致匹配 `(version, fingerprint)` 后，才用 `If-Match`（首次用 `If-None-Match: *`）原子切换生产 `manifest.json`。
@@ -20,7 +22,7 @@ Makers SDK、ESLint 及其配置数组使用的 `minimatch` 由[工作区约束]
 - **预算计算与预留**：[预算检查器](../../scripts/lib/deploy-budget.mjs) 遍历普通文件、拒绝符号链接与保留内部路径；对 `workers`（18,000）与 `esa`（2,000 文件 / `1,024,000,000` 字节）自动预留 1 个文件和 4,096 字节给本次部署证明，因此业务静态产物硬上限分别为 **17,999** 与 **1,999** 文件（`all` 需同时满足四端最严上限）。
 - **部署工具**。Makers 先核对项目 ID、项目名和直传类型，再按该 ID 上传静态目录。预览需要已有生产部署。脚本核对 SDK 返回的部署 ID、项目 ID、环境和成功状态后才记录回执。[Makers 部署](../../scripts/lib/edgeone.mjs)
 - **CLI 参数**。Cloudflare 和 ESA 由部署计划生成命令数组，运行器分别处理 JavaScript 入口与原生 pnpm。[部署计划](../../scripts/lib/deploy-plan.mjs) · [pnpm 运行器](../../scripts/lib/pnpm-runner.mjs)
-- **随机证明闭环**：[部署入口](../../scripts/deploy.mjs) 联合 [随机证明](../../scripts/lib/deploy-proof.mjs) 与 [上线核对](../../scripts/lib/deploy-ready.mjs) 为 Workers / ESA 建立临时上传副本并写入绑定 `(target, version, fingerprint, environment)` 的唯一随机文件；CLI 退出 0 后从目标 HTTPS 根地址（拒绝重定向；ESA staging 通过同包 Undici 连接器指定测试 IP 并保留 Host、SNI 与 TLS 证书校验）请求并比对一致才记录回执。
+- **随机证明闭环**：[部署入口](../../scripts/deploy.mjs) 联合 [随机证明](../../scripts/lib/deploy-proof.mjs) 与 [上线核对](../../scripts/lib/deploy-ready.mjs) 为 Workers / ESA 建立临时上传副本并写入绑定 `(target, version, fingerprint, environment)` 的唯一随机文件；CLI 退出 0 后从目标 HTTPS 根地址（拒绝重定向；ESA staging 通过独立 Undici 连接器与协议兼容层指定测试 IP，保留 Host、SNI 与 TLS 证书校验及其他请求的全局代理）请求并比对一致才记录回执。
 
 ## 增量搜索推送与 CI/钩子策略守卫
 
@@ -36,7 +38,7 @@ Makers SDK、ESLint 及其配置数组使用的 `minimatch` 由[工作区约束]
 
 ## 验证钩子
 
-- 发布、预算与传输回归：[release.test.mjs](../../scripts/test/release.test.mjs)、[release-consumers.test.mjs](../../scripts/test/release-consumers.test.mjs)、[deploy-plan.test.mjs](../../scripts/test/deploy-plan.test.mjs)、[deploy-static.test.mjs](../../scripts/test/deploy-static.test.mjs)、[deploy-transport.test.mjs](../../scripts/test/deploy-transport.test.mjs)、[github-pages-publish.test.mjs](../../scripts/test/github-pages-publish.test.mjs)、[release-writeback.test.mjs](../../scripts/test/release-writeback.test.mjs)、[pnpm-runner.test.mjs](../../scripts/test/pnpm-runner.test.mjs)、[edgeone.test.mjs](../../scripts/test/edgeone.test.mjs)、[static-output.test.mjs](../../scripts/test/static-output.test.mjs)
+- 发布、预算与传输回归：[r2.test.mjs](../../scripts/test/r2.test.mjs)、[r2-transport.test.mjs](../../scripts/test/r2-transport.test.mjs)、[release.test.mjs](../../scripts/test/release.test.mjs)、[release-consumers.test.mjs](../../scripts/test/release-consumers.test.mjs)、[deploy-plan.test.mjs](../../scripts/test/deploy-plan.test.mjs)、[deploy-static.test.mjs](../../scripts/test/deploy-static.test.mjs)、[deploy-transport.test.mjs](../../scripts/test/deploy-transport.test.mjs)、[github-pages-publish.test.mjs](../../scripts/test/github-pages-publish.test.mjs)、[release-writeback.test.mjs](../../scripts/test/release-writeback.test.mjs)、[pnpm-runner.test.mjs](../../scripts/test/pnpm-runner.test.mjs)、[edgeone.test.mjs](../../scripts/test/edgeone.test.mjs)、[static-output.test.mjs](../../scripts/test/static-output.test.mjs)
 - 流水线、密钥、清缓存、钩子与 SEO 回归：[pipeline-policy.test.mjs](../../scripts/test/pipeline-policy.test.mjs)、[tc3-sign.test.mjs](../../scripts/test/tc3-sign.test.mjs)、[acs3-sign.test.mjs](../../scripts/test/acs3-sign.test.mjs)、[docs-workflow.test.mjs](../../scripts/test/docs-workflow.test.mjs)、[pre-push.test.mjs](../../scripts/test/pre-push.test.mjs)、[seo-push.test.mjs](../../scripts/test/seo-push.test.mjs)，以及 Python 单元测试 `tools/test/test_*.py`
 
 ## 延伸阅读

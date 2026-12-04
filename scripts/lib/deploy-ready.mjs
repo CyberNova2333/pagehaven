@@ -4,12 +4,13 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { isIP } from 'node:net';
 import { assertDeploymentProof, deploymentProofFile, matchesDeploymentProof } from './deploy-proof.mjs';
-import { Agent, fetch as undiciFetch } from 'undici';
+import Agent from 'undici/lib/dispatcher/agent.js';
+import Dispatcher1Wrapper from 'undici/lib/dispatcher/dispatcher1-wrapper.js';
 
 // ESA 的 staging 通过官方测试 IP + 原域名访问；仅替换此验证连接的 DNS，
 // 保留 URL/Host/SNI 和 TLS 证书检查，不修改维护者或 CI 的 hosts 文件。
-// fetch 与连接器必须来自同一包；Node 内置 fetch 的 dispatcher 接口可能比当前依赖旧。
-export function createStagingVerifier(address, { fetchImpl = undiciFetch, agentFactory = (options) => new Agent(options) } = {}) {
+// 使用官方兼容层衔接原生 fetch；仅加载连接器，避免覆盖其他请求使用的全局代理。
+export function createStagingVerifier(address, { fetchImpl = fetch, agentFactory = (options) => new Dispatcher1Wrapper(new Agent(options)) } = {}) {
   const family = isIP(address);
   if (!family) throw new Error('ESA_PREVIEW_IP 必须是控制台提供的测试环境 IP');
   const dispatcher = agentFactory({ connect: { lookup(_hostname, options, callback) {

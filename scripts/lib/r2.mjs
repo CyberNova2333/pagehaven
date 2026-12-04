@@ -9,7 +9,7 @@
 //
 // 为什么自己签 SigV4 而不是引 SDK：用到的全部能力就是四个操作（列、HEAD、GET、PUT）加一个
 // 签名算法，而 SDK 拖进来 23 个包，其中大半是永远用不到的凭据链（sso / login / ini / process /
-// web-identity / imds）。这里只依赖 node:crypto 与 fetch，算法与官方「Signature Version 4」
+// web-identity / imds）。签名只依赖 node:crypto，原生 fetch 使用工程已有的 Undici 连接器。算法与官方「Signature Version 4」
 // 一致：规范请求 → 待签串 → 派生密钥（日期 → 区域 → 服务 → aws4_request）→ 签名。
 // 条件头、对象元数据与 host / x-amz-content-sha256 / x-amz-date 一起签名，防止写入约束被改动。
 //
@@ -18,6 +18,16 @@
 //
 // 存储的直连端点只在这里拼（scripts/ 允许；packages/ 不许出现，check 守卫会拦）。
 import { createHash, createHmac } from 'node:crypto';
+import { globalAgent } from 'node:https';
+import { createSecureContext } from 'node:tls';
+// 锁定的 Undici 8 主入口会覆盖 Node 22 的旧全局 dispatcher，导致其他 fetch 绕过环境代理。
+// 只加载无全局副作用的连接器入口，使用官方 Wrapper 兼容原生 fetch 的旧请求协议。
+// 升级 Undici 时必须保留 r2-transport 的双版本代理与 TLS 实连回归。
+import Agent from 'undici/lib/dispatcher/agent.js';
+import EnvHttpProxyAgent from 'undici/lib/dispatcher/env-http-proxy-agent.js';
+import Dispatcher1Wrapper from 'undici/lib/dispatcher/dispatcher1-wrapper.js';
+import Pool from 'undici/lib/dispatcher/pool.js';
+import connect from 'undici/lib/api/api-connect.js';
 import sax from 'sax';
 import { combineFetchSignal } from './fetch-signal.mjs';
 import { isApiEndpoint } from './api-endpoint.mjs';
@@ -33,6 +43,56 @@ export const DEFAULT_R2_TIMEOUT_MS = 60_000;
 const REGION = 'auto';
 const SERVICE = 's3';
 const ALGORITHM = 'AWS4-HMAC-SHA256';
+
+// 签名请求使用独立连接池，避免复用其他模块已建立的普通 TLS 连接。
+const storageTls = Object.freeze({
+  minVersion: 'TLSv1.3', maxVersion: 'TLSv1.3', ecdhCurve: 'X25519MLKEM768', rejectUnauthorized: true,
+});
+let storageDispatcher;
+let loopbackDispatcher;
+
+async function storageFetch(url, init) {
+  // 原生 fetch 会按已收齐的正文计算长度；Node 22 会把手工长度追加成「n, n」，
+  // 新连接器会正确拒绝这个非法头。只在 fetch 必定生成长度的请求上去掉冗余值。
+  if (init.body != null || init.method === 'PUT' || init.method === 'POST') {
+    const headers = new Headers(init.headers);
+    headers.delete('content-length');
+    init = { ...init, headers };
+  }
+  // 模拟端点也带 SigV4，仅允许直连回环地址，防止环境代理接收签名头。
+  if (new URL(url).protocol === 'http:') {
+    loopbackDispatcher ??= new Dispatcher1Wrapper(new Agent());
+    return fetch(url, { ...init, dispatcher: loopbackDispatcher });
+  }
+  if (!storageDispatcher) {
+    try {
+      createSecureContext(storageTls);
+    } catch (cause) {
+      throw new Error('存储 HTTPS 需要支持 TLS 1.3 和 X25519MLKEM768 的 Node.js/OpenSSL', { cause });
+    }
+    const proxy = globalAgent.options.proxyEnv;
+    storageDispatcher = new Dispatcher1Wrapper(proxy
+      ? new EnvHttpProxyAgent({
+        connect: storageTls, proxyTls: storageTls, requestTls: storageTls,
+        // 主入口还会安装 CONNECT API；这里只给代理专属实例绑定，避免改动共享原型。
+        clientFactory(origin, options) {
+          const client = new Pool(origin, options);
+          client.connect = connect.bind(client);
+          return client;
+        },
+        httpProxy: proxy.http_proxy ?? proxy.HTTP_PROXY ?? '',
+        httpsProxy: proxy.https_proxy ?? proxy.HTTPS_PROXY ?? proxy.http_proxy ?? proxy.HTTP_PROXY ?? '',
+        noProxy: proxy.no_proxy ?? proxy.NO_PROXY ?? '',
+      })
+      : new Agent({ connect: storageTls }));
+  }
+  try {
+    return await fetch(url, { ...init, dispatcher: storageDispatcher });
+  } catch (cause) {
+    if (init.signal?.aborted) throw cause;
+    throw new Error('存储 HTTPS 请求失败，请检查网络、证书链及对端的 TLS 1.3 / X25519MLKEM768 支持', { cause });
+  }
+}
 
 /** 账号级端点。只钉平台形态，账号 ID 由环境给。 */
 export function r2Endpoint(accountId) {
@@ -135,7 +195,7 @@ export function createStorage({
   accessKeyId,
   secretAccessKey,
   timeoutMs = DEFAULT_R2_TIMEOUT_MS,
-  fetchImpl = fetch,
+  fetchImpl = storageFetch,
 }) {
   const base = new URL(endpoint);
   if (!isApiEndpoint(base)) throw new Error('存储端点必须是 http(s) 地址，远程端点需要 HTTPS，本机可使用 HTTP');
