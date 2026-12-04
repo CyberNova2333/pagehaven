@@ -119,6 +119,8 @@ CLI 成功后，脚本从所配 HTTPS 根地址读取本次随机文件，拒绝
 
 如果第二个平台失败，前面成功的平台可能已经更新；共享指针保持原样不代表跨平台回滚。页面绑定本次构建的检索库版本，旧页面也继续读取自己的版本。真实平台能否访问、CDN 跨域和套餐资格仍需单独验收；当前流程不改变域名根路径假设，不支持 GitHub 项目站的 `/仓库名/` 子路径。
 
+发布 GitHub Pages 或写回本次发布改动时，runner 使用已通过实际 Git 签验的 OpenSSH，随后用已在 GitHub 登记的专用发布身份签署提交。[签名工具准备](../../scripts/ci/setup-signing-openssh.sh)
+
 [部署交接](../../scripts/deploy.mjs)、[随机验证文件](../../scripts/lib/deploy-proof.mjs)、[线上核对](../../scripts/lib/deploy-ready.mjs)、[条件启用](../../scripts/lib/release.mjs)是这一步的源码入口。
 
 ## 检查这条解释

@@ -3,8 +3,10 @@
 # This file is part of Pagehaven · 页间 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
 """发布生成提交窄例外（tools/githooks/_generated.py）回归测试。"""
 
+import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -92,8 +94,12 @@ class GeneratedCommitTests(unittest.TestCase):
             repo = root / "repo"
             repo.mkdir()
             key_file = root / "signing_key"
+            ssh = shutil.which("ssh")
+            supported = (subprocess.run([ssh, "-Q", "key"], capture_output=True, text=True).stdout.splitlines()
+                         if ssh else [])
+            algorithm = "ssh-mldsa44-ed25519" if "ssh-mldsa44-ed25519" in supported else "ed25519"
             subprocess.run(
-                ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", _generated.EMAIL, "-f", str(key_file)],
+                ["ssh-keygen", "-q", "-t", algorithm, "-N", "", "-C", _generated.EMAIL, "-f", str(key_file)],
                 check=True,
             )
             pub = Path(str(key_file) + ".pub").read_text(encoding="utf-8").strip()
@@ -168,6 +174,29 @@ class GeneratedCommitTests(unittest.TestCase):
                 self.assertEqual(run_git("commit", "-F", "-", input_text=VALID_STATUS_MSG).returncode, 0)
                 good_sha = run_git("rev-parse", "HEAD").stdout.strip()
                 _generated.validate_commit(good_sha, VALID_STATUS_MSG)
+
+                # 未配置本地签名人时，从登记公钥中验签；仅模拟 GitHub 查询，Git 实际核验签名。
+                self.assertEqual(run_git("config", "--unset", "gpg.ssh.allowedSignersFile").returncode, 0)
+                other = root / "other_key"
+                subprocess.run(["ssh-keygen", "-q", "-t", algorithm, "-N", "", "-f", str(other)], check=True)
+                wrong_pub = other.with_suffix(".pub").read_text().strip()
+                gh_args = ["registration-fixture", "api", "users/CyberNova2333/ssh_signing_keys"]
+                real_run = subprocess.run
+
+                def registered_keys(args, **kwargs):
+                    if args == gh_args:
+                        return subprocess.CompletedProcess(args, 0, json.dumps([{"key": registered}]), "")
+                    return real_run(args, **kwargs)
+
+                with (patch.object(_generated.shutil, "which", return_value=gh_args[0]),
+                      patch.object(subprocess, "run", side_effect=registered_keys) as commands):
+                    registered = pub
+                    _generated.validate_commit(good_sha, VALID_STATUS_MSG)
+                    registered = wrong_pub
+                    with self.assertRaises(ValueError):
+                        _generated.validate_commit(good_sha, VALID_STATUS_MSG)
+                    queried = [call for call in commands.call_args_list if call.args[0] == gh_args]
+                    self.assertEqual(len(queried), 2)
 
                 # 未签名提交被拒绝
                 (repo / "STATUS.md").write_text("unsigned\n", encoding="utf-8")

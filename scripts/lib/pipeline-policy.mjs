@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 
 export const MAIN_ONLY = "github.ref == 'refs/heads/main'";
 export const PRODUCTION_ONLY = "env.DEPLOY_ENV == 'production' && env.DEPLOY_TARGET != 'none'";
+const SETUP_SIGNING = 'bash scripts/ci/setup-signing-openssh.sh';
 const REQUIRED_WORKFLOWS = ['checks.yml', 'release.yml', 'archive.yml', 'docs-pages.yml', 'demo-pages.yml'];
 const LEGACY_SECRET_PATTERN = /PUBLISH_SECRETS_YML|DEPLOY_SECRETS_YML|run-with-secrets/;
 
@@ -216,6 +217,7 @@ function checkAutomaticWorkflow(workflow, problems) {
   }
   const steps = Array.isArray(job?.steps) ? job.steps : [];
   orderedSteps(steps, [
+    SETUP_SIGNING,
     'pnpm install --frozen-lockfile',
     'pnpm --dir docs-site install --frozen-lockfile',
     'pnpm audit --audit-level=moderate',
@@ -259,13 +261,14 @@ function checkReleaseWorkflow(workflow, problems) {
     if (matches[0]) deployIndexes.push(steps.indexOf(matches[0]));
   }
   const beforeUpload = [
+    SETUP_SIGNING,
     'pnpm run build', 'pnpm run check',
     'pnpm run verify:manifest',
     'pnpm run release:prepare',
     'pnpm run publish:r2',
   ];
   orderedSteps(steps, beforeUpload, label, problems);
-  for (const command of ['pnpm run build', 'pnpm run check']) {
+  for (const command of [SETUP_SIGNING, 'pnpm run build', 'pnpm run check']) {
     const step = steps.find((item) => item?.run === command);
     if (step && /secrets\s*[.[]/.test(JSON.stringify(step.env ?? {}))) {
       problems.push(label + '：' + command + ' 构建检查步骤禁止注入发布密钥');

@@ -15,7 +15,9 @@ export async function withGithubSigning(key, operation) {
     const signingFile = join(directory, 'signing-key');
     await writeFile(signingFile, key.trim() + '\n', { mode: 0o600 });
     const publicKey = spawnSync('ssh-keygen', ['-y', '-f', signingFile], { encoding: 'utf8', timeout: 10_000 });
-    if (publicKey.error || publicKey.status !== 0 || !/^ssh-ed25519 /.test(publicKey.stdout)) throw new Error('RELEASE_SIGNING_KEY 必须是可用的 GitHub 专用 Ed25519 SSH 签名密钥');
+    if (publicKey.error || publicKey.status !== 0 || !/^(?:ssh-mldsa44-ed25519|ssh-ed25519) /.test(publicKey.stdout)) {
+      throw new Error('无法使用指定的 RELEASE_SIGNING_KEY。轮换请使用托管方已登记的 ssh-mldsa44-ed25519 公钥及支持它的 OpenSSH；已有 Ed25519 发布身份可继续使用。');
+    }
     const signersFile = join(directory, 'allowed-signers');
     await writeFile(signersFile, `${GITHUB_AUTHOR.email} ${publicKey.stdout.trim()}\n`, { mode: 0o600 });
     const env = { ...process.env, GIT_AUTHOR_NAME: GITHUB_AUTHOR.name, GIT_AUTHOR_EMAIL: GITHUB_AUTHOR.email,

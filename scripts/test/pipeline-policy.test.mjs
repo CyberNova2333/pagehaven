@@ -52,6 +52,7 @@ test('真实工作流的自动入口越界、附加文件和不完整配置均�
     '文档工作流扩大权限': (candidate) => { candidate['docs-pages.yml'].jobs.snapshot.permissions.pages = 'write'; },
     '文档工作流扩大触发路径': (candidate) => { candidate['docs-pages.yml'].on.push.paths.push('**'); },
     '文档工作流增加任意任务': (candidate) => { candidate['docs-pages.yml'].jobs.extra = { steps: [{ run: 'pnpm run deploy:workers' }] }; },
+    '签名工具准备步骤注入发布密钥': (candidate) => { candidate['release.yml'].jobs.release.steps.find((s) => s.run === 'bash scripts/ci/setup-signing-openssh.sh').env = { KEY: '${{ secrets.RELEASE_SIGNING_KEY }}' }; },
     '构建步骤注入发布密钥': (candidate) => { candidate['release.yml'].jobs.release.steps.find((s) => s.run === 'pnpm run build').env = { TOKEN: '${{ secrets.R2_SECRET_ACCESS_KEY }}' }; },
     '检查任务条件跳过': (candidate) => { candidate['checks.yml'].jobs.check.if = MAIN_ONLY; },
     '检查任务允许失败': (candidate) => { candidate['checks.yml'].jobs.check['continue-on-error'] = true; },
@@ -71,7 +72,7 @@ test('检查和上传之前的关键步骤必须独立、顺序执行并阻断�
     const commands = file === 'checks.yml'
       ? ['pnpm install --frozen-lockfile', 'pnpm --dir docs-site install --frozen-lockfile', 'pnpm audit --audit-level=moderate', 'pnpm --dir docs-site audit --audit-level=moderate', 'pnpm test']
       : ['pnpm run build', 'pnpm run check', 'pnpm run publish:r2'];
-    for (const command of commands) {
+    for (const command of ['bash scripts/ci/setup-signing-openssh.sh', ...commands]) {
       for (const mode of ['missing', 'skip', 'continue', 'swallow', 'reorder']) {
         await t.test(file + ' / ' + command + ' / ' + mode, () => {
           const candidate = structuredClone(workflows);

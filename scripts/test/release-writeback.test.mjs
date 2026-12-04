@@ -16,7 +16,7 @@ function run(command, args, cwd, extra = {}) {
   return result.stdout.trim();
 }
 
-async function fixture(t) {
+async function fixture(t, algorithm = 'ed25519') {
   const dir = await mkdtemp(join(tmpdir(), 'pagehaven-writeback-test-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const client = join(dir, 'client');
@@ -34,9 +34,9 @@ async function fixture(t) {
   run('git', ['push', 'origin', 'main'], client);
   const sha = run('git', ['rev-parse', 'HEAD'], client);
   const keyFile = join(dir, 'key');
-  run('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', GITHUB_AUTHOR.email, '-f', keyFile], dir);
+  run('ssh-keygen', ['-q', '-t', algorithm, '-N', '', '-C', GITHUB_AUTHOR.email, '-f', keyFile], dir);
   const key = await readFile(keyFile, 'utf8');
-  return { dir, client, remote, sha, key, env: { ...process.env, GITHUB_REF: 'refs/heads/main', GITHUB_SHA: sha,
+  return { dir, client, remote, sha, key, keyFile, env: { ...process.env, GITHUB_REF: 'refs/heads/main', GITHUB_SHA: sha,
     DEPLOY_ENV: 'production', DEPLOY_TARGET: 'workers', RELEASE_SIGNING_KEY: key, RELEASE_ACTIVATED: 'true' } };
 }
 
@@ -85,4 +85,25 @@ test('main 变化、预览与混入暂存内容时拒绝写回', async (t) => {
   run('git', ['push', 'origin', `${other}:main`], f.client);
   await assert.rejects(writeReleaseChanges('data', { cwd: f.client, env: f.env }), /main 已变化/);
   assert.equal(run('git', ['rev-parse', 'HEAD'], f.client), f.sha);
+});
+
+test('发布写回可使用已登记的 ML-DSA-44 与 Ed25519 混合身份', async (t) => {
+  const algorithm = 'ssh-mldsa44-ed25519';
+  if (!spawnSync('ssh', ['-Q', 'key'], { encoding: 'utf8' }).stdout?.split(/\s+/).includes(algorithm)) {
+    return t.skip('本机 OpenSSH 未提供混合签名');
+  }
+  const f = await fixture(t, algorithm);
+  await writeFile(join(f.client, 'STATUS.md'), 'updated\n');
+  const { commit } = await writeReleaseChanges('status', { cwd: f.client, env: f.env });
+  assert.equal(run('git', ['rev-parse', 'refs/heads/main'], f.remote), commit);
+  const allowed = join(f.dir, 'allowed-signers');
+  const publicKey = await readFile(`${f.keyFile}.pub`, 'utf8');
+  assert.equal(publicKey.split(' ')[0], algorithm);
+  await writeFile(allowed, `${GITHUB_AUTHOR.email} ${publicKey}`);
+  const verify = ['-c', `gpg.ssh.allowedSignersFile=${allowed}`, 'verify-commit', commit];
+  run('git', verify, f.remote);
+  const other = join(f.dir, 'other');
+  run('ssh-keygen', ['-q', '-t', algorithm, '-N', '', '-f', other], f.dir);
+  await writeFile(allowed, `${GITHUB_AUTHOR.email} ${await readFile(`${other}.pub`, 'utf8')}`);
+  assert.equal(spawnSync('git', verify, { cwd: f.remote }).status, 1);
 });

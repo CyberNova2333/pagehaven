@@ -148,7 +148,7 @@ Comimi 原生仅支持单页与双页；条漫、文字层和 bbox 高亮继续�
 此时沿用原阅读器。图片仍按既有方式加载，这项功能不提供整站离线阅读。
 
 仓库默认提供空内容模板与示例域名；三平台均需自行配置目标，生产发布拒绝示例站点及图片域名。
-发布按钮通过 GitHub Actions 原生 `environment: ${{ inputs.deploy_env }}`（`production` / `preview`）与按步骤最小授权注入的独立 Secrets（凭据类）及 Variables（非机密 ID/域名/地址，兼容 `vars.X || secrets.X`）传入环境参数，生产启用还需配置 `RELEASE_SIGNING_KEY`（Ed25519 SSH 签名私钥）；构建前由 `release:check --require-secrets` 预检。检查与归档不再依赖外部邮件密钥。
+发布按钮通过 GitHub Actions 原生 `environment: ${{ inputs.deploy_env }}`（`production` / `preview`）与按步骤最小授权注入的独立 Secrets（凭据类）及 Variables（非机密 ID/域名/地址，兼容 `vars.X || secrets.X`）传入环境参数，生产启用还需配置 `RELEASE_SIGNING_KEY`（已登记的专用 SSH 签名私钥）；构建前由 `release:check --require-secrets` 预检。检查与归档不再依赖外部邮件密钥。
 密钥变量：`R2_ACCOUNT_ID` `R2_ACCESS_KEY_ID`
 `R2_SECRET_ACCESS_KEY` `R2_BUCKET` `CLOUDFLARE_API_TOKEN` `CLOUDFLARE_ACCOUNT_ID` `EDGEONE_API_TOKEN`
 `EDGEONE_PROJECT_ID`（上传目标）、`EDGEONE_PROJECT_NAME`（部署前核对名称）、`EDGEONE_API_REGION`（token 签发区域：`china` | `global`）。EdgeOne 允许多个同名项目，
@@ -642,7 +642,7 @@ OCR 草稿通过工作流工件保留，可在浏览器下载校对；发布不�
   `release.yml` 作业绑定原生 `environment: ${{ inputs.deploy_env }}` 并通过步骤级 `env:` 最小授权注入独立 Secrets 与 Variables；
   `pipeline-policy.mjs` 直接审计 `.github/workflows/*.yml`（含 Action SHA 固定、最小权限与环境变量隔离），`readme-links.mjs` 按 GitHub 规则校验标题锚点；
   `release:check --require-secrets` 在构建前按目标核对直接环境变量与生产签名私钥 `RELEASE_SIGNING_KEY`。`gh-pages` 推送（`github-pages-publish.mjs`）
-  与发布写回（`release-writeback.mjs`）均使用临时 Ed25519 SSH 签名密钥且不强推、不使用 `[skip-hooks]`，写回前先保存工作流工件。
+  与发布写回（`release-writeback.mjs`）均使用本次操作的临时 SSH 密钥文件且不强推、不使用 `[skip-hooks]`，写回前先保存工作流工件。
   本地 `tools/agent-guard.py` 改为只读核对 `core.hooksPath`，`tools/install_hooks.py` 拒绝覆盖既有钩子，
   `tools/githooks/pre_push.py` 改用 GitHub Actions `checks.yml` 状态判定红灯并通过 `_generated.py` 核验签名写回提交。
 - 2026-11-21 浏览器按块检索（`features.range_search`，默认关闭）、搜索页按需加载、并行构建隔离与本地样本站落地。

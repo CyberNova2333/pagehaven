@@ -92,7 +92,7 @@ def verify_signature(sha, email=EMAIL):
         raise ValueError('无法读取登记的 GitHub 签名公钥')
     keys = json.loads(result.stdout)
     entries = [item.get('key', '') for item in keys if isinstance(item, dict)] if isinstance(keys, list) else []
-    entries = [key for key in entries if re.fullmatch(r'(?:ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp\d+) [A-Za-z0-9+/=]+(?: [^\r\n]*)?', key)]
+    entries = [key for key in entries if re.fullmatch(r'(?:ssh-mldsa44-ed25519|ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp\d+) [A-Za-z0-9+/=]+(?: [^\r\n]*)?', key)]
     if not entries:
         raise ValueError('GitHub 未登记可验证的 SSH 签名公钥')
     with tempfile.TemporaryDirectory(prefix='pagehaven-signers-') as directory:
