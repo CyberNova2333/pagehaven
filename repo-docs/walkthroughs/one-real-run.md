@@ -121,7 +121,7 @@ CLI 成功后，脚本从所配 HTTPS 根地址读取本次随机文件，拒绝
 
 对象上传与生产指针核对通过独立的 R2 连接池发送 SigV4 请求。远程端点须支持 TLS 1.3 和 `X25519MLKEM768`；开启环境代理时，HTTPS 代理也须满足相同要求。证书或握手失败会停止请求，不降级重试。本机 HTTP 模拟服务始终直连，测试用签名头不会交给环境代理。[对象存储客户端](../../scripts/lib/r2.mjs)
 
-发布 GitHub Pages 或写回本次发布改动时，runner 使用已通过实际 Git 签验的 OpenSSH，随后用已在 GitHub 登记的专用发布身份签署提交。[签名工具准备](../../scripts/ci/setup-signing-openssh.sh)
+发布 GitHub Pages 或写回本次发布改动时，runner 使用已通过实际 Git 签验的 OpenSSH，随后用已在 GitHub 登记的专用发布身份签署提交。发布凭据只在需要它的步骤注入；工作流和任务级的 `env` 不得引用秘密，工具准备、依赖安装、构建和检查步骤也不得读取秘密。[签名工具准备](../../scripts/ci/setup-signing-openssh.sh)与[流水线守卫](../../scripts/lib/pipeline-policy.mjs)共同约束这条边界。
 
 [部署交接](../../scripts/deploy.mjs)、[随机验证文件](../../scripts/lib/deploy-proof.mjs)、[线上核对](../../scripts/lib/deploy-ready.mjs)、[条件启用](../../scripts/lib/release.mjs)是这一步的源码入口。
 

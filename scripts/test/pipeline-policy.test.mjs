@@ -38,7 +38,7 @@ test('真实工作流的自动入口越界、附加文件和不完整配置均�
     '归档取消在途执行': (candidate) => { candidate['archive.yml'].concurrency['cancel-in-progress'] = true; },
     '自动检查增加部署步骤': (candidate) => { candidate['checks.yml'].jobs.check.steps.push({ run: 'pnpm run deploy:workers' }); },
     '自动检查使用部署 Action': (candidate) => { candidate['checks.yml'].jobs.check.steps.push({ uses: 'actions/deploy-pages@v4' }); },
-    '自动检查读取发布秘密': (candidate) => { candidate['checks.yml'].env = { SECRET: 'secrets.R2_SECRET_ACCESS_KEY' }; },
+    '自动检查读取发布秘密': (candidate) => { candidate['checks.yml'].env = { SECRET: '${{ secrets.R2_SECRET_ACCESS_KEY }}' }; },
     '残留旧秘密包装器': (candidate) => { candidate['release.yml'].jobs.release.steps[5].run = 'node scripts/ci/run-with-secrets.mjs'; },
     '发布未绑定环境': (candidate) => { delete candidate['release.yml'].jobs.release.environment; },
     '样本站自动触发': (candidate) => { candidate['demo-pages.yml'].on.push = { branches: ['main'] }; },
@@ -63,6 +63,78 @@ test('真实工作流的自动入口越界、附加文件和不完整配置均�
       change(candidate);
       assert.ok(checkGithubWorkflows(candidate).length, name);
     });
+  }
+});
+
+test('发布秘密不从工作流或任务 env 继承，也不能注入签名准备、依赖安装与构建检查', async (t) => {
+  const locations = {
+    '工作流': (workflow, env) => { workflow.env = env; },
+    '任务': (workflow, env) => { workflow.jobs.release.env = env; },
+    ...Object.fromEntries(['bash scripts/ci/setup-signing-openssh.sh', 'pnpm install --frozen-lockfile', 'pnpm run build', 'pnpm run check']
+      .map((command) => [command, (workflow, env) => { workflow.jobs.release.steps.find((step) => step.run === command).env = env; }])),
+  };
+  const forbidden = {
+    '属性引用': { KEY: '${{ secrets.RELEASE_SIGNING_KEY }}' },
+    '索引引用': { KEY: "${{ secrets['RELEASE_SIGNING_KEY'] }}" },
+    '完整上下文映射': '${{ secrets }}',
+    '上下文序列化': { KEY: '${{ toJSON(secrets) }}' },
+    '大小写': { KEY: '${{ SeCrEtS.RELEASE_SIGNING_KEY }}' },
+    '多行表达式': { KEY: '${{\n secrets.RELEASE_SIGNING_KEY\n }}' },
+    '字符串内结束符及转义引号': { KEY: "${{ format('can''t }}', secrets.RELEASE_SIGNING_KEY) }}" },
+    '后续表达式': { KEY: "${{ 'public' }}${{ toJSON(secrets) }}" },
+  };
+  const allowed = {
+    '普通文本': { NOTE: 'secrets.RELEASE_SIGNING_KEY / secrets' },
+    '引用字符串': { NOTE: "${{ 'secrets.RELEASE_SIGNING_KEY' }}" },
+    '转义引号与结束符': { NOTE: "${{ format('can''t }} secrets') }}" },
+    '普通变量': { NOTE: '${{ vars . secrets }}' },
+    '带连字符属性': { SUFFIX: '${{ vars.release-secrets }}', PREFIX: '${{ vars.secrets-label }}' },
+    '公开映射表达式': '${{ fromJSON(vars.PUBLIC_ENV) }}',
+  };
+  for (const [location, assign] of Object.entries(locations)) {
+    for (const [name, env] of Object.entries(forbidden)) {
+      await t.test(location + ' / 拒绝 ' + name, () => {
+        const candidate = structuredClone(workflows);
+        assign(candidate['release.yml'], env);
+        assert.ok(checkGithubWorkflows(candidate).length, name);
+      });
+    }
+    for (const [name, env] of Object.entries(allowed)) {
+      await t.test(location + ' / 保留 ' + name, () => {
+        const candidate = structuredClone(workflows);
+        assign(candidate['release.yml'], env);
+        assert.deepEqual(checkGithubWorkflows(candidate), [], name);
+      });
+    }
+  }
+});
+
+test('重复的依赖安装步骤也逐一检查秘密，普通环境变量仍可使用', () => {
+  const candidate = structuredClone(workflows);
+  const steps = candidate['release.yml'].jobs.release.steps;
+  const first = steps.find((step) => step.run === 'pnpm install --frozen-lockfile');
+  const repeated = { ...first, env: { NOTE: '${{ vars.PUBLIC_VALUE }}' } };
+  steps.splice(steps.indexOf(first) + 1, 0, repeated);
+  assert.deepEqual(checkGithubWorkflows(candidate), [], '重复安装与普通变量本身不违反凭据隔离');
+  repeated.env.RELEASE_SIGNING_KEY = '${{ secrets.RELEASE_SIGNING_KEY }}';
+  assert.ok(checkGithubWorkflows(candidate).some((problem) =>
+    problem.includes('pnpm install --frozen-lockfile') && problem.includes('发布密钥')),
+  '不能只检查第一个同名命令而漏掉后续安装步骤');
+});
+
+test('检查与归档也拒绝实际秘密上下文，允许文档性普通文本', async (t) => {
+  for (const file of ['checks.yml', 'archive.yml']) {
+    for (const env of ['${{ secrets }}', { KEY: '${{ toJSON(SeCrEtS) }}' },
+      { KEY: "${{ format('can''t }}', secrets.RELEASE_SIGNING_KEY) }}" }]) {
+      await t.test(file + ' / ' + JSON.stringify(env), () => {
+        const candidate = structuredClone(workflows);
+        candidate[file].env = env;
+        assert.ok(checkGithubWorkflows(candidate).length);
+      });
+    }
+    const candidate = structuredClone(workflows);
+    candidate[file].env = { NOTE: 'secrets.RELEASE_SIGNING_KEY', EXAMPLE: "${{ 'secrets' }}" };
+    assert.deepEqual(checkGithubWorkflows(candidate), []);
   }
 });
 

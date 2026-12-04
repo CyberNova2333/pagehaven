@@ -225,12 +225,37 @@ function checkAutomaticWorkflow(workflow, problems) {
     'pnpm run check', 'pnpm test', 'pnpm run build', 'pnpm run check',
   ], label, problems);
   if (hasDeploymentCommand(JSON.stringify(jobs))) problems.push(label + '：自动检查中禁止发布或部署');
-  if (/secrets\s*[.[]/.test(JSON.stringify(workflow))) problems.push(label + '：自动检查不能读取发布密钥');
+  if (hasSecretsExpression(workflow)) problems.push(label + '：自动检查不能读取发布密钥');
   for (const step of steps) {
     if (step.uses && !/^(?:actions\/(?:checkout|setup-node)|pnpm\/action-setup)@/.test(step.uses)) {
       problems.push(label + '：自动检查包含未核对的 Action ' + step.uses);
     }
   }
+}
+
+// 只识别 Actions 表达式里的上下文引用；普通文本和单引号字符串不是秘密引用。
+function hasSecretsExpression(value) {
+  if (value && typeof value === 'object') return Object.values(value).some(hasSecretsExpression);
+  if (typeof value !== 'string') return false;
+  for (let index = value.indexOf('${{'); index !== -1; index = value.indexOf('${{', index)) {
+    index += 3;
+    let source = '';
+    let quoted = false;
+    while (index < value.length) {
+      if (value[index] === "'") {
+        if (quoted && value[index + 1] === "'") { index += 2; continue; }
+        quoted = !quoted;
+        source += ' ';
+        index += 1;
+        continue;
+      }
+      if (!quoted && value.startsWith('}}', index)) { index += 2; break; }
+      if (!quoted) source += value[index];
+      index += 1;
+    }
+    if (/(?:^|[^\w.-])secrets(?![\w-])/i.test(source.replace(/\s*\.\s*/g, '.'))) return true;
+  }
+  return false;
 }
 
 function checkReleaseWorkflow(workflow, problems) {
@@ -246,8 +271,10 @@ function checkReleaseWorkflow(workflow, problems) {
   if (expression(releaseJob?.environment) !== 'inputs.deploy_env') {
     problems.push(label + '：发布任务必须绑定 GitHub environment: ${{ inputs.deploy_env }}');
   }
-  if (/secrets\s*[.[]/.test(JSON.stringify(releaseJob?.env ?? {}))) {
-    problems.push(label + '：禁止在发布任务级 env 注入 secrets，必须按步骤最小授权');
+  for (const [scope, env] of [['工作流', workflow.env], ['发布任务', releaseJob?.env]]) {
+    if (hasSecretsExpression(env)) {
+      problems.push(label + '：禁止在' + scope + '级 env 注入 secrets，必须按步骤最小授权');
+    }
   }
   const steps = releaseJob?.steps ?? [];
   const deployIndexes = [];
@@ -268,10 +295,10 @@ function checkReleaseWorkflow(workflow, problems) {
     'pnpm run publish:r2',
   ];
   orderedSteps(steps, beforeUpload, label, problems);
-  for (const command of [SETUP_SIGNING, 'pnpm run build', 'pnpm run check']) {
-    const step = steps.find((item) => item?.run === command);
-    if (step && /secrets\s*[.[]/.test(JSON.stringify(step.env ?? {}))) {
-      problems.push(label + '：' + command + ' 构建检查步骤禁止注入发布密钥');
+  const noSecretCommands = new Set([SETUP_SIGNING, 'pnpm install --frozen-lockfile', 'pnpm run build', 'pnpm run check']);
+  for (const step of steps) {
+    if (noSecretCommands.has(step?.run) && hasSecretsExpression(step.env)) {
+      problems.push(label + '：' + step.run + ' 准备、安装与构建检查步骤禁止注入发布密钥');
     }
   }
   const upload = steps.findIndex((step) => step.run === beforeUpload.at(-1));
@@ -317,7 +344,7 @@ export function checkGithubWorkflows(workflows) {
       checkAutomaticWorkflow(workflow, problems);
       continue;
     }
-    if (name !== 'release.yml' && /secrets\s*[.[]/.test(JSON.stringify(workflow))) {
+    if (name !== 'release.yml' && hasSecretsExpression(workflow)) {
       problems.push(name + '：非发布工作流不得读取 secrets');
     }
     const jobs = workflow.jobs;

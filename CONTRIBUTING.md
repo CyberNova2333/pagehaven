@@ -128,6 +128,8 @@ push 到 main
 
 GitHub 发布在 `.github/workflows/release.yml` 绑定原生 `environment: ${{ inputs.deploy_env }}`（`production` / `preview`），按步骤最小授权注入独立 GitHub Actions Secrets（`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`CLOUDFLARE_API_TOKEN`、`EDGEONE_API_TOKEN`、`ESA_ACCESS_KEY_ID`、`ESA_ACCESS_KEY_SECRET`、`RELEASE_SIGNING_KEY` 等，跨仓库推送 Pages 时再配 `GITHUB_PAGES_TOKEN`，同仓库自动回退 `github.token`）与非机密 Variables（`R2_ACCOUNT_ID`、`R2_BUCKET`、`CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_WORKER_NAME`、`WORKERS_DEPLOY_URL`、`CLOUDFLARE_PREVIEW_WORKER_NAME`、`WORKERS_PREVIEW_DEPLOY_URL`、`EDGEONE_PROJECT_ID`、`EDGEONE_PROJECT_NAME`、`ESA_PROJECT_NAME`、`ESA_DEPLOY_URL`、`ESA_PREVIEW_IP`、`GITHUB_PAGES_REPO` 等，均兼容从 Secrets 回退读取），`RELEASE_SIGNING_KEY`（已登记的 GitHub 专用 SSH 签名私钥）仅在 `deploy:github` 与签名写回步骤提供、不打印或持久落盘，普通构建与检查步骤完全隔离。OCR 草稿与写回内容在 GitHub 保存为工作流工件，成功及失败写回仍只允许 `data/text` 与 `STATUS.md`（先上传工件再以 `Generated-by: Pagehaven release` 签名写回，不借助 `[skip-hooks]`）。
 
+发布凭据必须按步骤最小授权：不得在工作流或任务级 `env` 中引用 `secrets`，也不得在签名工具准备、依赖安装、构建与检查步骤中注入。流水线守卫检查实际表达式，包括点号、下标和整个秘密上下文的引用；普通文本和非秘密变量仍可使用。
+
 轮换发布身份时，先将新公钥作为 **Signing key** 登记到发布账户，并核对登记指纹。发布工具接受 `ssh-mldsa44-ed25519` 和现用的 `ssh-ed25519`。若托管平台拒绝新类型，继续使用已登记的凭据。登记成功后再更新 `RELEASE_SIGNING_KEY`；发布工具需要能够非交互签名的专用私钥。主分支检查与手动发布会校验 OpenSSH 10.6p2 源包的 SHA-256，并用临时混合密钥实际签署和验证一个本地 Git 提交。
 
 - `last-green` 是稳定锚点：`git checkout last-green` 立刻回到最近一次全绿；
