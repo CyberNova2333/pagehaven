@@ -14,7 +14,7 @@ R2 客户端对远程存储端点使用 TLS 1.3 和 `X25519MLKEM768`，同时校
 
 Makers 使用根工作区锁定的官方 SDK，随根依赖一起审计。Cloudflare 与 ESA 的 CLI 仍由 `pnpm dlx` 在发布时单独解析。
 
-Makers SDK、ESLint 及其配置数组使用的 `minimatch` 由[工作区约束](../../pnpm-workspace.yaml)定向固定为 `11.0.8`，与根锁文件同步，覆盖[长通配模式编译复杂度](https://github.com/advisories/GHSA-cf2h-pxjq-68xw)和[字面输入转义](https://github.com/advisories/GHSA-c859-jr93-m5j4)两条公告。当前模式来自仓库 ESLint 配置及 SDK 的固定排除规则，目录中的文件名作为待匹配路径；站点浏览器代码不引用该工具依赖。更新后以实际 SDK 打包核对保留与排除集合，不能把依赖审计通过当作云端部署验收。
+Makers SDK、ESLint 及其配置数组使用的 `minimatch` 由[工作区约束](../../pnpm-workspace.yaml)定向固定为 `11.0.10`，`eslint>cross-spawn` 定向固定为 `7.1.2`，与根锁文件同步，覆盖[长通配模式编译复杂度](https://github.com/advisories/GHSA-cf2h-pxjq-68xw)、[字面输入转义](https://github.com/advisories/GHSA-c859-jr93-m5j4)、[缓存键权重绕过](https://github.com/advisories/GHSA-3924-r96c-gp9w)与 [cross-spawn 命令注入](https://github.com/advisories/GHSA-w3gc-668g-rf8f)四条公告。当前模式来自仓库 ESLint 配置及 SDK 的固定排除规则，目录中的文件名作为待匹配路径；站点浏览器代码不引用这些工具依赖。更新后以实际 SDK 打包核对保留与排除集合，不能把依赖审计通过当作云端部署验收。
 
 ## 静态输出、预算检查与随机证明检验
 

@@ -1012,3 +1012,11 @@ Synced through 10cf4e3da1d743868d4bdd60fa55d3f69612cc40；本节对应随后提�
 2026-12-06 收束复验：同步对齐 `docs-site/index.md` 与 `docs-site/en/index.md` 的 `<DiagramFrame>` 管线图标题并将 `meta.json` 的 `updatedAt` 更新为 `2026-12-06`。构建前 `pnpm run check`（10/10 项）、完整 `pnpm test`（1,207 项通过、0 失败、0 跳过）、完整 `pnpm run build`、构建后 `pnpm run check`、`pnpm run test:docs`（3 项通过、0 失败）、`python3 .github/scripts/sync_assets_licenses.py github --check` 及 `python3 tools/check-branch-hygiene.py` 均通过。官方源（`--registry=https://registry.npmjs.org`）依赖审计中文档站 0 漏洞，根工作区检出 `cross-spawn@7.1.0`（high，GHSA-w3gc-668g-rf8f）与 `minimatch@11.0.8`（low，GHSA-3924-r96c-gp9w），交由紧随其后的独立 `fix(deps)` 提交处理。
 
 Synced through 9383e33d834973c1e4cedc13935aa26b6d6d56b0；本节对应随后提交的架构文档、交互图示与项目元数据收束。
+
+## 依赖安全约束升级（2026-12-06 Asia/Shanghai）
+
+将 [工作区约束](../pnpm-workspace.yaml) 中的 `eslint>cross-spawn` 定向升级至 `7.1.2`（解决 [GHSA-w3gc-668g-rf8f](https://github.com/advisories/GHSA-w3gc-668g-rf8f)），并将 `@edgeone/makers-sdk>minimatch`、`eslint>minimatch` 与 `@eslint/config-array>minimatch` 统一升级至 `11.0.10`（解决 [GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w)），同步根锁文件 `pnpm-lock.yaml`，保留既有 `astro>sharp: '-'` 等排除及锁定约束。两项均为同主版本修补，仅用于构建与发布工具链，不引入站点运行时依赖。同步更新[发布流水线与部署证明模块](modules/release-pipeline-and-proofs.md)。
+
+验证：官方 npm 源冻结安装 `pnpm install --frozen-lockfile --registry=https://registry.npmjs.org` 通过；`pnpm audit --audit-level=moderate --registry=https://registry.npmjs.org`、`pnpm audit --registry=https://registry.npmjs.org` 与 `pnpm --dir docs-site audit --audit-level=moderate --registry=https://registry.npmjs.org` 均返回 0 漏洞；构建前 `pnpm run check`、全量 `pnpm test`（1,207 项通过、0 失败、0 跳过）、完整 `pnpm run build` 与构建后 `pnpm run check` 均通过。
+
+Synced through 16a8bcba248def235db2ab552024fa92797483e3；本节对应随后提交的依赖安全约束更新。
