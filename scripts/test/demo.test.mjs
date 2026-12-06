@@ -1422,12 +1422,13 @@ test('parseByteRange：解析标准单段字节区间并拒绝越界与非法头
   assert.equal(parseByteRange(undefined, 100), null);
 });
 
-test('parseDemoArgs：支持 --range 与 pnpm 透传的前导 --，拒绝非法端口', () => {
-  assert.deepEqual(parseDemoArgs([]), { host: '127.0.0.1', port: 4321, range: false, help: false });
-  assert.deepEqual(parseDemoArgs(['--', '--range', '--host', '0.0.0.0', '--port', '4399']), {
+test('parseDemoArgs：支持 --range / --rag 与 pnpm 透传的前导 --，拒绝非法端口', () => {
+  assert.deepEqual(parseDemoArgs([]), { host: '127.0.0.1', port: 4321, range: false, rag: false, help: false });
+  assert.deepEqual(parseDemoArgs(['--', '--range', '--rag', '--host', '0.0.0.0', '--port', '4399']), {
     host: '0.0.0.0',
     port: 4399,
     range: true,
+    rag: true,
     help: false,
   });
   assert.throws(() => parseDemoArgs(['--port', '70000']), /--port/);

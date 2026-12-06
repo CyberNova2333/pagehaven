@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.js",
+    "./rag": "./src/rag/index.js",
     "./*": "./src/*.js"
   },
   "dependencies": {

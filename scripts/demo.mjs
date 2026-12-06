@@ -32,7 +32,7 @@ async function filesForDemo(dist, out) {
     files.set(url, file);
     if (url.endsWith('/index.html')) files.set(url.slice(0, -'index.html'.length), file);
   }
-  const { imageKeys, db } = JSON.parse(await readFile(join(out, 'manifest.json'), 'utf8'));
+  const { imageKeys, db, rag } = JSON.parse(await readFile(join(out, 'manifest.json'), 'utf8'));
   for (const key of imageKeys) {
     const hash = /-([a-f0-9]{12})\.webp$/.exec(key)[1];
     const file = join(sample, 'art', hash + '.webp');
@@ -41,6 +41,7 @@ async function filesForDemo(dist, out) {
     files.set('/' + key, file);
   }
   for (const key of [db.key, db.chunks]) files.set('/' + key, join(out, 'db', basename(key)));
+  if (rag) for (const key of [rag.key, rag.chunks]) files.set('/' + key, join(out, 'rag', basename(key)));
   return files;
 }
 
@@ -67,7 +68,7 @@ export function parseByteRange(header, total) {
   return { start, end };
 }
 
-async function buildDemo({ rangeSearch = false, dataDir = join(sample, 'data'), publicDemo = false, mobileReader, comimiReader } = {}) {
+async function buildDemo({ rangeSearch = false, rag = false, semanticSearch = false, dataDir = join(sample, 'data'), publicDemo = false, mobileReader, comimiReader } = {}) {
   const work = await mkdtemp(join(tmpdir(), 'pagehaven-demo-'));
   const dist = join(work, 'dist');
   const out = join(work, 'out');
@@ -88,11 +89,16 @@ async function buildDemo({ rangeSearch = false, dataDir = join(sample, 'data'), 
     }
     config.site.logo = '/favicon.svg';
     Object.assign(config.features, { text_layer: true, range_search: Boolean(rangeSearch), platform_config: false });
-    if (!publicDemo && typeof mobileReader === 'boolean') config.features.mobile_reader = mobileReader;
-    if (!publicDemo && typeof comimiReader === 'boolean') config.features.comimi_reader = comimiReader;
+    if (!publicDemo) {
+      config.features.rag = Boolean(rag);
+      config.features.semantic_search = Boolean(semanticSearch);
+      if (typeof mobileReader === 'boolean') config.features.mobile_reader = mobileReader;
+      if (typeof comimiReader === 'boolean') config.features.comimi_reader = comimiReader;
+    }
     Object.assign(config.appearance, { show_search: true, show_library: true });
     await writeFile(env.CONFIG_FILE, JSON.stringify(config));
-    for (const step of ['config', 'manifest', 'db', 'site', 'index', 'sitemap']) {
+    const steps = ['config', 'manifest', 'db', ...(semanticSearch && !publicDemo ? ['rag'] : []), 'site', 'index', 'sitemap'];
+    for (const step of steps) {
       const args = [join(ROOT, 'scripts', 'build-' + step + '.mjs')];
       if (step === 'site') args.push('--same-origin-assets');
       await run(process.execPath, args, { cwd: ROOT, env });
@@ -143,8 +149,8 @@ export async function exportPublicDemo(destination) {
   }
 }
 
-export async function startDemo({ host = '127.0.0.1', port = 4321, rangeSearch = false, dataDir = join(sample, 'data'), mobileReader, comimiReader } = {}) {
-  const { work, files } = await buildDemo({ rangeSearch, dataDir, mobileReader, comimiReader });
+export async function startDemo({ host = '127.0.0.1', port = 4321, rangeSearch = false, rag = false, semanticSearch = false, dataDir = join(sample, 'data'), mobileReader, comimiReader } = {}) {
+  const { work, files } = await buildDemo({ rangeSearch, rag, semanticSearch, dataDir, mobileReader, comimiReader });
   try {
     const server = createServer(async (req, res) => {
       const file = files.get(req.url.split('?')[0]);
@@ -202,6 +208,7 @@ export function parseDemoArgs(rawArgs = process.argv.slice(2)) {
       host: { type: 'string', default: '127.0.0.1' },
       port: { type: 'string', default: '4321' },
       range: { type: 'boolean', default: false },
+      rag: { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h', default: false },
     },
     strict: true,
@@ -216,12 +223,13 @@ export function parseDemoArgs(rawArgs = process.argv.slice(2)) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const values = parseDemoArgs();
   if (values.help) {
-    console.log('用法：pnpm run demo -- [--host 127.0.0.1] [--port 4321] [--range]');
+    console.log('用法：pnpm run demo -- [--host 127.0.0.1] [--port 4321] [--range] [--rag]');
     console.log('  --range  启用 features.range_search，以 Worker + HTTP 206 分块检索模式运行本地样本站');
+    console.log('  --rag    启用 features.rag 与 features.semantic_search，启用剧情检索与问答工作台');
     process.exit(0);
   }
-  console.log(`正在构建《潮汐手记》与本地台词库${values.range ? '（按块 Range 检索模式）' : ''}……`);
-  const demo = await startDemo({ host: values.host, port: values.port, rangeSearch: values.range });
+  console.log(`正在构建《潮汐手记》与本地台词库${values.range ? '（按块 Range 检索模式）' : ''}${values.rag ? '（含 RAG 工作台）' : ''}……`);
+  const demo = await startDemo({ host: values.host, port: values.port, rangeSearch: values.range, rag: values.rag, semanticSearch: values.rag });
   console.log(`样本站已就绪${values.range ? '（按块 Range 模式）' : ''}，打开端口 ${demo.port} 或 http://localhost:${demo.port}/ ，在搜索页试试「灯塔」。`);
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => demo.close());
 }

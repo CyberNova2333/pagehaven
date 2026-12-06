@@ -28,18 +28,19 @@ import { builtinModules } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import yaml from 'js-yaml';
 import { generateAll, DEPLOY_TARGETS, DEFAULT_RELEASE_TARGETS, DEPLOY_CONFIG_FILES } from '@gallery/platform';
+import { parseRagHeader } from '@gallery/core/rag';
 import { checkGithubWorkflows } from './lib/pipeline-policy.mjs';
 import { inspectDeploymentFiles, validateDeploymentBudget } from './lib/deploy-budget.mjs';
 import { isDeploymentProofPath } from './lib/deploy-proof.mjs';
 import { loadSiteConfig } from './lib/config.mjs';
 import { loadGallery } from './lib/data.mjs';
-import { ROOT, DATA_DIR, DIST_DIR, OUT_DB_DIR, PLATFORM_GENERATED_DIR, TEMPLATE_ASSETS_DIRECTORY, WORKFLOW_DIR } from './lib/paths.mjs';
+import { ROOT, DATA_DIR, DIST_DIR, OUT_DB_DIR, OUT_RAG_DIR, PLATFORM_GENERATED_DIR, TEMPLATE_ASSETS_DIRECTORY, WORKFLOW_DIR } from './lib/paths.mjs';
 import { parseSitemap, indexNowKeyFile, SITEMAP_FILE, SITEMAP_PROTOCOL_MAX_URLS } from './lib/sitemap.mjs';
 import { step, ok, fail, note, warn } from './lib/log.mjs';
 import { checkReadmeLinks } from './lib/readme-links.mjs';
 
 const WEB_ONLY_PACKAGES = ['core', 'site', 'search'];
-const IMAGE_OR_DB_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.avif', '.gif', '.bmp', '.tif', '.tiff', '.sqlite', '.sqlite3', '.db', '.zst']);
+const IMAGE_OR_DB_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.avif', '.gif', '.bmp', '.tif', '.tiff', '.sqlite', '.sqlite3', '.db', '.zst', '.bin', '.vec', '.onnx', '.rag']);
 const NATIVE_DEP_BLOCKLIST = new Set(['better-sqlite3', 'sqlite3', 'sharp', 'canvas', 'node-gyp', 'bufferutil', 'utf-8-validate', 'fsevents', 'node-addon-api']);
 // 对象存储的直连端点。铁律 7：读一律走 CDN 域名，站点与浏览器不该知道存储的存在。
 // 只钉「端点后缀」这种平台形态，不钉任何账号、桶名（CONTRIBUTING §二之二）。
@@ -356,6 +357,35 @@ await section('out/db：sqlite page_size 与分块大小同配置', async () => 
     if (chunks.chunkSize !== config.db.chunk_size) problems.push(`${rel(chunksPath)} 的 chunkSize 是 ${chunks.chunkSize}，配置是 ${config.db.chunk_size}`);
     const size = (await stat(p)).size;
     if (chunks.totalBytes !== size) problems.push(`${rel(chunksPath)} 记录总长 ${chunks.totalBytes}，文件实际 ${size}`);
+  }
+  return problems;
+});
+
+// ── 7b. 向量索引头部与分块大小 ────────────────────────────────────────
+await section('out/rag：向量索引魔数与分块大小同配置', async () => {
+  if (!config) return ['配置不合法，跳过'];
+  if (!existsSync(OUT_RAG_DIR)) {
+    note('out/rag/ 不存在（未启用或尚未 build:rag），跳过');
+    return [];
+  }
+  const problems = [];
+  for (const f of (await readdir(OUT_RAG_DIR)).filter((f) => f.endsWith('.bin'))) {
+    const p = join(OUT_RAG_DIR, f);
+    const bytes = await readFile(p);
+    try {
+      parseRagHeader(bytes);
+    } catch (e) {
+      problems.push(`${rel(p)}：${e.message}`);
+      continue;
+    }
+    const chunksPath = `${p}.chunks.json`;
+    if (!existsSync(chunksPath)) {
+      problems.push(`${rel(p)} 缺同名 .chunks.json`);
+      continue;
+    }
+    const chunks = JSON.parse(await readFile(chunksPath, 'utf8'));
+    if (chunks.chunkSize !== config.db.chunk_size) problems.push(`${rel(chunksPath)} 的 chunkSize 是 ${chunks.chunkSize}，配置是 ${config.db.chunk_size}`);
+    if (chunks.totalBytes !== bytes.byteLength) problems.push(`${rel(chunksPath)} 记录总长 ${chunks.totalBytes}，文件实际 ${bytes.byteLength}`);
   }
   return problems;
 });

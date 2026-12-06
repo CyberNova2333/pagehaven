@@ -7,7 +7,7 @@
 // 只用 Web 标准 API：js-yaml 与 zod 都是纯 JS，浏览器里也能跑。
 import yaml from 'js-yaml';
 import { z } from 'zod';
-import { isSafeObjectPrefix } from '@gallery/core/object-path';
+import { isSafeObjectKey, isSafeObjectPrefix } from '@gallery/core/object-path';
 
 // 主机名：不带协议、不带路径。域名是「切换托管平台只改 CNAME」的锚点，写错了
 // 站点上所有绝对链接都跟着错，所以在 schema 里就拦。
@@ -20,6 +20,91 @@ const compatibilityDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value)
   const time = Date.parse(`${value}T00:00:00Z`);
   return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value;
 }, '兼容日期必须是真实的 YYYY-MM-DD 日期');
+
+const SHA256_HEX = /^[0-9a-f]{64}$/;
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+
+function safeEndpoint(value) {
+  if (value === '') return true;
+  if (value !== value.trim() || /[\s\\]/.test(value) || !noControls(value)) return false;
+  try {
+    const url = new URL(value);
+    if (!url.hostname || url.username || url.password) return false;
+    if (url.protocol === 'https:') return true;
+    return url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname.toLowerCase());
+  } catch { return false; }
+}
+
+const RagCdnAssetsSchema = z.strictObject({
+  runtimeJs: z.string().refine(isSafeObjectKey, 'cdn_assets.runtimeJs 必须是安全对象路径'),
+  runtimeJsSha256: z.string().regex(SHA256_HEX, 'cdn_assets.runtimeJsSha256 必须是 64 位小写 SHA-256'),
+  runtimeWasm: z.string().refine(isSafeObjectKey, 'cdn_assets.runtimeWasm 必须是安全对象路径'),
+  runtimeWasmSha256: z.string().regex(SHA256_HEX, 'cdn_assets.runtimeWasmSha256 必须是 64 位小写 SHA-256'),
+  modelOnnx: z.string().refine(isSafeObjectKey, 'cdn_assets.modelOnnx 必须是安全对象路径'),
+  modelOnnxSha256: z.string().regex(SHA256_HEX, 'cdn_assets.modelOnnxSha256 必须是 64 位小写 SHA-256'),
+  vocabTxt: z.string().refine(isSafeObjectKey, 'cdn_assets.vocabTxt 必须是安全对象路径'),
+  vocabTxtSha256: z.string().regex(SHA256_HEX, 'cdn_assets.vocabTxtSha256 必须是 64 位小写 SHA-256'),
+  pooling: z.enum(['cls', 'mean']).default('mean'),
+  maxTokens: z.number().int().min(32).max(1024).default(256),
+});
+
+const DEFAULT_RAG_EMBEDDING = {
+  provider: 'local-hash',
+  model_id: 'pagehaven-char-ngram-v1',
+  dim: 256,
+  ivf_threshold: 2048,
+  ivf_clusters: 64,
+  ivf_nprobe: 8,
+  endpoint: '',
+  cdn_assets: null,
+};
+
+const DEFAULT_RAG = {
+  prefix: 'rag/',
+  window_pages: 2,
+  window_stride: 1,
+  max_chunk_chars: 1200,
+  whole_download_max_bytes: 20 * 1024 * 1024,
+  embedding: DEFAULT_RAG_EMBEDDING,
+};
+
+const RagSchema = z
+  .strictObject({
+    prefix: z.string().refine(isSafeObjectPrefix, 'rag.prefix 须以 / 结尾，仅含 ASCII 字母、数字、下划线、连字符、点和目录分隔符，不能有空段或 .、.. 段').default('rag/'),
+    window_pages: z.number().int().min(1).max(5).default(2),
+    window_stride: z.number().int().min(1).max(5).default(1),
+    max_chunk_chars: z.number().int().min(200).max(4000).default(1200),
+    whole_download_max_bytes: z.number().int().nonnegative().default(20 * 1024 * 1024),
+    embedding: z
+      .strictObject({
+        provider: z.enum(['local-hash', 'openai-compatible', 'onnx-cdn']).default('local-hash'),
+        model_id: z.string().trim().min(1).max(128).refine(noControls, '模型 ID 不能包含控制字符').default('pagehaven-char-ngram-v1'),
+        dim: z.number().int().min(32).max(2048).default(256),
+        ivf_threshold: z.number().int().min(0).max(1000000).default(2048),
+        ivf_clusters: z.number().int().min(2).max(4096).default(64),
+        ivf_nprobe: z.number().int().min(1).max(256).default(8),
+        endpoint: z.string().max(2048).refine(safeEndpoint, 'rag.embedding.endpoint 必须是无凭据的 HTTPS 地址或本机环回 HTTP 地址').default(''),
+        cdn_assets: RagCdnAssetsSchema.nullable().default(null),
+      })
+      .default(DEFAULT_RAG_EMBEDDING),
+  })
+  .default(DEFAULT_RAG)
+  .refine((r) => r.window_stride <= r.window_pages, {
+    message: 'rag.window_stride 不能大于 rag.window_pages',
+    path: ['window_stride'],
+  })
+  .refine(
+    (r) => !r.embedding.cdn_assets || [
+      r.embedding.cdn_assets.runtimeJs,
+      r.embedding.cdn_assets.runtimeWasm,
+      r.embedding.cdn_assets.modelOnnx,
+      r.embedding.cdn_assets.vocabTxt,
+    ].every((key) => key.startsWith(r.prefix)),
+    {
+      message: 'rag.embedding.cdn_assets 中的对象 key 必须位于 rag.prefix 下',
+      path: ['embedding', 'cdn_assets'],
+    },
+  );
 
 // 不接受脚本、内联数据、带凭据的地址与路径归一化绕过。站内资源只指向 SVG 文件；
 // 图片实际是否可达由站点预览确认，解析配置时不发起网络请求。
@@ -75,7 +160,10 @@ export const SiteConfigSchema = z
       text_layer: z.boolean().default(true),
       comimi_reader: z.boolean().default(false),
       mobile_reader: z.boolean().default(true),
+      rag: z.boolean().default(false),
+      semantic_search: z.boolean().default(false),
     }),
+    rag: RagSchema,
     budgets: z.strictObject({
       // 仓库通用预算只许收紧；ESA 等目标的额外限制由平台注册表在部署前检查。
       max_files: z.number().int().positive().max(18000, '守卫线 18 000 是平台 20 000 上限留余量后的值，不能往上放'),
@@ -126,6 +214,14 @@ export const SiteConfigSchema = z
   .refine((c) => c.redirects.every((r) => r.from !== r.to), {
     message: '重定向的 from 与 to 相同',
     path: ['redirects'],
+  })
+  .refine((c) => !(c.features.semantic_search && c.rag.embedding.provider === 'onnx-cdn' && !c.rag.embedding.cdn_assets), {
+    message: '开启 semantic_search 且 provider 为 onnx-cdn 时必须提供 rag.embedding.cdn_assets',
+    path: ['rag', 'embedding', 'cdn_assets'],
+  })
+  .refine((c) => !(c.features.semantic_search && c.rag.embedding.provider === 'openai-compatible' && !c.rag.embedding.endpoint), {
+    message: '开启 semantic_search 且 provider 为 openai-compatible 时必须提供 rag.embedding.endpoint',
+    path: ['rag', 'embedding', 'endpoint'],
   });
 
 /** @typedef {z.infer<typeof SiteConfigSchema>} SiteConfig */

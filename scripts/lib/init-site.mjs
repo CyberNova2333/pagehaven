@@ -16,8 +16,9 @@ const FIELDS = {
   'range-search': ['features', 'range_search'],
   'text-layer': ['features', 'text_layer'], 'enhanced-reader': ['features', 'comimi_reader'],
   'platform-config': ['features', 'platform_config'],
+  rag: ['features', 'rag'], 'semantic-search': ['features', 'semantic_search'],
 };
-const BOOLEAN_FIELDS = new Set(['range-search', 'text-layer', 'enhanced-reader', 'platform-config']);
+const BOOLEAN_FIELDS = new Set(['range-search', 'text-layer', 'enhanced-reader', 'platform-config', 'rag', 'semantic-search']);
 export const say = (locale, zh, en) => locale === 'en' ? en : zh;
 
 export function parseInitArgs(rawArgs) {

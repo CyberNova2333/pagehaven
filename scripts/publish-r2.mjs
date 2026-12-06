@@ -16,10 +16,10 @@ import { existsSync } from 'node:fs';
 import { basename, join, relative, resolve, sep } from 'node:path';
 import { loadSiteConfig } from './lib/config.mjs';
 import { resolveVersion, MANIFEST_FILE } from './lib/manifest.mjs';
-import { planUploads, archiveFileName, dbFileNames, sameReleaseManifest, verifyDbArtifacts } from './lib/publish-plan.mjs';
+import { planUploads, archiveFileName, dbFileNames, ragFileNames, sameReleaseManifest, verifyDbArtifacts, verifyRagArtifacts } from './lib/publish-plan.mjs';
 import { r2ClientFromEnv, R2_ENV_KEYS, headObject, putImmutableObject } from './lib/r2.mjs';
 import { r2EnvSecrets, redactText } from './lib/redact.mjs';
-import { DIST_DIR, OUT_DIR, OUT_DB_DIR, ROOT } from './lib/paths.mjs';
+import { DIST_DIR, OUT_DIR, OUT_DB_DIR, OUT_RAG_DIR, ROOT } from './lib/paths.mjs';
 import { step, ok, fail, note, warn } from './lib/log.mjs';
 
 const HEAD_CONCURRENCY = 8;
@@ -114,6 +114,9 @@ try {
   // 库的实际字节数交给计划与 manifest.db.size 比：manifest 与库来自不同次构建时，名字对得上、大小对不上
   const dbPath = dbFiles.find((f) => basename(f) === dbFileNames(version).db);
   const dbSize = dbPath ? (await stat(dbPath)).size : undefined;
+  const ragFiles = existsSync(OUT_RAG_DIR) ? (await readdir(OUT_RAG_DIR)).sort().map((f) => join(OUT_RAG_DIR, f)) : [];
+  const ragPath = ragFiles.find((f) => basename(f) === ragFileNames(version).rag);
+  const ragSize = ragPath ? (await stat(ragPath)).size : undefined;
   const archivePath = join(OUT_DIR, archiveFileName(version));
   const imagesDir = process.env.IMAGES_DIR ? resolve(process.env.IMAGES_DIR) : null;
   if (imagesDir && !(existsSync(imagesDir) && (await stat(imagesDir)).isDirectory())) bail(`IMAGES_DIR=${imagesDir} 不是目录`);
@@ -123,12 +126,18 @@ try {
     version,
     config,
     manifest,
-    files: { db: dbFiles, dbSize, manifest: join(OUT_DIR, MANIFEST_FILE), distArchive: archivePath, images },
+    files: { db: dbFiles, dbSize, rag: ragFiles, ragSize, manifest: join(OUT_DIR, MANIFEST_FILE), distArchive: archivePath, images },
   });
 
   const [dbBody, chunksBody] = await Promise.all(['db', 'chunks'].map((kind) => readFile(plan.uploads.find((upload) => upload.kind === kind).path)));
   await verifyDbArtifacts({ manifest, dbConfig: config.db, dbBytes: dbBody, chunksBytes: chunksBody });
   const validatedBodies = new Map([['db', dbBody], ['chunks', chunksBody], ['manifest', manifestBody]]);
+  if (manifest.rag) {
+    const [ragBody, ragChunksBody] = await Promise.all(['rag', 'rag-chunks'].map((kind) => readFile(plan.uploads.find((upload) => upload.kind === kind).path)));
+    await verifyRagArtifacts({ manifest, dbConfig: config.db, ragConfig: config.rag, ragBytes: ragBody, chunksBytes: ragChunksBody });
+    validatedBodies.set('rag', ragBody);
+    validatedBodies.set('rag-chunks', ragChunksBody);
+  }
 
   note(`版本 ${version}；manifest 引用 ${plan.verifyKeys.length} 个图片 key`);
   for (const u of plan.uploads) {

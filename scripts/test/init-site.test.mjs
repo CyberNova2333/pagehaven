@@ -70,11 +70,14 @@ test('init --write：备份原文件，只更改选定字段，保留注释和�
   expected.features.text_layer = false;
   expected.features.comimi_reader = true;
   expected.features.platform_config = false;
+  expected.features.rag = true;
+  expected.features.semantic_search = true;
   expected.deploy.cloudflare.project = 'sample-library';
   const result = run(ws, [
     '--title', expected.site.title, '--domain', 'GALLERY.UNIT-FIXTURE.ORG', '--site-lang', 'en',
     '--image-host', expected.images.hosts[0], '--image-host', expected.images.hosts[1],
     '--range-search', 'true', '--text-layer', 'false', '--enhanced-reader', 'true', '--platform-config', 'false',
+    '--rag', 'true', '--semantic-search', 'true',
     '--target', 'cloudflare', '--project', 'sample-library', '--write',
   ]);
   assert.equal(result.status, 0, result.output);

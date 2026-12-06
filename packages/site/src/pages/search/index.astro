@@ -4,6 +4,7 @@
 // 检索页：作品/作者/标签过滤（纯前端读 /index/series.json）+ 台词检索（sqlite-wasm，packages/search）。
 // 页面结构约定（别改）：#search-form / #search-input / #search-results / #search-status / #search-config。
 import Browse from '../../layouts/Browse.astro';
+import RagWorkbench from 'pagehaven:rag-workbench';
 import siteConfig from '../../generated/site-config.json';
 import gallery from '../../generated/gallery.json';
 import { jsonForScript } from '../../lib/gallery.js';
@@ -17,13 +18,22 @@ const coverage = {
 };
 const noText = coverage.withText === 0 || coverage.boxes === 0;
 const noContent = coverage.chapters === 0;
-const searchConfig = {
+const baseSearchConfig = {
   images: { hosts: images.hosts },
   db: { page_size: db.page_size, chunk_size: db.chunk_size, prefix: db.prefix, whole_download_max_bytes: db.whole_download_max_bytes, release: gallery.searchDb ?? null },
   search: { request_chunk_size: search.request_chunk_size, min_match_length: search.min_match_length, api_path: search.api_path },
   features: { search_function: features.search_function },
   coverage,
 };
+const ragConfig = 'rag' in siteConfig ? siteConfig.rag : null;
+const searchRag = 'searchRag' in gallery ? gallery.searchRag : null;
+const searchConfig = features.rag
+  ? {
+      ...baseSearchConfig,
+      features: { ...baseSearchConfig.features, rag: true, semantic_search: Boolean(features.semantic_search) },
+      rag: { ...(ragConfig ?? {}), release: searchRag ?? null },
+    }
+  : baseSearchConfig;
 ---
 
 <Browse title="搜索" url="/search/" crumbs={[{ text: '搜索' }]}>
@@ -31,6 +41,7 @@ const searchConfig = {
   <nav class="search-modes" aria-label="搜索类型" id="search-modes" hidden>
     <a class="btn" id="lines" href="#lines" aria-controls="line-search" aria-current="true">搜台词</a>
     <a class="btn" id="titles" href="#titles" aria-controls="title-search">找作品</a>
+    {features.rag && <a class="btn" id="rag" href="#rag" aria-controls="rag-search">剧情问答</a>}
   </nav>
 
   <div id="line-search">
@@ -67,6 +78,8 @@ const searchConfig = {
     <button id="meta-more" class="btn" type="button" hidden>加载更多作品</button>
   </section>
 
+  {features.rag && <RagWorkbench series={gallery.series} {noContent} {noText} semanticEnabled={Boolean(features.semantic_search)} />}
+
   <noscript>
     <p class="muted">检索在浏览器里完成，需要 JavaScript。可从<a href="/#series">首页作品目录</a>进入阅读。</p>
   </noscript>
@@ -81,22 +94,35 @@ const searchConfig = {
     const lines = document.getElementById('line-search')!;
     const titlesLink = document.getElementById('titles')!;
     const linesLink = document.getElementById('lines')!;
+    const rag = document.getElementById('rag-search');
+    const ragLink = document.getElementById('rag');
     let titlesReady = false;
     let lineSearch: ReturnType<typeof mountSearch>;
 
     function selectMode() {
       const target = document.getElementById(location.hash.slice(1));
-      const showTitles = target === titlesLink || titles.contains(target);
+      const showRag = Boolean(rag && ragLink && (target === ragLink || rag.contains(target)));
+      const showTitles = !showRag && (target === titlesLink || titles.contains(target));
       titles.hidden = !showTitles;
-      lines.hidden = showTitles;
-      const activeLink = showTitles ? titlesLink : linesLink;
-      const otherLink = showTitles ? linesLink : titlesLink;
-      activeLink.setAttribute('aria-current', 'true');
-      otherLink.removeAttribute('aria-current');
-      if (showTitles && !titlesReady) {
-        titlesReady = true;
-        mountTitleSearch(document);
-      } else if (!showTitles) {
+      lines.hidden = showTitles || showRag;
+      if (rag) rag.hidden = !showRag;
+      if (showRag) {
+        ragLink!.setAttribute('aria-current', 'true');
+        titlesLink.removeAttribute('aria-current');
+        linesLink.removeAttribute('aria-current');
+        rag!.dispatchEvent(new CustomEvent('pagehaven:rag-activate'));
+      } else if (showTitles) {
+        titlesLink.setAttribute('aria-current', 'true');
+        linesLink.removeAttribute('aria-current');
+        ragLink?.removeAttribute('aria-current');
+        if (!titlesReady) {
+          titlesReady = true;
+          mountTitleSearch(document);
+        }
+      } else {
+        linesLink.setAttribute('aria-current', 'true');
+        titlesLink.removeAttribute('aria-current');
+        ragLink?.removeAttribute('aria-current');
         if (lineSearch) lineSearch.restoreFromUrl();
         else lineSearch = mountSearch();
       }

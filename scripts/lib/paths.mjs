@@ -17,6 +17,7 @@ export const DIST_DIR = process.env.DIST_DIR ? resolve(process.env.DIST_DIR) : j
 /** 非 dist 的产物：manifest.json、db/、site-<date>.tar.zst。OUT_DIR 环境变量可覆盖。 */
 export const OUT_DIR = process.env.OUT_DIR ? resolve(process.env.OUT_DIR) : join(outputRoot, 'out');
 export const OUT_DB_DIR = join(OUT_DIR, 'db');
+export const OUT_RAG_DIR = join(OUT_DIR, 'rag');
 export const SITE_DIR = join(ROOT, 'packages', 'site');
 export const SITE_GENERATED_DIR = BUILD_WORK_DIR ? join(BUILD_WORK_DIR, 'site-generated') : join(SITE_DIR, 'src', 'generated');
 export const PLATFORM_GENERATED_DIR = BUILD_WORK_DIR ? join(BUILD_WORK_DIR, 'platform-generated') : join(ROOT, 'packages', 'platform', 'generated');

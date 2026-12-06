@@ -6,7 +6,10 @@
   "exports": {
     ".": "./src/index.js",
     "./page": "./src/mount.js",
-    "./range-page": "./src/range-page.js"
+    "./range-page": "./src/range-page.js",
+    "./rag": "./src/rag/index.js",
+    "./rag-page": "./src/rag/mount-rag.js",
+    "./rag-noop": "./src/rag/noop.js"
   },
   "dependencies": {
     "@gallery/core": "workspace:*",

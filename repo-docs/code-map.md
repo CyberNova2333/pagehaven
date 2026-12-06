@@ -27,9 +27,10 @@
 | [检索库构建](../packages/core/src/db/build.js) | 建表、事务插入、`lines_fts rebuild`、`journal_mode=DELETE` 与 `VACUUM` | `buildGalleryDb / SCHEMA_SQL` | 检索建库与搜索单测 |
 | [开库运行时](../packages/core/src/db/open.js) | 共享 SQLite 初始化与内存开库，不引入建库模型；旧导出保持兼容 | `initSqlite / openGalleryDb` | 整库加载、Range VFS 与建库 |
 | [分块摘要](../packages/core/src/db/chunks.js) | 调用 `crypto.subtle` 计算整库与 64 KiB 分块 SHA-256 | `computeChunkManifest / sha256Hex` | 检索建库与取块校验 |
-| [Range 分块](../packages/core/src/chunkfetch/chunked-file.js) | Range 探测、并发去重、EMA 选源、块校验与 `needs-whole` 信号 | `ChunkedFile / DEFAULT_RETRY` | 与同步读取器共用探测、选源和重试逻辑 |
+| [Range 分块](../packages/core/src/chunkfetch/chunked-file.js) | Range 探测、并发去重、EMA 选源、块校验与 `needs-whole` 信号 | `ChunkedFile / DEFAULT_RETRY` | 与同步读取器、向量分块加载器共用 |
+| [剧情分块与向量核](../packages/core/src/rag/index.js) | 滑窗切块、字符哈希向量、WordPiece、SQ8 / IVF-SQ8（PHRG v1）与 RRF 融合 | `buildStoryChunks / embedLocalHash / encodeRagIndex / parseRagHeader / fuseRrf` | `@gallery/search/rag` 与 `build:rag` |
 
-验证入口：`packages/core/test/`（`schema`、`model`、`normalize`、`labelplus`、`db`、`chunkfetch`）与 `scripts/test/object-prefix.test.mjs`。
+验证入口：`packages/core/test/`（`schema`、`model`、`normalize`、`labelplus`、`db`、`chunkfetch`、`rag`）与 `scripts/test/object-prefix.test.mjs`。
 
 ## `packages/platform/src/`
 
@@ -55,8 +56,9 @@
 | [查询调度](../packages/search/src/query.js) | `<2` 拒绝、`===2` LIKE 降级、`>=3` FTS5 短语 `MATCH` 与 `#p<n>b<i>` 结果拼装 | `prepareQuery / queryLines / RESULT_LIMIT` | 搜索挂载入口 |
 | [并行资源准备](../packages/search/src/resources.js) | 独立加载查询模块与数据库，取消失败尝试并关闭未交接的库 | `loadSearchResources` | 默认整库路径与 Worker 启动失败后的回退 |
 | [页面挂载](../packages/search/src/mount.js) | 检查台词覆盖率与查询长度，首次有效查询加载检索代码；合并尚未执行的旧查询 | `mountSearch / drainQueries` | 站点搜索页脚本 |
+| [RAG 剧情问答与向量检索](../packages/search/src/rag/index.js) | 防剧透白名单、滑窗回填、复制 Prompt、BYOK SSE + 无 XSS 引用、PHRG 加载与 RRF 混合调度 | `mountRag / queryRag / retrieveStoryWindows / buildSpoilerAllowlist / streamByokAnswer / loadRagIndex` | 启用 `features.rag` 时经 `pagehaven:rag-page` 按需加载（关闭时走 `noop`） |
 
-验证入口：`packages/search/test/search.test.js`、`packages/search/test/empty-state.test.js`、`packages/site/test/search-page.test.js`。
+验证入口：`packages/search/test/search.test.js`、`packages/search/test/empty-state.test.js`、`packages/search/test/rag.test.js`、`packages/site/test/search-page.test.js`。
 
 ## `packages/site/src/`
 
@@ -64,7 +66,8 @@
 
 | 重要代码 | 功能 | 关键符号 | 调用方 / 使用方 |
 | --- | --- | --- | --- |
-| [Astro 构建配置](../packages/site/astro.config.mjs) | 静态输出、内联样式与 noop 图像服务（剔除 `sharp`） | `defineConfig` | 站点构建脚本 |
+| [Astro 构建配置](../packages/site/astro.config.mjs) | 静态输出、内联样式、`pagehaven:search-page` / `pagehaven:rag-page` / `pagehaven:rag-workbench` 别名与 noop 图像服务（剔除 `sharp`） | `defineConfig` | 站点构建脚本 |
+| [检索与 RAG 问答页](../packages/site/src/pages/search/index.astro) | 单路由复用搜台词、找作品与可选 [RAG 工作台组件](../packages/site/src/components/RagWorkbench.astro) | `searchConfig / selectMode` | `/search/` 静态页与懒加载入口 |
 | [共享外壳布局](../packages/site/src/layouts/Base.astro) | 内联首屏配色、本地 `IBM Plex Sans` 字体、`noindex` 与动效接入 | `paletteCSS / colorSchemeScript` | 站内各页面 |
 | [书库页面布局](../packages/site/src/layouts/Browse.astro) | 引入窄屏触控设备的[字号和字重](../packages/site/src/styles/browse-mobile.css)，为动态列表和表单提供统一字号 | `browse-page` | 首页、作品详情、全站搜索、书架 |
 | [外观与三态配色](../packages/site/src/lib/site-appearance.js) | 计算 `paper/ocean/plum` 变量与对比度；[color-scheme.js](../packages/site/src/lib/color-scheme.js) 同步三态切换 | `appearanceVariables / initializeColorScheme` | 共享布局与昼夜场景接线 |
@@ -98,10 +101,11 @@
 
 | 重要代码 | 功能 | 关键符号 | 调用方 / 使用方 |
 | --- | --- | --- | --- |
-| [初始化与可视化改色](../scripts/init-site.mjs) | 命令行双语改配置（含 `--range-search`）；[customize.mjs](../scripts/customize.mjs) 启动令牌保护配置器 | `main / parseInitArgs` | 维护者本地初始化与调色 |
+| [初始化与可视化改色](../scripts/init-site.mjs) | 命令行双语改配置（含 `--range-search`、`--rag`、`--semantic-search`）；[customize.mjs](../scripts/customize.mjs) 启动令牌保护配置器 | `main / parseInitArgs` | 维护者本地初始化与调色 |
 | [台词导入入口](../scripts/ingest-labelplus.mjs) | 导入 LabelPlus 原稿；[ingest-ocr.mjs](../scripts/ingest-ocr.mjs) 输出 OCR 草稿与 `--accept-reviewed` 导入 | `ingestLabelPlus / ingestOcr` | 内容编辑与发布流水线 |
-| [清单、建库与站点构建](../scripts/build-manifest.mjs) | 清单（[build-manifest.mjs](../scripts/build-manifest.mjs)）→ 建库（[build-db.mjs](../scripts/build-db.mjs)）→ 站点（[build-site.mjs](../scripts/build-site.mjs)）→ 索引与 sitemap | `buildManifest / resolveVersion / galleryFingerprint` | `pnpm run build` 主流程 |
-| [本地样本站](../scripts/demo.mjs) | 同源提供原创样张、实际检索库与阅读站，支持 HTTP 206 与 `--range` 分块模式 | `startDemo / parseByteRange` | `pnpm run demo` 与浏览器回归 |
+| [清单、建库与站点构建](../scripts/build-manifest.mjs) | 清单（[build-manifest.mjs](../scripts/build-manifest.mjs)）→ 建库（[build-db.mjs](../scripts/build-db.mjs)）→ 可选向量索引（[build-rag.mjs](../scripts/build-rag.mjs)）→ 站点（[build-site.mjs](../scripts/build-site.mjs)）→ 索引与 sitemap | `buildManifest / resolveVersion / galleryFingerprint` | `pnpm run build` 主流程 |
+| [向量编码与缓存](../scripts/lib/rag-embed.mjs) | 构建期支持 `local-hash`、`openai-compatible` 与自托管 `onnx-cdn`，按内容摘要缓存增量向量 | `createBuildEmbedder / embedChunksWithCache` | `build-rag.mjs` |
+| [本地样本站](../scripts/demo.mjs) | 同源提供原创样张、实际检索库与阅读站，支持 HTTP 206、`--range` 与 `--rag` 模式 | `startDemo / parseByteRange` | `pnpm run demo` 与浏览器回归 |
 | [独立 Astro 构建](../scripts/lib/astro-build.mjs) | 在独立工作目录编译源码、读取本次生成数据并清理临时根目录 | `buildAstro / BUILD_WORK_DIR` | 站点构建与集成测试 |
 | [静态检查入口](../scripts/check.mjs) | 核对配置同步、Web 标准边界、无 `sharp`、README 锚点、CI 策略与四端预算 | `checkDocumentationPipelines / checkReadmeLinks` | 维护验证与 CI 检查 |
 | [部署、发布与证明](../scripts/deploy.mjs) | [Makers 按 ID 上传并等待部署结果](../scripts/lib/edgeone.mjs)、隔离证明副本部署与签名 `gh-pages` 推送（[github-pages-publish.mjs](../scripts/lib/github-pages-publish.mjs)）；联合 [publish-r2.mjs](../scripts/publish-r2.mjs)、[release.mjs](../scripts/lib/release.mjs)、[deploy-budget.mjs](../scripts/lib/deploy-budget.mjs) 与 [deploy-ready.mjs](../scripts/lib/deploy-ready.mjs) 执行条件启用 | `recordDeployment / prepareRelease / activateRelease / pushGithubPages` | 手动发布流水线 |
@@ -112,7 +116,7 @@
 - `.github/scripts/sync_assets_licenses.py` 由 `checks.yml` 执行只读门禁，核对 `ASSETS_LICENSES.md` 人类与 AI 工具清单同步。
 - `tools/` 另包含 [_msgrules.py](../tools/githooks/_msgrules.py)、[_generated.py](../tools/githooks/_generated.py)、[github_repo.py](../tools/github_repo.py)、[install_hooks.py](../tools/install_hooks.py)、[agent-guard.py](../tools/agent-guard.py) 与 [verification-tier.py](../tools/verification-tier.py)，测试入口为 `tools/test/test_*.py`（含 `test_pre_push.py`、`test_github_repo.py`、`test_generated_commit.py`、`test_install_hooks.py`、`test_agent_guard.py`）。
 
-验证入口：`scripts/test/`（含 `docs-site.test.mjs`、`docs-workflow.test.mjs`、`docs-dev.test.mjs`、`github-pages-publish.test.mjs`、`release-writeback.test.mjs`、`pre-push.test.mjs`、`seo-push.test.mjs`、`pipeline-policy.test.mjs` 等）。
+验证入口：`scripts/test/`（含 `build-rag.test.mjs`、`rag-browser.test.mjs`、`docs-site.test.mjs`、`docs-workflow.test.mjs`、`docs-dev.test.mjs`、`github-pages-publish.test.mjs`、`release-writeback.test.mjs`、`pre-push.test.mjs`、`seo-push.test.mjs`、`pipeline-policy.test.mjs` 等）。
 
 ## `docs-site/`
 

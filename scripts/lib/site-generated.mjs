@@ -51,7 +51,7 @@ export async function writeSiteConfigJson(config, { preview = false } = {}) {
  * 序列化会写两遍）。页面需要摊平列表时自己 flatMap，几万条也只是毫秒级。
  * @param {import('@gallery/core').Gallery} gallery
  */
-export function galleryStructure(gallery, { searchDb = null } = {}) {
+export function galleryStructure(gallery, { searchDb = null, searchRag = null } = {}) {
   return {
     series: gallery.series.map((s) => ({
       id: s.id,
@@ -91,6 +91,7 @@ export function galleryStructure(gallery, { searchDb = null } = {}) {
     })),
     totals: gallery.totals,
     searchDb,
+    searchRag,
   };
 }
 

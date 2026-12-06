@@ -100,3 +100,66 @@ test('品牌与外观设置拒绝脚本地址、路径绕过、任意 CSS、错�
     assert.throws(() => parseSiteConfig(yaml.dump(config)), undefined, `${section}.${field}: ${JSON.stringify(value)}`);
   }
 });
+
+test('旧配置缺少 rag 与新特性开关时默认关闭并补齐配置默认值，且不改变平台产物', async () => {
+  const config = structuredClone(source);
+  delete config.features.rag;
+  delete config.features.semantic_search;
+  delete config.rag;
+  const parsed = parseSiteConfig(yaml.dump(config));
+  assert.equal(parsed.features.rag, false);
+  assert.equal(parsed.features.semantic_search, false);
+  assert.equal(parsed.rag.prefix, 'rag/');
+  assert.equal(parsed.rag.window_pages, 2);
+  assert.equal(parsed.rag.window_stride, 1);
+  assert.equal(parsed.rag.embedding.provider, 'local-hash');
+  assert.equal(parsed.rag.embedding.dim, 256);
+
+  const baseline = await generateAll(parsed);
+  const enabled = structuredClone(parsed);
+  enabled.features.rag = true;
+  enabled.features.semantic_search = true;
+  assert.deepEqual(await generateAll(parseSiteConfig(yaml.dump(enabled))), baseline);
+});
+
+test('rag 配置拒绝非法前缀、步长大于窗口、非安全端点与缺失自托管资源清单', () => {
+  const invalidStride = structuredClone(source);
+  invalidStride.rag.window_pages = 2;
+  invalidStride.rag.window_stride = 3;
+  assert.throws(() => parseSiteConfig(yaml.dump(invalidStride)), /window_stride/);
+
+  const invalidPrefix = structuredClone(source);
+  invalidPrefix.rag.prefix = '../rag/';
+  assert.throws(() => parseSiteConfig(yaml.dump(invalidPrefix)), /rag\.prefix/);
+
+  const invalidEndpoint = structuredClone(source);
+  invalidEndpoint.rag.embedding.endpoint = 'http://example.org/v1/embeddings';
+  assert.throws(() => parseSiteConfig(yaml.dump(invalidEndpoint)), /rag\.embedding\.endpoint/);
+
+  const missingOnnx = structuredClone(source);
+  missingOnnx.features.semantic_search = true;
+  missingOnnx.rag.embedding.provider = 'onnx-cdn';
+  assert.throws(() => parseSiteConfig(yaml.dump(missingOnnx)), /cdn_assets/);
+
+  const outsidePrefix = structuredClone(source);
+  const hash = 'a'.repeat(64);
+  outsidePrefix.features.semantic_search = true;
+  outsidePrefix.rag.embedding.provider = 'onnx-cdn';
+  outsidePrefix.rag.embedding.cdn_assets = {
+    runtimeJs: 'other/ort.mjs',
+    runtimeJsSha256: hash,
+    runtimeWasm: 'rag/ort.wasm',
+    runtimeWasmSha256: hash,
+    modelOnnx: 'rag/model.onnx',
+    modelOnnxSha256: hash,
+    vocabTxt: 'rag/vocab.txt',
+    vocabTxtSha256: hash,
+  };
+  assert.throws(() => parseSiteConfig(yaml.dump(outsidePrefix)), /rag\.prefix/);
+
+  const validOpenAi = structuredClone(source);
+  validOpenAi.features.semantic_search = true;
+  validOpenAi.rag.embedding.provider = 'openai-compatible';
+  validOpenAi.rag.embedding.endpoint = 'http://127.0.0.1:8080/v1/embeddings';
+  assert.equal(parseSiteConfig(yaml.dump(validOpenAi)).rag.embedding.provider, 'openai-compatible');
+});

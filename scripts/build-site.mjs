@@ -37,7 +37,11 @@ if (manifest?.db && (manifest.sourceSha256 !== galleryFingerprint(gallery) || ma
     (process.env.RELEASE_VERSION && manifest.version !== process.env.RELEASE_VERSION))) {
   throw new Error('站点数据与检索库构建清单不一致，请重新运行完整 build');
 }
-const generated = await writeSiteGalleryJson(gallery, { searchDb: manifest?.db ?? null });
+if (manifest?.rag && (manifest.sourceSha256 !== galleryFingerprint(gallery) ||
+    (process.env.RELEASE_VERSION && manifest.version !== process.env.RELEASE_VERSION))) {
+  throw new Error('站点数据与语义向量构建清单不一致，请重新运行完整 build');
+}
+const generated = await writeSiteGalleryJson(gallery, { searchDb: manifest?.db ?? null, searchRag: manifest?.rag ?? null });
 note(`${relative(ROOT, generated.galleryFile)}：${gallery.totals.series} 个作品、${gallery.totals.chapters} 话；台词分片 ${generated.textFiles.length} 份`);
 await rm(DIST_DIR, { recursive: true, force: true });
 

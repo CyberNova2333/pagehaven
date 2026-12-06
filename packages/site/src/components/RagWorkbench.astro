@@ -1,0 +1,312 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-only
+// This file is part of Pagehaven · 页间 and is licensed under GNU AGPLv3 with Additional Terms (see LICENSE and LICENSE-ADDITIONAL_TERMS-zh-CN.md; ref: LICENSE-ADDITIONAL_TERMS-en.md).
+// 剧情检索与 AI 问答工作台（仅在开启 features.rag 时渲染，并在切换到 #rag 时懒加载运行代码）。
+const { series, noContent, noText, semanticEnabled } = Astro.props;
+const defaultStatus = noContent
+  ? '当前还没有作品，内容发布后即可使用剧情问答。'
+  : noText
+    ? '当前尚未收录可检索的台词，作品和漫画仍可正常浏览。'
+    : '输入剧情问题或关键词，按台词上下文检索原漫摘录。';
+---
+
+<section id="rag-search" class="card card-pad" hidden>
+  <h2>剧情检索与问答</h2>
+  <div class="rag-vector-bar">
+    <p id="rag-vector-status" class="muted note" aria-live="polite">
+      {semanticEnabled ? '混合语义检索已就绪（按需加载向量索引）。' : '当前为纯静态词法剧情检索模式。'}
+    </p>
+    <button id="rag-vector-enable" class="btn" type="button" hidden>下载并启用语义向量模型</button>
+  </div>
+
+  <form id="rag-form" role="search">
+    <input
+      id="rag-input"
+      type="search"
+      aria-label="剧情问题或关键词"
+      placeholder="输入剧情问题或关键词，例如「灯塔 回港」"
+      autocomplete="off"
+    />
+    <select id="rag-series" aria-label="限定作品">
+      <option value="">全部作品</option>
+      {series.map((s) => <option value={s.id}>{s.title}</option>)}
+    </select>
+    <button class="btn btn-primary" type="submit">检索剧情</button>
+  </form>
+
+  <label class="rag-spoiler-row">
+    <input id="rag-spoiler" type="checkbox" />
+    <span>仅限已读章节（防剧透，仅读取本机阅读进度）</span>
+  </label>
+
+  <p id="rag-status" class="muted" aria-live="polite">{defaultStatus}</p>
+
+  <div id="rag-actions" class="rag-actions" hidden>
+    <button id="rag-copy-btn" class="btn" type="button">复制带出处提问包（零成本）</button>
+    <button id="rag-ask-btn" class="btn btn-primary" type="button">使用我的模型回答</button>
+    <button id="rag-stop-btn" class="btn" type="button" hidden>停止生成</button>
+  </div>
+
+  <textarea
+    id="rag-copy-fallback"
+    class="rag-copy-fallback"
+    rows="6"
+    readonly
+    hidden
+    aria-label="带原漫出处的提问包文本"
+  ></textarea>
+
+  <div id="rag-answer" class="rag-answer" aria-live="polite" hidden></div>
+
+  <details class="rag-byok">
+    <summary>自带模型接口设置（BYOK · 密钥仅留本地浏览器）</summary>
+    <div class="rag-byok-grid">
+      <label class="rag-field">
+        <span>OpenAI-Compatible 接口地址</span>
+        <input id="rag-byok-endpoint" type="url" placeholder="https://api.openai.com/v1" autocomplete="off" />
+      </label>
+      <label class="rag-field">
+        <span>模型名称</span>
+        <input id="rag-byok-model" type="text" placeholder="gpt-4o-mini / deepseek-chat" autocomplete="off" />
+      </label>
+      <label class="rag-field">
+        <span>API Key（本机测试接口可留空）</span>
+        <input id="rag-byok-key" type="password" placeholder="sk-..." autocomplete="off" />
+      </label>
+      <label class="rag-remember-row">
+        <input id="rag-byok-remember" type="checkbox" />
+        <span>在本机 localStorage 记住（默认仅当前标签页会话有效；绝不写入书架备份）</span>
+      </label>
+      <div class="rag-byok-buttons">
+        <button id="rag-byok-save" class="btn" type="button">保存模型设置</button>
+        <button id="rag-byok-clear" class="btn" type="button">清除配置</button>
+      </div>
+      <p id="rag-byok-status" class="muted note" aria-live="polite"></p>
+    </div>
+  </details>
+
+  <ol id="rag-results"></ol>
+</section>
+
+<script>
+  const section = document.getElementById('rag-search');
+  let activated = false;
+  function activate() {
+    if (activated || !section) return;
+    activated = true;
+    void import('pagehaven:rag-page').then(({ mountRag }) => mountRag());
+  }
+  if (section) {
+    section.addEventListener('pagehaven:rag-activate', activate);
+    if (!section.hidden) activate();
+  }
+</script>
+
+<style>
+  #rag-search[hidden],
+  #rag-actions[hidden],
+  #rag-stop-btn[hidden],
+  #rag-copy-fallback[hidden],
+  #rag-answer[hidden],
+  #rag-vector-enable[hidden] {
+    display: none;
+  }
+  .rag-vector-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 4px 0 8px;
+  }
+  #rag-form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 12px 0;
+  }
+  #rag-input,
+  #rag-series,
+  .rag-field input,
+  .rag-copy-fallback {
+    min-height: 28px;
+    padding: 4px 10px;
+    font: 13.5px/18px var(--font-sans);
+    color: var(--fg-default);
+    background: var(--canvas-inset);
+    border: 1px solid var(--border-default);
+    border-radius: 6px;
+    outline: none;
+    transition: border-color 120ms ease, box-shadow 120ms ease;
+  }
+  #rag-input {
+    flex: 1;
+    min-width: 12rem;
+  }
+  #rag-series {
+    flex: 0 1 auto;
+    min-width: 8rem;
+  }
+  #rag-input::placeholder,
+  .rag-field input::placeholder {
+    color: var(--fg-subtle);
+  }
+  #rag-input:focus,
+  #rag-series:focus-visible,
+  .rag-field input:focus,
+  .rag-copy-fallback:focus {
+    border-color: var(--accent-fg);
+    box-shadow: 0 0 0 3px var(--accent-subtle);
+    background: var(--canvas-default);
+  }
+  .rag-spoiler-row,
+  .rag-remember-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--fg-muted);
+    margin: 6px 0 8px;
+  }
+  #rag-status {
+    margin: 4px 0 12px;
+    font-size: 13px;
+  }
+  .rag-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 8px 0 12px;
+  }
+  .rag-copy-fallback {
+    width: 100%;
+    margin: 8px 0 12px;
+    padding: 8px 10px;
+    resize: vertical;
+  }
+  .rag-answer {
+    margin: 12px 0;
+    padding: 12px;
+    border: 1px solid var(--border-default);
+    border-radius: 6px;
+    background: var(--canvas-subtle);
+    line-height: 1.65;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .rag-answer :global(.rag-cite) {
+    display: inline-block;
+    margin: 0 2px;
+    padding: 0 4px;
+    border-radius: 4px;
+    font-weight: 600;
+    color: var(--accent-fg);
+    background: var(--accent-subtle);
+    text-decoration: none;
+  }
+  .rag-answer :global(.rag-cite:hover) {
+    text-decoration: underline;
+  }
+  .rag-byok {
+    margin: 12px 0;
+    border: 1px solid var(--border-muted);
+    border-radius: 6px;
+    padding: 8px 12px;
+  }
+  .rag-byok summary {
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--fg-muted);
+  }
+  .rag-byok-grid {
+    display: grid;
+    gap: 10px;
+    margin-top: 10px;
+  }
+  .rag-field {
+    display: grid;
+    gap: 4px;
+    font-size: 13px;
+  }
+  .rag-byok-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  #rag-results {
+    list-style: none;
+    padding: 0;
+    margin: 16px 0 0;
+    display: grid;
+    border: 1px solid var(--border-default);
+    border-radius: 6px;
+    background: var(--canvas-default);
+    overflow: hidden;
+  }
+  #rag-results:empty {
+    display: none;
+    border: 0;
+  }
+  #rag-results :global(li) {
+    padding: 8px 12px;
+    border-top: 1px solid var(--border-muted);
+    transition: background 120ms ease;
+  }
+  #rag-results :global(li:first-child) {
+    border-top: 0;
+  }
+  #rag-results :global(li:hover) {
+    background: var(--canvas-subtle);
+  }
+  #rag-results :global(.rag-hit-head) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 8px;
+  }
+  #rag-results :global(a) {
+    color: var(--fg-default);
+    font-weight: 500;
+  }
+  #rag-results :global(a:hover) {
+    color: var(--accent-fg);
+  }
+  #rag-results :global(.rag-hit-source) {
+    color: var(--fg-muted);
+    font-size: 12px;
+  }
+  #rag-results :global(.rag-hit-snippet) {
+    margin: 4px 0 0;
+    color: var(--fg-muted);
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  @media (max-width: 64rem) and (pointer: coarse), (max-width: 64rem) and (hover: none) {
+    #rag-input,
+    #rag-series,
+    .rag-field input {
+      min-width: 0;
+      max-width: 100%;
+      min-height: 44px;
+      font-size: max(16px, var(--browse-body));
+      line-height: 1.5;
+    }
+    #rag-input {
+      flex: 1 1 min(100%, 14rem);
+    }
+    #rag-series {
+      flex: 1 1 8rem;
+    }
+    .rag-spoiler-row,
+    .rag-remember-row,
+    #rag-status {
+      font-size: var(--browse-label);
+      line-height: 1.5;
+    }
+    .rag-spoiler-row input,
+    .rag-remember-row input {
+      width: 20px;
+      height: 20px;
+    }
+  }
+</style>

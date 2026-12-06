@@ -41,12 +41,28 @@
 
 Worker 把 SQLite 的同步读请求交给分块读取器。相同块可从缓存复用，坏块会尝试备用 CDN。所有源忽略 Range 时，预算内改用整库重试同一查询，超限则向读者显示错误。Worker 无法启动时，页面也可以走整库路径。两字 `LIKE` 可能扫过许多数据页，实际流量取决于查询。 [只读 VFS](../../packages/core/src/db/vfs.js) · [Worker 会话](../../packages/search/src/worker.js) · [回归测试](../../packages/search/test/range-vfs.test.js)
 
+## 纯静态剧情 RAG（`@gallery/core/rag` 与 `@gallery/search/rag`，`features.rag`）
+
+`features.rag` 默认关闭；关闭时 `/search/` 页面与前端构建产物完全不含工作台 DOM 与脚本（`pagehaven:rag-page` 别名指向 [空实现](../../packages/search/src/rag/noop.js)）。启用后复用 `/search/#rag` 单路由标签页，并在切换到 `#rag` 时才动态 `import('pagehaven:rag-page')` 挂载 [RAG 工作台组件](../../packages/site/src/components/RagWorkbench.astro) 与 [工作台控制器](../../packages/search/src/rag/mount-rag.js)：
+
+- **P0 词法滑窗剧情检索**：[词法剧情检索](../../packages/search/src/rag/retrieve-lexical.js) 基于 [查询词拆分](../../packages/core/src/rag/chunker.js)（`extractQueryTerms`）从既有 `gallery.sqlite` 命中台词，按同话页窗聚合高分片段并用 `hydrateWindowFromDb` 回填有序上下文，链接指向对应首个命中气泡 `/<series>/<issue>/<chapter>/#p<n>b<i>`。
+- **本地防剧透白名单**：[防剧透模块](../../packages/search/src/rag/spoiler.js)（`buildSpoilerAllowlist`）读取浏览器既有的 `gallery:progress:<chapterKey>` 键并核对 URL 后，按作品章节顺序放行已读话，不修改或迁移既有存储结构。
+- **零成本复制 Prompt 与安全 BYOK 问答**：[提示词构造器](../../packages/search/src/rag/prompt.js)（`buildRagPrompt`）生成带 `[1]` 编号与出处的提问包，供零成本复制到外部 AI 工具（剪贴板受限时展开只读文本框）。[BYOK 客户端](../../packages/search/src/rag/byok.js) 支持浏览器直连 OpenAI-Compatible 流式 SSE（仅限 HTTPS 与本机环回地址），默认保存在 `sessionStorage`、显式勾选才存入 `localStorage`（`pagehaven:rag-byok`，绝不进入书架 `pagehaven-reading-backup`）；`renderCitedAnswer` 全程使用文本节点与站内气泡路径正则创建引用链接，禁止 `innerHTML`。
+
+## 混合语义向量索引（PHRG v1，`features.semantic_search`）
+
+启用 `features.semantic_search` 后，构建链会在建库后运行 [build-rag.mjs](../../scripts/build-rag.mjs) 与 [rag-embed.mjs](../../scripts/lib/rag-embed.mjs)：
+
+- **零原生 ML 依赖与多提供方**：构建与浏览器共用的 `@gallery/core/rag` 只用 Web 标准 API。支持 `local-hash`（零下载字符 n-gram）、自建 `openai-compatible` 端点与自托管 `onnx-cdn`（`WordPieceTokenizer` + ONNX Runtime），并通过内容指纹缓存（`rag-cache.json`）复用未改动片段的向量。
+- **PHRG v1 二进制与 HTTP Range 读取**：[格式编解码](../../packages/core/src/rag/format.js) 写出 80 字节小端头部的 `out/rag/rag-<version>.bin`（低于 `ivf_threshold` 用 Flat-SQ8，达到阈值用球面 k-means `IVF-SQ8`）与 64 KiB 分块清单，写回 `manifest.rag` 并由 [publish-r2.mjs](../../scripts/publish-r2.mjs) 随发布上传、由 [check.mjs](../../scripts/check.mjs) 拦截其进入 `dist/`。浏览器端 [向量加载器](../../packages/search/src/rag/vector-load.js) 在 IVF 模式下优先经 `@gallery/core/chunkfetch` 按需请求头与命中簇分块（失败或不可 Range 时在预算内退回整份 SHA-256 校验），由 [查询向量器](../../packages/search/src/rag/onnx-embedder.js) 核对自托管资产 SHA-256 后存入 Cache Storage（`pagehaven-rag-models-v1`），最后经 [引擎调度](../../packages/search/src/rag/engine.js) 与 `fuseRrf` 完成 RRF 混合重排；向量链路异常时自动透明降级为 P0 词法检索。
+
 ## 验证钩子
 
 - SQLite 建库与对象路径测试：[db.test.js](../../packages/core/test/db.test.js)、[build-db.test.mjs](../../scripts/test/build-db.test.mjs)、[object-prefix.test.mjs](../../scripts/test/object-prefix.test.mjs)
 - 检索查询与空态回归：[search.test.js](../../packages/search/test/search.test.js)、[empty-state.test.js](../../packages/search/test/empty-state.test.js)、[search-page.test.js](../../packages/site/test/search-page.test.js)
 - 并行加载与资源回收：[search-resources.test.js](../../packages/search/test/search-resources.test.js)、[浏览器请求门闩回归](../../scripts/test/search-loading.test.mjs)
 - 分块 Range 与校验单测：[chunkfetch.test.js](../../packages/core/test/chunkfetch.test.js)
+- RAG 索引、安全渲染与浏览器验收：[core/rag.test.js](../../packages/core/test/rag.test.js)、[search/rag.test.js](../../packages/search/test/rag.test.js)、[build-rag.test.mjs](../../scripts/test/build-rag.test.mjs)、[rag-browser.test.mjs](../../scripts/test/rag-browser.test.mjs)
 
 ## 延伸阅读
 

@@ -38,6 +38,12 @@ export function dbFileNames(version) {
   return { db, chunks: `${db}.chunks.json` };
 }
 
+/** 与 build:rag 同一条命名规则：out/rag 里只该有这一对文件。 */
+export function ragFileNames(version) {
+  const rag = `rag-${version}.bin`;
+  return { rag, chunks: `${rag}.chunks.json` };
+}
+
 export function archiveFileName(version) {
   return `site-${version}.tar.zst`;
 }
@@ -83,6 +89,39 @@ export async function verifyDbArtifacts({ manifest, dbConfig, dbBytes, chunksByt
   if (typeof chunks.sha256 !== 'string' || chunks.sha256.toLowerCase() !== actual.sha256) reject('分块摘要的整份 SHA-256 与数据库不一致');
   if (!Array.isArray(chunks.chunks) || chunks.chunks.length !== actual.chunks.length
     || chunks.chunks.some((hash, index) => typeof hash !== 'string' || hash.toLowerCase() !== actual.chunks[index])) reject('数据库实际分块 SHA-256 与分块摘要不一致');
+}
+
+/** 发布使用这次校验的同一份向量字节，防止索引与分块清单不一致。 */
+export async function verifyRagArtifacts({ manifest, dbConfig, ragConfig, ragBytes, chunksBytes }) {
+  const reject = (problem) => {
+    const error = new Error(`发布完整性校验失败：${problem}`);
+    error.issues = [problem];
+    throw error;
+  };
+  const meta = manifest.rag;
+  if (!meta || meta.version !== manifest.version) reject('向量索引版本与 manifest 不一致');
+  if (!Number.isSafeInteger(meta.size) || meta.size <= 0 || meta.size !== ragBytes.byteLength) reject('向量索引实际长度与 manifest 不一致');
+  if (meta.chunkSize !== dbConfig.chunk_size) reject('向量索引分块大小与站点配置不一致');
+  if (ragConfig?.embedding && (meta.modelId !== ragConfig.embedding.model_id || meta.dim !== ragConfig.embedding.dim)) {
+    reject('向量索引模型标识或维度与站点配置不一致');
+  }
+  if (typeof meta.sha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(meta.sha256)) reject('manifest.rag.sha256 无效');
+  if (meta.chunksSha256 !== undefined && meta.chunksSha256 !== await sha256Hex(chunksBytes)) {
+    reject('向量分块清单实际 SHA-256 与 manifest.rag.chunksSha256 不一致');
+  }
+  let chunks;
+  try { chunks = JSON.parse(Buffer.from(chunksBytes).toString('utf8')); }
+  catch { reject('向量分块摘要不是有效 JSON'); }
+  if (!chunks || chunks.version !== CHUNK_MANIFEST_VERSION || chunks.totalBytes !== meta.size || chunks.chunkSize !== meta.chunkSize) {
+    reject('向量分块摘要的版本、长度或块大小与 manifest 不一致');
+  }
+  const actual = await computeChunkManifest(ragBytes, meta.chunkSize);
+  if (actual.sha256 !== meta.sha256.toLowerCase()) reject('向量索引实际 SHA-256 与 manifest.rag.sha256 不一致');
+  if (typeof chunks.sha256 !== 'string' || chunks.sha256.toLowerCase() !== actual.sha256) reject('向量分块摘要的整份 SHA-256 与索引不一致');
+  if (!Array.isArray(chunks.chunks) || chunks.chunks.length !== actual.chunks.length
+    || chunks.chunks.some((hash, index) => typeof hash !== 'string' || hash.toLowerCase() !== actual.chunks[index])) {
+    reject('向量索引实际分块 SHA-256 与分块摘要不一致');
+  }
 }
 
 /**
@@ -153,6 +192,33 @@ export function planUploads({ version, config, manifest, files }) {
   for (const have of dbFiles.keys()) {
     if (have !== names.db && have !== names.chunks) problems.push(`out/db 里有不属于本版本的文件 ${have}（out/db 只该有当前版本这一对；重新 build:db）`);
   }
+
+  let ragFiles = null;
+  let ragNames = null;
+  let ragKey = null;
+  let ragChunksKey = null;
+  if (manifest.rag) {
+    const ragPrefix = config.rag?.prefix ?? 'rag/';
+    ragNames = ragFileNames(version);
+    ragKey = ragPrefix + ragNames.rag;
+    ragChunksKey = ragPrefix + ragNames.chunks;
+    if (!isSafeObjectPrefix(ragPrefix) || !isSafeObjectKey(ragKey) || !isSafeObjectKey(ragChunksKey)) {
+      problems.push('rag.prefix 必须是以 / 结尾且没有空段或点段的 ASCII 相对对象前缀');
+    }
+    if (manifest.rag.key !== ragKey) problems.push(`manifest.rag.key 是 ${manifest.rag.key}，本次应为 ${ragKey}`);
+    if (manifest.rag.chunks !== ragChunksKey) problems.push(`manifest.rag.chunks 是 ${manifest.rag.chunks}，本次应为 ${ragChunksKey}`);
+    if (typeof files.ragSize === 'number' && typeof manifest.rag.size === 'number' && files.ragSize !== manifest.rag.size) {
+      problems.push(`manifest.json 记的向量索引大小是 ${manifest.rag.size} 字节，out/rag 里的 ${ragNames.rag} 实际 ${files.ragSize} 字节`);
+    }
+    ragFiles = new Map((files.rag ?? []).map((p) => [basename(p), p]));
+    for (const want of [ragNames.rag, ragNames.chunks]) {
+      if (!ragFiles.has(want)) problems.push(`out/rag 里没有 ${want}（先 pnpm run build:rag）`);
+    }
+    for (const have of ragFiles.keys()) {
+      if (have !== ragNames.rag && have !== ragNames.chunks) problems.push(`out/rag 里有不属于本版本的文件 ${have}（重新 build:rag）`);
+    }
+  }
+
   if (!Array.isArray(manifest.imageKeys)) problems.push('manifest.json 没有 imageKeys');
   if (problems.length) {
     const err = new Error(`上传计划无法成立（共 ${problems.length} 处）：\n  · ${problems.join('\n  · ')}`);
@@ -163,6 +229,10 @@ export function planUploads({ version, config, manifest, files }) {
   const uploads = [
     { kind: 'db', key: dbKey, path: dbFiles.get(names.db), contentType: CONTENT_TYPE_OCTET, cacheControl: CACHE_IMMUTABLE_YEAR, skipIfExists: true },
     { kind: 'chunks', key: chunksKey, path: dbFiles.get(names.chunks), contentType: CONTENT_TYPE_OCTET, cacheControl: CACHE_IMMUTABLE_YEAR, skipIfExists: true },
+    ...(manifest.rag && ragFiles ? [
+      { kind: 'rag', key: ragKey, path: ragFiles.get(ragNames.rag), contentType: CONTENT_TYPE_OCTET, cacheControl: CACHE_IMMUTABLE_YEAR, skipIfExists: true },
+      { kind: 'rag-chunks', key: ragChunksKey, path: ragFiles.get(ragNames.chunks), contentType: CONTENT_TYPE_OCTET, cacheControl: CACHE_IMMUTABLE_YEAR, skipIfExists: true },
+    ] : []),
     { kind: 'archive', key: ARCHIVE_PREFIX + archiveFileName(version), path: files.distArchive, contentType: CONTENT_TYPE_ARCHIVE, cacheControl: CACHE_IMMUTABLE_YEAR, skipIfExists: true },
   ];
 
