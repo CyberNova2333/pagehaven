@@ -6,13 +6,13 @@
 
 | 目录 / 文件 | 核心职责 | 说明与代表文件 |
 | --- | --- | --- |
-| `packages/core/` | Web 标准领域模型、归一化、SQLite 建库与分块校验 | `src/schema.js`、`src/normalize.js`、`src/labelplus.js`、`src/object-path.js`、`src/db/`、`src/chunkfetch/` |
-| `packages/platform/` | 配置校验、5 目标能力注册与托管规则生成 | `src/site-config.js`、`src/targets.js`、`src/deploy-name.js`、`src/generators/`、`generated/` |
-| `packages/search/` | 浏览器端检索库加载与台词查询接线 | `src/load.js`、`src/query.js`、`src/mount.js` |
-| `packages/site/` | Astro 7.4 静态漫画站、阅读器与本地书架 | `astro.config.mjs`、`src/layouts/Base.astro`、`src/pages/`、`src/lib/`、`public/` |
-| `scripts/` | 构建编排、校验检查、导入与多端发布脚本 | `build-*.mjs`、`check.mjs`、`check-data.mjs`、`demo.mjs`、`init-site.mjs`、`customize.mjs`、`ingest-*.mjs`、`publish-r2.mjs`、`deploy.mjs`、`release.mjs`、`purge.mjs`、`seo-push.mjs`、`docs-dev.mjs`、`ci/{git-signing,release-writeback}.mjs` |
-| `scripts/lib/` | 纯逻辑单测模块与 CI 策略校验 | `manifest.mjs`、`deploy-plan.mjs`、`deploy-budget.mjs`、`deploy-proof.mjs`、`deploy-ready.mjs`、`github-pages-publish.mjs`、`fetch-signal.mjs`、`redact.mjs`、`pipeline-policy.mjs`、`readme-links.mjs`、`static-output.mjs`、`pnpm-runner.mjs` |
-| `data/` | 漫画元数据、台词层与原始翻译/OCR 稿（模板默认空） | `meta/`、`text/`、`raw/labelplus/`、`raw/ocr/` |
+| `packages/core/` | Web 标准领域模型、归一化、SQLite 建库与分块校验 | `src/schema.js`、`src/normalize.js`、`src/labelplus.js`、`src/object-path.js`、`src/db/`、`src/chunkfetch/`、`src/rag/` |
+| `packages/platform/` | 配置校验、5 目标能力注册、托管规则生成与可选边缘壳 | `src/site-config.js`、`src/targets.js`、`src/deploy-name.js`、`src/generators/`、`src/workers/rag-worker.js`、`generated/` |
+| `packages/search/` | 浏览器端检索库加载、台词查询与可选剧情 RAG | `src/load.js`、`src/query.js`、`src/mount.js`、`src/rag/`（含 `edge.js`） |
+| `packages/site/` | Astro 7.4 静态漫画站、阅读器与本地书架 | `astro.config.mjs`、`src/layouts/Base.astro`、`src/components/RagWorkbench*.astro`、`src/pages/`、`src/lib/`、`public/` |
+| `scripts/` | 构建编排、校验检查、导入与多端发布脚本 | `build-*.mjs`（含 `build-rag.mjs`）、`check.mjs`、`check-data.mjs`、`demo.mjs`、`init-site.mjs`、`customize.mjs`、`ingest-*.mjs`（含 `ingest-annotations.mjs`）、`publish-r2.mjs`、`deploy.mjs`、`release.mjs`、`purge.mjs`、`seo-push.mjs`、`docs-dev.mjs`、`ci/{git-signing,release-writeback}.mjs` |
+| `scripts/lib/` | 纯逻辑单测模块与 CI 策略校验 | `manifest.mjs`、`rag-embed.mjs`、`annotations.mjs`、`deploy-plan.mjs`、`deploy-budget.mjs`、`deploy-proof.mjs`、`deploy-ready.mjs`、`github-pages-publish.mjs`、`fetch-signal.mjs`、`redact.mjs`、`pipeline-policy.mjs`、`readme-links.mjs`、`static-output.mjs`、`pnpm-runner.mjs` |
+| `data/` | 漫画元数据、台词层、画面标注与原始来源稿（模板默认空） | `meta/`、`text/`、`annotations/`、`raw/labelplus/`、`raw/ocr/`、`raw/annotations/` |
 | `docs/` | 仓库硬引用核心架构归档 | `docs/ARCHITECTURE.md`（由 `check.mjs` 与 `placeholder.mjs` 强引用，必须保留） |
 | `docs-site/` | 独立安装的双语 VitePress 文档站 | `.vitepress/config.mts`、`docs/`、`en/docs/`、`public/diagrams/` |
 | `repo-docs/` | 面向协作者与审计的 Standard 级工程源码指南 | `README.md`、`walkthroughs/one-real-run.md`、`code-map.md`、`modules/`、`glossary.md`、`references/`、`change-log.md` |

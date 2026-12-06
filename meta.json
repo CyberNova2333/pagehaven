@@ -32,7 +32,8 @@
     "manga-reader",
     "static-site",
     "sqlite-wasm",
-    "full-text-search"
+    "full-text-search",
+    "rag"
   ],
   "summary": {
     "zh": "纯静态部署的漫画书库与阅读器，支持单页、双页和长条阅读模式，并用 SQLite Wasm 在浏览器端直接搜索台词定位页码。",
@@ -42,11 +43,13 @@
     "zh": [
       "浏览器端 SQLite Wasm 检索可启用 HTTP Range 按需读取索引分块，输入台词即可跳转到对应章节和页码",
       "支持单页、双页和长条阅读，提供手机专用触控工具栏与缩放、本地书架、页码书签备注和 JSON 进度备份",
+      "可选纯静态剧情 RAG 工作台（默认关闭零增量），支持本机进度防剧透、Copy Prompt / BYOK 引文定位、PHRG v1 向量检索、人工校对画面标注及可选 Workers AI 边缘加速降级",
       "通过一份 site.config.yaml 配置文件即可构建部署到 GitHub Pages 或 Cloudflare Workers 等静态托管平台"
     ],
     "en": [
       "Client-side SQLite Wasm with optional HTTP Range requests for searching dialogue without a backend server",
       "Single, double, and vertical-scroll reading with dedicated mobile touch controls and zoom, local bookmarks, and JSON progress backup/restore",
+      "Opt-in pure-static Story RAG (default-off with zero static footprint) featuring local spoiler filtering, Copy Prompt / BYOK citations, PHRG v1 semantic vectors, reviewed visual annotations, and Workers AI fallback",
       "Single site.config.yaml configuration targeting GitHub Pages, Cloudflare Workers, and other static hosts"
     ]
   },
@@ -58,8 +61,8 @@
     "stage": "日常维护",
     "stageEn": "Maintained",
     "milestone": {
-      "zh": "静态构建、SQLite Wasm 台词检索与三套配色主题均已可用。",
-      "en": "Static builds, SQLite Wasm dialogue search, and color themes are complete."
+      "zh": "静态构建、SQLite Wasm 台词检索、三套配色主题与可选 P0–P3 剧情 RAG 链路均已可用。",
+      "en": "Static builds, SQLite Wasm dialogue search, color themes, and opt-in P0–P3 Story RAG are complete."
     }
   },
   "additionalTermsConsent": {

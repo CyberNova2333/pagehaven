@@ -57,10 +57,10 @@ The interactive diagram follows **LabelPlus or accepted OCR → chapter JSON and
 
 | Package | Runtime Boundary | Responsibilities |
 | --- | --- | --- |
-| `@gallery/core` | Pure Web-standard (no `node:*`) | Zod data models, `object-path`, LabelPlus parser, 5-step idempotent `normalizeText`, `buildGalleryDb` / `computeChunkManifest`, and standalone `chunkfetch` Range prober |
-| `@gallery/platform` | Build-time Node tooling | `site.config.yaml` schema, `DEPLOY_TARGETS` / `TARGET_CAPABILITIES`, `GENERATED_FILES` & `DEPLOY_CONFIG_FILES` (`wrangler.jsonc`, `esa.jsonc`) |
-| `@gallery/search` | Pure Web-standard (browser & tests) | `loadGalleryDb` (pinned build release + streaming cap + SHA-256), `prepareQuery` / `queryLines` (`MATCH` / `LIKE` / `#p<n>b<i>`), and `mountSearch` |
-| `@gallery/site` | Astro 7.4 + Vanilla JS | Home, series, issue, chapter reader, `/search/`, `/library/`, `404.html`, color-scheme sync, 100-item TOC pagination, binary-search scroll, optional Comimi, and 5 MiB backup |
+| `@gallery/core` | Pure Web-standard (no `node:*`) | Zod data models (including `ChapterAnnotationSchema`), `object-path`, LabelPlus parser, 5-step idempotent `normalizeText`, `buildGalleryDb` / `computeChunkManifest`, standalone `chunkfetch` Range prober, and `@gallery/core/rag` (story-window chunker, `PHRG v1` codec, SQ8/IVF, `embedLocalHash`, WordPiece, RRF) |
+| `@gallery/platform` | Build-time Node tooling (+ optional stateless Worker shell) | `site.config.yaml` schema, `DEPLOY_TARGETS` / `TARGET_CAPABILITIES`, `GENERATED_FILES` & `DEPLOY_CONFIG_FILES` (`wrangler.jsonc`, `esa.jsonc`), plus optional Web-standard `rag-worker.js` for Workers AI `/api/rag/{embed,answer}` acceleration |
+| `@gallery/search` | Pure Web-standard (browser & tests) | `loadGalleryDb` (pinned build release + streaming cap + SHA-256), `prepareQuery` / `queryLines` (`MATCH` / `LIKE` / `#p<n>b<i>`), `mountSearch`, and `@gallery/search/rag` (story-window search, spoiler gating, Copy Prompt/BYOK, `PHRG` Range loading, and `edge.js` session fallback) |
+| `@gallery/site` | Astro 7.4 + Vanilla JS | Home, series, issue, chapter reader, `/search/` (zero-footprint `pagehaven:rag-workbench` / `pagehaven:rag-page` Vite aliases), `/library/`, `404.html`, color-scheme sync, 100-item TOC pagination, binary-search scroll, optional Comimi, and 5 MiB backup |
 
 ## Search Engine Internals: Normalization & Hybrid Queries
 
@@ -83,3 +83,12 @@ Query dispatch in `packages/search/src/query.js`:
 - **On-Demand 100-Item TOC (`/index/<series>.json`)**: Chapter HTML embeds only constant-size neighbor links; opening the full TOC lazily fetches the series JSON and paginates at 100 entries per group.
 - **Logarithmic Long-Strip Tracking**: Binary-searches live page offsets rather than linearly scanning all elements per scroll frame, dropping 1,000-page read cost from 900 checks to at most 10.
 - Enable `features.range_search` in `site.config.yaml` and rebuild to read verified SQLite blocks on demand in a dedicated worker. The default build uses a bounded whole-file download (30 MiB by default).
+
+## Opt-In Story RAG & Hybrid Semantic Search (P0–P3)
+
+Story RAG layers progressively over four phases controlled by default-`false` flags (`features.rag`, `features.semantic_search`, `features.rag_function`), emitting zero extra files into the default 49-file `dist/` when off:
+
+- **P0 Pure-Static Lexical Story Workbench (`features.rag`)**: Uses Vite aliases `pagehaven:rag-workbench` / `pagehaven:rag-page` to keep the workbench unbundled when disabled and lazy-loaded on tab switch under `/search/#rag`. Reuses `gallery.sqlite` for BM25/LIKE story windows, applies read-only `gallery:progress:*` spoiler filtering, offers zero-cost Copy Prompt formatting, and streams BYOK answers with DOM-only citation links jumping to `#p<n>b<i>`.
+- **P1 Binary Vector Index & Range RRF Fusion (`features.semantic_search`)**: `build:rag` emits an 80-byte-header `rag-<version>.bin` (`Flat-SQ8` or `IVF-SQ8`) plus `.chunks.json` for private R2 upload; browsers fetch headers and probed clusters via `@gallery/core/chunkfetch` HTTP Range (or bounded whole-file fallback), fuse scores via RRF, and degrade transparently to P0 lexical search if vectors are unavailable.
+- **Phase 2 Visual Scene Annotations (`data/annotations/`)**: `ingest:annotations` generates offline review drafts promoted via `--accept-reviewed`; `build:db` creates conditional `annotations` and `annotations_fts` (`trigram`) tables only when reviewed annotations exist, adding page-level `#p<n>` citations for wordless panels.
+- **Phase 3 Optional Workers AI Edge Shell (`features.rag_function`)**: Only when deploying to `workers` with `features.rag_function: true`, `wrangler.jsonc` injects a stateless `POST /api/rag/{embed,answer}` shell (`env.AI`) while retrieval and index reads stay in the browser. On `404`/`405`/`429`/`5xx` or network failure, the session automatically locks fallback to browser-local search and Copy Prompt / BYOK.

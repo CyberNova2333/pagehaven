@@ -101,7 +101,15 @@ export const apiSpecZh: ApiCatalogSpec = {
           location: 'config',
           type: 'boolean map',
           required: true,
-          description: 'platform_config、text_layer、comimi_reader、search_function 开关；关闭仅退回保守形态。',
+          description: '包含 range_search、search_function、platform_config、text_layer、comimi_reader、mobile_reader 及默认关闭的 rag、semantic_search、rag_function；关闭退回保守形态并保持零增量。',
+        },
+        {
+          name: 'rag.*',
+          location: 'config',
+          type: 'RagConfig object',
+          required: false,
+          defaultValue: 'prefix: rag/, window: 2/1, dim: 256',
+          description: '控制剧情滑窗切块（window_pages/window_stride/max_chunk_chars）、语义索引（embedding.provider/dim/ivf_*）与 Workers AI 可选路径/模型（function_api_path: /api/rag）。',
         },
       ],
       responses: [
@@ -856,6 +864,21 @@ export const apiSpecEn: ApiCatalogSpec = {
           required: true,
           defaultValue: '18000 / 20971520',
           description: 'Conservative global budget ceilings; never relaxed above 18,000 files or 20 MiB.',
+        },
+        {
+          name: 'features.*',
+          location: 'config',
+          type: 'boolean map',
+          required: true,
+          description: 'Includes range_search, search_function, platform_config, text_layer, comimi_reader, mobile_reader, plus default-false rag, semantic_search, and rag_function (zero static footprint when off).',
+        },
+        {
+          name: 'rag.*',
+          location: 'config',
+          type: 'RagConfig object',
+          required: false,
+          defaultValue: 'prefix: rag/, window: 2/1, dim: 256',
+          description: 'Configures story sliding windows (window_pages/window_stride/max_chunk_chars), semantic vectors (embedding.provider/dim/ivf_*), and optional Workers AI path/models (function_api_path: /api/rag).',
         },
       ],
       responses: [

@@ -29,6 +29,15 @@
 - **变化内容**：仓库移除示例实际作品，默认以空白通用模板发布（占位域名 `gallery.example.org`、`images.example.org`）；新增默认关闭的 `features.comimi_reader: false` 可选分页，同时保留标准阅读器、文字层及 `#p<n>b<i>` 深链作为无 JS、条漫与检索跳转的最终兜底路径。
 - **外观修订**：内置 `paper`、`ocean`、`plum` 主题统一调整为 Enterprise 品牌蓝（`#0c5cab` / `#0a4a8a`）与中性表面变体，`--shadow` 维持 `none` 零阴影风格，并接入本地打包的 `IBM Plex Sans` 字体与 Anime.js 轻量目录入场动效（遵循 `prefers-reduced-motion`）。
 
+### 5. 可选纯静态剧情 RAG、画面标注与边缘加速（P0–P3）
+
+- **变化内容**：新增三枚默认关闭的特征开关 `features.rag`、`features.semantic_search` 与 `features.rag_function`，保持默认 49 文件静态构建零增量，在开启时提供四层渐进能力：
+  1. **P0 纯静态词法剧情工作台**：Vite 别名按需加载 `/search/#rag`，复用 `gallery.sqlite` 做滑窗与本机进度防剧透，支持零成本 Copy Prompt 与 BYOK 流式引文定位；
+  2. **P1 二进制向量与 RRF 融合**：`build:rag` 生成 `PHRG v1` 80 字节头向量索引（`Flat-SQ8` / `IVF-SQ8`）与 `.chunks.json`，支持浏览器 HTTP Range 按簇检索，并将向量资产隔绝于 `dist/` 之外；
+  3. **Phase 2 画面理解标注**：新增 `data/annotations/` Schema、`ingest:annotations` 双阶段人工审核门禁与按需 `annotations` / `annotations_fts` 表（支持无台词分镜 `#p<n>` 引文），并在 `customize` 界面暴露 RAG 开关；
+  4. **Phase 3 可选 Workers AI 加速壳**：`features.rag_function` 仅在 Cloudflare Workers 注入无状态 `POST /api/rag/{embed,answer}`（绑定 `env.AI`），边缘受限或不可用时自动锁定回退浏览器。
+- **迁移影响**：完全向后兼容，无配置改动；开启 `features.semantic_search` 后按常规执行 `pnpm run build`（现含 `build:rag`）并在发布时通过 `publish:r2` 上传向量索引即可。
+
 ## 架构决策记录 (ADR) 摘要
 
 | 决策项 | 选定方案 | 放弃方案与理由 |
@@ -37,3 +46,4 @@
 | **检索归一化与简繁转换** | `NFKC → 去符号 → NFKC → opencc-js/t2cn → 小写` | 放弃先 OpenCC 后 NFKC 或全量双向词典：前者会漏转部首码位，后者体积高达 1.2 MB；未分配码位 `Cn` 透传以跨端一致 |
 | **阅读器目录规模** | 静态 HTML 仅嵌常量邻近目录，完整目录懒加载 `/index/<series>.json` 并按 100 话分页 + 二分定位页顶 | 放弃全量内联上万话目录或滚动全表扫描：前者使每话 HTML 体积爆炸，后者在千页长条中造成线性 DOM 布局抖动 |
 | **文档站独立隔离** | `docs-site/` 独立 `package.json` + 锁定 VitePress 2 alpha + 手动发布工作流 | 放弃并入根工作区或 push 自动发布：防止文档栈依赖污染业务安全审计与意外覆盖官网静态页面 |
+| **可选纯静态剧情 RAG 与零增量开关** | Vite 别名条件剥离、`PHRG v1` Range 向量 + 本地 SQLite 融合 + 可选无状态 Workers AI 壳降级 | 放弃默认打包大模型运行时、服务端向量库或平台保存用户 API 密钥：保住免费静态宿主上限、零后端基线与凭据安全 |

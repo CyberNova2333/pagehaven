@@ -6,13 +6,13 @@ Quick directory orientation, standalone VitePress dev workflow, CI checks, and c
 
 | Path | Role | Representative Files |
 | --- | --- | --- |
-| `packages/core/` | Web-standard schemas, normalization, SQLite Wasm builder & chunkfetch | `src/schema.js`, `src/normalize.js`, `src/labelplus.js`, `src/object-path.js`, `src/db/`, `src/chunkfetch/` |
-| `packages/platform/` | Config validation, 5-target registry & hosting file generators | `src/site-config.js`, `src/targets.js`, `src/deploy-name.js`, `src/generators/`, `generated/` |
-| `packages/search/` | Browser SQLite loader, query planner & `/search/` DOM binding | `src/load.js`, `src/query.js`, `src/mount.js` |
-| `packages/site/` | Astro 7.4 static comic gallery, progressive reader & local shelf | `astro.config.mjs`, `src/layouts/Base.astro`, `src/pages/`, `src/lib/`, `public/` |
-| `scripts/` | Build orchestration, validation, ingestion & multi-target deploy | `build-*.mjs`, `check.mjs`, `check-data.mjs`, `demo.mjs`, `init-site.mjs`, `customize.mjs`, `ingest-*.mjs`, `publish-r2.mjs`, `deploy.mjs`, `release.mjs`, `purge.mjs`, `seo-push.mjs`, `docs-dev.mjs`, `ci/{git-signing,release-writeback}.mjs` |
-| `scripts/lib/` | Unit-tested pure logic & CI pipeline policy checkers | `manifest.mjs`, `deploy-plan.mjs`, `deploy-budget.mjs`, `deploy-proof.mjs`, `deploy-ready.mjs`, `github-pages-publish.mjs`, `fetch-signal.mjs`, `redact.mjs`, `pipeline-policy.mjs`, `readme-links.mjs`, `static-output.mjs`, `pnpm-runner.mjs` |
-| `data/` | Metadata YAML, text JSON, and raw LabelPlus / OCR scripts | `meta/`, `text/`, `raw/labelplus/`, `raw/ocr/` |
+| `packages/core/` | Web-standard schemas, normalization, SQLite Wasm builder & chunkfetch | `src/schema.js`, `src/normalize.js`, `src/labelplus.js`, `src/object-path.js`, `src/db/`, `src/chunkfetch/`, `src/rag/` |
+| `packages/platform/` | Config validation, 5-target registry, hosting generators & optional edge shell | `src/site-config.js`, `src/targets.js`, `src/deploy-name.js`, `src/generators/`, `src/workers/rag-worker.js`, `generated/` |
+| `packages/search/` | Browser SQLite loader, query planner, `/search/` DOM binding & opt-in Story RAG | `src/load.js`, `src/query.js`, `src/mount.js`, `src/rag/` (incl. `edge.js`) |
+| `packages/site/` | Astro 7.4 static comic gallery, progressive reader & local shelf | `astro.config.mjs`, `src/layouts/Base.astro`, `src/components/RagWorkbench*.astro`, `src/pages/`, `src/lib/`, `public/` |
+| `scripts/` | Build orchestration, validation, ingestion & multi-target deploy | `build-*.mjs` (incl. `build-rag.mjs`), `check.mjs`, `check-data.mjs`, `demo.mjs`, `init-site.mjs`, `customize.mjs`, `ingest-*.mjs` (incl. `ingest-annotations.mjs`), `publish-r2.mjs`, `deploy.mjs`, `release.mjs`, `purge.mjs`, `seo-push.mjs`, `docs-dev.mjs`, `ci/{git-signing,release-writeback}.mjs` |
+| `scripts/lib/` | Unit-tested pure logic & CI pipeline policy checkers | `manifest.mjs`, `rag-embed.mjs`, `annotations.mjs`, `deploy-plan.mjs`, `deploy-budget.mjs`, `deploy-proof.mjs`, `deploy-ready.mjs`, `github-pages-publish.mjs`, `fetch-signal.mjs`, `redact.mjs`, `pipeline-policy.mjs`, `readme-links.mjs`, `static-output.mjs`, `pnpm-runner.mjs` |
+| `data/` | Metadata YAML, text/annotation JSON, and raw source scripts | `meta/`, `text/`, `annotations/`, `raw/labelplus/`, `raw/ocr/`, `raw/annotations/` |
 | `docs/` | Hard-referenced architecture archive | `docs/ARCHITECTURE.md` (referenced directly by `check.mjs` & `placeholder.mjs` — always retained) |
 | `docs-site/` | Standalone bilingual VitePress documentation site | `.vitepress/config.mts`, `docs/`, `en/docs/`, `public/diagrams/` |
 | `repo-docs/` | Standard-mode contributor engineering docs | `README.md`, `walkthroughs/one-real-run.md`, `code-map.md`, `modules/`, `glossary.md`, `references/`, `change-log.md` |

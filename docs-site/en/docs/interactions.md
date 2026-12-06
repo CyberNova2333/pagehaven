@@ -19,6 +19,7 @@ On `/search/`, title, author and tag filters use the catalog index. Dialogue sea
 - If `chapters === 0` or `withText === 0 || boxes === 0`, renders an empty-state message with zero DB downloads;
 - If folded, lowercased input has fewer than two Unicode code points, the form shows a local hint.
 - The first valid query loads the SQLite runtime and OpenCC dictionary, then searches the version pinned by `config.db.release`. Whole-file downloads verify the database digest. Range reads verify the chunk manifest and each block SQLite reads.
+- When `features.rag` is `true`, `/search/#rag` dynamically loads the workbench module only when switching to the Story RAG tab (enabled for both dialogue-bearing catalogs and `annotatedPages`-only visual archives), adding zero initial-load payload to plain dialogue search.
 
 ### Mobile Controls and the Shared Reading Core
 

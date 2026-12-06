@@ -33,13 +33,14 @@ features:
 ::: info 能做到什么程度（已实现能力）
 - **零后端纯静态托管与多端发布**：一套 `site.config.yaml` 单一配置源驱动 Astro 7.4 生成每话单 HTML，统一适配 EdgeOne、阿里云 ESA Pages（≤ 1,999 业务文件）、GitHub Pages 与 Cloudflare Workers，并通过 R2 私有上传 + 随机部署证明 + `If-Match` 原子切换 `manifest.json`。
 - **浏览器端全文检索与渐进阅读**：`normalizeText`（5 步幂等 NFKC + 去标点 + OpenCC 繁转简 + 小写）配合 `FTS5 trigram` / `LIKE` 精确跳转到 `#p<n>b<i>` 台词气泡；阅读器支持单页、条漫（对数二分定位）、双页、100 话分片目录与可选 Comimi 增强分页。
+- **可选纯静态剧情 RAG 与语义检索（默认关闭）**：开启 `features.rag` / `features.semantic_search` / `features.rag_function` 后，`/search/#rag` 提供本机阅读进度防剧透、零成本复制提问包、BYOK 流式问答与 `#p<n>b<i>`/`#p<n>` 跳转、`PHRG v1` 向量分块、人工校对画面标注及可自动回退浏览器的 Workers AI 加速壳；关闭时 `dist/` 零增量。
 - **本地书架与 5 MiB 白名单迁移**：阅读进度、想看/在看/已读状态与 200 字页码笔记全存本地 `localStorage`，支持 `pagehaven-reading-backup` Schema 严格校验导出与恢复。
 :::
 
 ::: warning 明确不能做什么（非目标与硬限制）
 - **无用户系统与动态后台**：不提供账号注册登录、评论区、Web 后台在线传图或 SSR 常驻服务进程；个人书架与笔记仅保存在浏览器本地。
 - **检索库大小**。在 `site.config.yaml` 中开启 `features.range_search` 并完整重建后，搜索页会在专用 Worker 中按 HTTP Range 读取并校验所需分块。默认关闭，整库下载上限为 30 MiB。
-- **平台预算与人工审核底线**：ESA 部署硬上限 `2,000` 文件 / `1,024,000,000 B`；未经过 `--accept-reviewed` 确认的 `ingest:ocr` 草稿绝不自动进入正式检索库；禁止将 R2 / Cloudflare / ESA 凭据写入配置或前端代码。
+- **平台预算与人工审核底线**：ESA 部署硬上限 `2,000` 文件 / `1,024,000,000 B`；未经过 `--accept-reviewed` 确认的 `ingest:ocr` 与 `ingest:annotations` 草稿绝不自动进入正式索引；`.bin`/`.onnx`/`.vec`/`.rag` 禁入 `dist/`，不提供服务端向量库或平台托管大模型密钥；禁止将 R2 / Cloudflare / ESA 凭据写入配置或前端代码。
 :::
 
 ## 核心管线交互全景图

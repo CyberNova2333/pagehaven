@@ -11,7 +11,8 @@ Pagehaven 使用 `site.config.yaml` 作为唯一配置真相源（SSOT），通�
 | `images` | `hosts`、`prefix` | 1–2 个有效 CDN 主机；`prefix` 默认 `img/`（安全 ASCII 前缀） | 阅读器图片与前端检索库读取域名与路径前缀 |
 | `db` | `page_size`、`chunk_size`、`prefix`、`whole_download_max_bytes` | `page_size`: `4096`；`chunk_size`: `65536`；`prefix`: `db/`；上限 `31457280` | 控制 SQLite 页对齐、分块清单粒度及浏览器端整库下载保护上限 |
 | `search` | `request_chunk_size`、`min_match_length`、`api_path` | `4096`、`3`、`/api/search` | 页大小须与 `db.page_size` 一致。归一化后三字起走 FTS5，两字走 LIKE。函数路径为预留配置 |
-| `features` | `range_search`、`search_function`、`platform_config`、`text_layer`、`comimi_reader`、`mobile_reader` | 默认 `false`、`false`、`true`、`true`、`false`、`true` | 分块检索、预留函数检索、平台文件、文字层、增强分页和手机操作界面 |
+| `features` | `range_search`、`search_function`、`platform_config`、`text_layer`、`comimi_reader`、`mobile_reader`、`rag`、`semantic_search`、`rag_function` | 前者分别默认 `false`、`false`、`true`、`true`、`false`、`true`；三项 RAG 开关默认全为 `false` | 分块检索、预留函数检索、平台文件、文字层、增强分页、手机界面与可选剧情 RAG / 语义 / 边缘加速 |
+| `rag` | `prefix`、`window_pages`、`window_stride`、`max_chunk_chars`、`whole_download_max_bytes`、`function_api_path`、`function_embed_model`、`function_chat_model`、`embedding` | `rag/`、`2`、`1`、`1200`、`20971520`、`/api/rag`、`@cf/baai/bge-m3`、`@cf/meta/llama-3.1-8b-instruct-fast`、`local-hash`（`dim: 256`、`ivf_threshold: 2048`、`ivf_clusters: 64`、`ivf_nprobe: 8`） | 控制剧情滑窗（`window_stride <= window_pages`）、语义向量索引构建（`local-hash`/`openai-compatible`/`onnx-cdn` 及 SHA-256 资产校验）与可选 Workers AI 模型参数 |
 | `budgets` | `max_files`、`max_file_bytes` | 默认 `18000` 文件、`20971520` 字节（20 MiB） | 全站通用静态输出安全预算守卫 |
 | `headers` / `redirects` | HTTP 响应头映射与 301/302 跳转表 | 重定向源须为合法站内路径，目标严格限制在输出目录内 | 生成 `_headers`、`_redirects`、`edgeone.json` 与纯静态跳转 HTML |
 | `seo` | `indexnow_key` | `null` 或 `8–128` 位 `[A-Za-z0-9-]` | 非空时在 `dist/` 根目录写入 `<key>.txt` 并允许 `push:search` 推送新增 URL |
@@ -33,9 +34,12 @@ data/
 │   └── <series>/<issue>.yaml         # IssueSchema（刊期号 number、chapters 数组与每页宽高/webp 对象 key）
 ├── text/
 │   └── <series>/<issue>/<chapter>.json  # ChapterTextSchema（每页 boxes[]：x, y, w, h ∈ [0,1], text）
+├── annotations/
+│   └── <series>/<issue>/<chapter>.json  # 可选 ChapterAnnotationSchema（每页 scene/characters/summary/keywords，须 reviewed: true）
 └── raw/
     ├── labelplus/<series>/<issue>/<chapter>.txt   # LabelPlus 1,0 翻译原稿
-    └── ocr/<series>/<issue>/<chapter>.json        # 人工校对后的 OCR 来源稿
+    ├── ocr/<series>/<issue>/<chapter>.json        # 人工校对后的 OCR 来源稿
+    └── annotations/<series>/<issue>/<chapter>.json # 人工复核后的画面标注来源稿
 ```
 
 核心校验证规则（`packages/core/src/schema.js` & `object-path.js`）：
@@ -60,6 +64,12 @@ data/
 1. **生成草稿（默认）**：必须指定 `CHAPTERS`，产出待校对 JSON 与图文对照 HTML 到 `OUT_DIR`（**绝不写入 `data/text/`**）；
 2. **显式接受**：维护者手工校对后放入 `data/raw/ocr/...`，再次运行 `CHAPTERS=... pnpm run ingest:ocr -- --accept-reviewed` 才会校验并写入 `data/text/` 参与检索库构建。
 
+### 画面理解标注与人工门禁（`pnpm run ingest:annotations`）
+
+为无台词分镜与动作场面补充可检索场景描述，同样采用**默认离线草稿 + 人工核对导入**双阶段门禁：
+1. **生成待核对草稿（默认）**：按 `CHAPTERS` 输出 `reviewed: false` JSON 与自包含离线图文对照 HTML 到 `OUT_DIR/annotations-review/`，**绝不直接写入正式 `data/annotations/`**；可选 `--with-images`（校验 `.webp` 与 12 位摘要）及 `--vlm`（调用 OpenAI-Compatible Vision API 预填草稿）；
+2. **显式接受**：维护者审核后将 `reviewed: true` 稿件放入 `data/raw/annotations/<series>/<issue>/<chapter>.json`，运行 `pnpm run ingest:annotations -- --accept-reviewed`（可配 `CHAPTERS=...`）校验页码边界并写入 `data/annotations/`。仅当存在至少一条有效画面标注时，`build:db` 才会生成 `annotations` / `annotations_fts` 表。
+
 ## 4. 浏览器端检索与阅读器契约
 
 ### 检索页 DOM 与配置约定（`/search/`）
@@ -71,5 +81,6 @@ data/
 
 ### 深链定位与本地存储键约定
 
-- **页面与气泡深链**：`/<series>/<issue>/<chapter>/#p<n>` 跳转到第 `n` 页；`/<series>/<issue>/<chapter>/#p<n>b<i>` 打开阅读器文字层高亮提示第 `n` 页永久编号为 `i` 的气泡框（已退役编号只定位页码）；
+- **页面与气泡深链**：`/<series>/<issue>/<chapter>/#p<n>` 跳转到第 `n` 页（也是无台词分镜画面标注引文的默认落点）；`/<series>/<issue>/<chapter>/#p<n>b<i>` 打开阅读器文字层高亮提示第 `n` 页永久编号为 `i` 的气泡框（已退役编号只定位页码）；
 - **阅读备份**包含书架状态（`gallery:library:*`）、阅读进度（`gallery:progress:*`）、书签（`gallery:favorites:*`）与备注（`gallery:bookmark-note:*`，单条最多 200 字符）。含图内位置时导出 v2，其余沿用 v1。阅读模式与主题偏好由各设备保存。
+- **可选剧情 RAG 与 BYOK 存储边界**：开启 `features.rag` 后在 `/search/#rag` 启用工作台；前端只读本机 `gallery:progress:*` 执行防剧透过滤。客户端直连大模型的 BYOK 端点/模型/密钥独立保存在浏览器 `pagehaven:rag-byok`，**绝不写入** `pagehaven-reading-backup` JSON 导出文件或站点配置文件。

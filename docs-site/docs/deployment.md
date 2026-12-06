@@ -6,11 +6,11 @@ Pagehaven 把“业务站点静态输出”与“大体积媒体/检索库”彻
 
 | 模式 | 命令 | 适用阶段 | 默认输出/端口 |
 | --- | --- | --- | --- |
-| 本地样本站 | `pnpm run demo`（或 `pnpm run demo -- --range`） | 零 CDN 同源体验《潮汐手记》阅读、整库或 HTTP 206 按块检索 | `http://localhost:4321` |
-| 全量构建 | `pnpm run build` | 依次执行 `build:config` → `build:manifest` → `build:db` → `build:site` → `build:index` → `build:sitemap` | `dist/` 与 `out/` |
+| 本地样本站 | `pnpm run demo`（可加 `-- --range`、`-- --rag`、`-- --rag --rag-function`） | 零 CDN 同源体验《潮汐手记》阅读、HTTP 206 按块检索、剧情 RAG 与模拟边缘加速降级 | `http://localhost:4321` |
+| 全量构建 | `pnpm run build` | 依次执行 `build:config` → `build:manifest` → `build:db` → `build:rag` → `build:site` → `build:index` → `build:sitemap` | `dist/` 与 `out/` |
 | 夹具冒烟构建 | `DATA_DIR=packages/core/test/fixtures/data BUILD_WORK_DIR=/tmp/ph-smoke pnpm run build` | 在隔离工作目录中验证构建链路，不污染仓库共享生成物 | `$BUILD_WORK_DIR/{dist,out}` |
 | 静态构建预览 | `pnpm --filter @gallery/site run preview` | 验收最终静态 HTML、文字层、`404.html` 与检索页面 | `http://localhost:4321` |
-| 可视化配置工具 | `pnpm run customize` | 安全调整 `site.config.yaml` 中的外观、Logo 与功能开关（含 `range_search`） | `http://127.0.0.1:4318/#token=...` |
+| 可视化配置工具 | `pnpm run customize` | 安全调整 `site.config.yaml` 中的外观、Logo 与功能开关（含 `range_search`、`rag`、`semantic_search`） | `http://127.0.0.1:4318/#token=...` |
 | 应急清缓存 | `pnpm run purge -- [--prefix] [<url> …]` | 零 SDK 同时支持 EdgeOne `CreatePurgeTask` 与阿里云 ESA `PurgeCaches`（支持 `PURGE_DRY_RUN=1`） | 标准输出任务 ID |
 | 独立文档站开发 | `pnpm --dir docs-site install --frozen-lockfile && pnpm --dir docs-site run docs:dev` | 编辑文档站与观察双语搜索刷新 | `scripts/docs-dev.mjs` 固定开发端口（默认 `4173` 等以启动日志为准） |
 
@@ -23,7 +23,7 @@ Pagehaven 把“业务站点静态输出”与“大体积媒体/检索库”彻
 | `edgeone` | 不设总文件预算守卫 | 单文件随全站 20 MiB 守卫 | 支持（`-e preview`） | 公共 `edgeone.json`、`_headers`、`404.html` |
 | `esa` | 硬上限 `2,000`（预留 `1` 证明文件 → 业务 ≤ `1,999`） | 总大小 `1,024,000,000 B`（预留 `4,096 B` 证明） | 支持（staging DNS + TLS 校验） | `esa.jsonc` 控制模板不进 `dist/`，临时副本注入项目名后部署 |
 | `github` | 无额外文件数上限（全站 `18,000` 守卫） | 总大小 `1,000,000,000 B` | **不支持**（`preview` + `github`/`all` 拒绝） | 必含 `.nojekyll`、`404.html`、`index.html`；推向 `gh-pages` 分支 |
-| `workers` | `18,000`（预留 `1` 证明文件 → 业务 ≤ `17,999`） | 单文件随全站 20 MiB 守卫 | 支持（独立 `CLOUDFLARE_PREVIEW_WORKER_NAME`） | `wrangler.jsonc` 不进 `dist/`，Static Assets + `404-page`，零函数入口 |
+| `workers` | `18,000`（预留 `1` 证明文件 → 业务 ≤ `17,999`） | 单文件随全站 20 MiB 守卫 | 支持（独立 `CLOUDFLARE_PREVIEW_WORKER_NAME`） | `wrangler.jsonc` 不进 `dist/`；默认 Static Assets + `404-page` 零函数入口；仅当开启 `features.rag_function: true` 时注入 `main`、`ai: { binding: 'AI' }`、`vars` 与 `run_worker_first` 并在临时部署副本附带 `rag-worker.js`（其余目标零差异） |
 | `cloudflare` | `18,000` | 单文件 `20 MiB`（平台 25 MiB 下留余量） | 支持（`--branch preview`） | 传统 Pages 入口，不进入默认 `all` |
 
 > 关闭 `features.platform_config: false` 时，构建不再生成 `_headers`、`_redirects` 与 `edgeone.json`；站点依赖相对 URL 与标准 HTTP 语义保持纯静态可用。
@@ -32,7 +32,7 @@ Pagehaven 把“业务站点静态输出”与“大体积媒体/检索库”彻
 
 `.github/workflows/release.yml` 编排整套发布剧本，确保**站点 HTML 绑定构建时固定的 `gallery.searchDb` 版本**，绝不让旧页面查到新版本结构，也不在部分平台失败时移动线上共享指针：
 
-1. **`pnpm run publish:r2`**：校验安全对象路径后，把版本化检索库（`db/gallery-<version>.sqlite` + `.chunks.json`）、覆盖图与缺失图片上传到 R2 私有桶，并写出不可变版本清单 `manifest-<version>.json`；旧线上指针暂存为 `out/manifest-previous.json`。
+1. **`pnpm run publish:r2`**：校验安全对象路径后，把版本化检索库（`db/gallery-<version>.sqlite` + `.chunks.json`）、可选 RAG 向量索引（`rag/rag-<version>.bin` + `.chunks.json`，当 `manifest.rag` 非空时）、覆盖图与缺失图片上传到 R2 私有桶，并写出不可变版本清单 `manifest-<version>.json`；旧线上指针暂存为 `out/manifest-previous.json`。
 2. **`pnpm run release:prepare`**：记录当前线上 `manifest.json` 的 ETag 与构建指纹到 `out/release-state.json`（预览与仅上传模式不启用生产指针）。
 3. **`pnpm run deploy:<target>`**：Makers 使用冻结安装的官方 SDK 上传静态目录，并等待目标部署成功。Makers 预览需要项目已有生产部署。Cloudflare 和 ESA 使用 `wrangler@4` 和 `esa-cli@1.0.13`。其中 `workers` 与 `esa` 会复制临时上传副本并写入**随机部署证明文件**，随后从目标 HTTPS 根地址（ESA staging 使用指定控制台 IP 但保留 Host、SNI 与 TLS 证书校验）请求该随机文件，核对无误才写入成功回执。
 4. **`pnpm run release:activate`**：核对本次选定所有目标均已产出一模一样的版本与内容指纹回执后，使用 `If-Match: <etag>`（首次发布用 `If-None-Match: *`）原子切换 `manifest.json`。

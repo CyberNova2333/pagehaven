@@ -1053,3 +1053,14 @@ Synced through 1987cbdaad6dae6d3421822a1f846e959d5e0c89；本节对应随后提�
 验证：新增 [rag-worker.test.js](../packages/platform/test/rag-worker.test.js) 并扩充 [deployment-config.test.js](../packages/platform/test/deployment-config.test.js)、[site-config.test.js](../packages/platform/test/site-config.test.js)、[search/rag.test.js](../packages/search/test/rag.test.js)、[demo.test.mjs](../scripts/test/demo.test.mjs) 与 Playwright 端到端测试 [rag-browser.test.mjs](../scripts/test/rag-browser.test.mjs)；构建前与构建后 `pnpm run check`（11/11 节）均通过，全量 `pnpm test` 共 1,243 项全部通过、0 失败、0 跳过；默认 `pnpm run build` 维持 49 个静态文件且 `packages/platform/generated/` 无差异；官方源 `pnpm audit --audit-level=moderate --registry=https://registry.npmjs.org`（根与 `docs-site`）均为 0 漏洞；`ASSETS_LICENSES.md` 同步核对通过（待新增 0）。真实 Cloudflare Workers AI 线上部署仍待具备对应账户/凭据的预览环境验收。
 
 Synced through e544ecad5597f519ebafa29f4eafb2b78f6056f1；本节对应随后提交的 Phase 3 边缘推理加速壳实现。
+
+## 公开双语文档与项目元数据 RAG 能力同步（2026-12-06 Asia/Shanghai）
+
+在 Phase 3（[165db8763895abf5fa37973d5f47b58d93dc2218](https://github.com/CyberNova2333/pagehaven/commit/165db8763895abf5fa37973d5f47b58d93dc2218)）提交推送至 `github main` 后，同步面向用户的公开双语入口、官网文档站、接口配置说明与主页元数据：
+
+- **双语入口与项目元数据**：更新 [README.md](../README.md)、[README.en.md](../README.en.md) 与 [meta.json](../meta.json)，补充默认关闭的纯静态剧情 RAG（P0）、`PHRG v1` 混合语义检索（P1）、人工审核 `data/annotations/` 画面标注（Phase 2）与 Workers AI 边缘加速自动降级链路（Phase 3），并补齐 `pnpm run demo -- --rag` / `--rag-function`、`ingest:annotations`、`build:rag` 与 `"rag"` 标签及路线图里程碑（保持既有标题锚点与 JSON Schema 合规）。
+- **双语 VitePress 文档站与配置字典**：按 1:1 对应同步 `docs-site/{index,docs/{index,configuration,architecture,deployment,boundaries,walkthrough,interactions,code-map,faq,changelog}}.md` 与 `docs-site/en/...` 共 22 个页面，以及 [api-spec.ts](../docs-site/.vitepress/data/api-spec.ts) 中的 `features.*` / `rag.*` 参数说明（保持既有条目 `id`、默认主题与独立工作区隔离不变）。
+
+验证：最终编辑后先后执行 `meta.json` JSON 解析校验、`pnpm run check`（11/11 节）、`pnpm run test:docs`（3/3，含双语 MiniSearch 索引隔离与 API Reference Playwright 回归）、全量 `pnpm test`（1,243 通过 / 0 失败 / 0 跳过）、默认 `pnpm run build`（4 静态路由 / 49 文件且 `packages/platform/generated/` 零差异）、构建后 `pnpm run check`、官方源 `pnpm audit --audit-level=moderate --registry=https://registry.npmjs.org`（根与 `docs-site` 均 0 漏洞）、`python3 .github/scripts/sync_assets_licenses.py github --check`（待新增 0）及 `python3 tools/check-branch-hygiene.py`，全部退出 0。未自动提交/推送文档变更；本地样本与模拟测试不替代 R2/CDN 及 Workers AI 线上预览验收。
+
+Synced through 165db8763895abf5fa37973d5f47b58d93dc2218；本节描述该提交之后工作树内已验证待提交的公开文档与元数据同步。

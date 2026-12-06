@@ -7,7 +7,7 @@ Pagehaven enforces seven foundational engineering laws verified automatically by
 1. **Web-Standard APIs Only in Core, Search & Site**
    `packages/core/`, `packages/site/`, and `packages/search/` must use only Web-standard APIs (`crypto.subtle`, `Uint8Array`, `TextEncoder`, `fetch`, `URL`, Wasm) and never import `node:*` built-ins. Node-only filesystem/CLI tooling belongs strictly in `scripts/` and `packages/platform/`.
 2. **Pure-Static Baseline**
-   With `features.platform_config: false` (no `_headers`, `_redirects`, or `edgeone.json`), all series, chapters, text layers, shelves, backups, and SQLite Wasm search must remain 100% functional. Cloud functions are optional slots, never prerequisites.
+   With `features.platform_config: false` (no `_headers`, `_redirects`, or `edgeone.json`), all series, chapters, text layers, shelves, backups, and SQLite Wasm search must remain 100% functional. Even when enabling the Workers-only opt-in `features.rag_function` acceleration shell, core retrieval and vector reading remain strictly browser-side, falling back transparently to static execution plus Copy Prompt / BYOK when disabled or deployed to GitHub Pages, ESA, or EdgeOne.
 3. **Strict R2 Privacy & Read/Write Split**
    Cloudflare R2 remains strictly private. Write keys (`R2_*`) exist only in CI secrets; browsers read WebP pages and `.sqlite` files solely via `images.hosts` (1–2 CDN domains backed by S3v4 private origin access).
 4. **Aligned SQLite Page & Chunk Sizes**
@@ -36,4 +36,10 @@ Pagehaven enforces seven foundational engineering laws verified automatically by
 
 - `/library/` and `preview` builds emit `<meta name="robots" content="noindex" />` without canonical tags.
 - Fonts (`IBM Plex Sans`) and licenses are bundled locally in `packages/site/public/` — zero third-party font beacons or analytics.
+
+### Opt-In Story RAG & Workers AI Shell Boundaries
+
+- **Static Asset & Weight Isolation**: `scripts/check.mjs` blocks `.bin`, `.onnx`, `.vec`, and `.rag` assets from entering `dist/`; self-hosted `onnx-cdn` runtime/model keys must stay inside `rag.prefix` and pass lowercase 64-hex SHA-256 verification.
+- **BYOK Isolation & DOM Safety**: Client-side BYOK credentials live strictly in local `pagehaven:rag-byok` and never appear in `pagehaven-reading-backup` exports or site configs; streamed answers render citations via pure text/anchor DOM nodes (`innerHTML` forbidden) with validated local `#p<n>b<i>` / `#p<n>` paths.
+- **Review Gate & Edge Guardrails**: `data/annotations/` only admits `reviewed === true` payloads promoted via `ingest:annotations -- --accept-reviewed`; `rag-worker.js` enforces same-origin `POST` requests (`<= 16 KiB`), per-IP sliding-window rate limits, server-pinned system prompts, and output embedding dimensions while handing control cleanly back to the browser on any failure.
 - Enable `features.range_search` in `site.config.yaml` and rebuild to read verified SQLite blocks on demand in a dedicated worker. The default build uses a bounded whole-file download (30 MiB by default).

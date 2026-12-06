@@ -6,11 +6,11 @@ Pagehaven decouples static site hosting from large binary storage: **one shared 
 
 | Mode | Command | Purpose | Output / Port |
 | --- | --- | --- | --- |
-| Local sample demo | `pnpm run demo` (or `pnpm run demo -- --range`) | Serves the sample manga, reader, and SQLite (whole or HTTP 206 Range) locally without a CDN | `http://localhost:4321` |
-| Full pipeline build | `pnpm run build` | Runs `build:config` → `build:manifest` → `build:db` → `build:site` → `build:index` → `build:sitemap` | `dist/` & `out/` |
+| Local sample demo | `pnpm run demo` (supports `-- --range`, `-- --rag`, `-- --rag --rag-function`) | Serves sample manga, reader, HTTP 206 Range search, Story RAG, and simulated edge fallback locally without a CDN | `http://localhost:4321` |
+| Full pipeline build | `pnpm run build` | Runs `build:config` → `build:manifest` → `build:db` → `build:rag` → `build:site` → `build:index` → `build:sitemap` | `dist/` & `out/` |
 | Fixture dry build | `DATA_DIR=packages/core/test/fixtures/data BUILD_WORK_DIR=/tmp/ph-smoke pnpm run build` | Tests complete pipeline in an isolated work directory without touching repo generated files | `$BUILD_WORK_DIR/{dist,out}` |
 | Static Astro preview | `pnpm --filter @gallery/site run preview` | Verifies static HTML chapters, text overlays, search, and `404.html` | `http://localhost:4321` |
-| Local config UI | `pnpm run customize` | Edits `site.config.yaml` appearance and feature flags (including `range_search`) with YAML backups | `http://127.0.0.1:4318/#token=...` |
+| Local config UI | `pnpm run customize` | Edits `site.config.yaml` appearance and feature flags (including `range_search`, `rag`, `semantic_search`) with YAML backups | `http://127.0.0.1:4318/#token=...` |
 | Emergency cache purge | `pnpm run purge -- [--prefix] [<url> …]` | Zero-SDK EdgeOne `CreatePurgeTask` & Aliyun ESA `PurgeCaches` purge (`PURGE_DRY_RUN=1` supported) | Task IDs on stdout |
 | Standalone docs dev | `pnpm --dir docs-site install --frozen-lockfile && pnpm --dir docs-site run docs:dev` | Live-edits `docs-site/` with cache-busted bilingual search reload | Managed dev port (`scripts/docs-dev.mjs`) |
 
@@ -23,14 +23,14 @@ Pagehaven decouples static site hosting from large binary storage: **one shared 
 | `edgeone` | No extra target file cap | 20 MiB per-file guard | Supported (`-e preview`) | Public `edgeone.json`, `_headers`, `404.html` |
 | `esa` | Hard cap `2,000` (`1` proof file → **1,999 app files**) | `1,024,000,000 B` (`4,096 B` proof reserve) | Supported (staging DNS + TLS verification) | `esa.jsonc` excluded from `dist/`; project name injected in staging copy |
 | `github` | No extra target cap (`18,000` global guard) | `1,000,000,000 B` total | **Unsupported** (`preview` rejects `github`/`all`) | Requires `.nojekyll`, `404.html`, `index.html`; pushes `gh-pages` |
-| `workers` | `18,000` (`1` proof file → **17,999 app files**) | 20 MiB per-file guard | Supported (`CLOUDFLARE_PREVIEW_WORKER_NAME`) | `wrangler.jsonc` excluded from `dist/`; Static Assets only |
+| `workers` | `18,000` (`1` proof file → **17,999 app files**) | 20 MiB per-file guard | Supported (`CLOUDFLARE_PREVIEW_WORKER_NAME`) | `wrangler.jsonc` excluded from `dist/`; Static Assets only by default; enabling `features.rag_function: true` emits `main`, `ai: { binding: 'AI' }`, `vars`, and `run_worker_first` and copies `rag-worker.js` into temp deploy dir only (all other targets unchanged) |
 | `cloudflare` | `18,000` | `20 MiB` per file | Supported (`--branch preview`) | Legacy Pages entry (excluded from `all`) |
 
 > When `features.platform_config: false`, `_headers`, `_redirects`, and `edgeone.json` are omitted and the site operates purely via relative URLs and static HTML.
 
 ## Immutable R2 & Three-Phase Release Flow
 
-1. **`pnpm run publish:r2`**: Validates safe object paths, uploads missing WebP images, versioned `db/gallery-<version>.sqlite` + `.chunks.json`, and immutable `manifest-<version>.json` to R2; archives previous pointer to `out/manifest-previous.json`.
+1. **`pnpm run publish:r2`**: Validates safe object paths, uploads missing WebP images, versioned `db/gallery-<version>.sqlite` + `.chunks.json`, optional RAG vectors (`rag/rag-<version>.bin` + `.chunks.json` when `manifest.rag` is set), and immutable `manifest-<version>.json` to R2; archives previous pointer to `out/manifest-previous.json`.
 2. **`pnpm run release:prepare`**: Saves current production `manifest.json` ETag and fingerprint into `out/release-state.json`.
 3. **`pnpm run deploy:<target>`**: Makers uses the lockfile-pinned SDK to upload the static directory and wait for the target deployment to succeed. Its preview environment requires an existing production deployment. Cloudflare and ESA use `wrangler@4` and `esa-cli@1.0.13`. Workers and ESA receive a temporary copy with a unique random deployment proof file, then `waitForDeployment` fetches and verifies that exact proof over HTTPS (ESA staging overrides DNS connection target while preserving Host, SNI, and TLS validation) before writing a receipt.
 4. **`pnpm run release:activate`**: Requires identical `(version, fingerprint)` receipts from every planned target, then atomically updates R2 `manifest.json` using `If-Match: <etag>` (or `If-None-Match: *` on initial release).

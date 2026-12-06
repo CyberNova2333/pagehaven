@@ -23,6 +23,7 @@
 - **浏览器端 SQLite Wasm 台词检索**：构建期按与查询完全一致的 `normalizeText` 管线（NFKC → 去标点 → OpenCC 繁转简 → 小写）生成 `FTS5 trigram` 数据库；≥3 字走 `MATCH`，2 字退化 `LIKE`，默认校验整库后本地查询，可开启 HTTP Range 按块检索。
 - **本地书架与可迁移备份**：作品收藏、阅读历史与页码备注（最多 200 字）纯浏览器存储，支持 5 MiB / 20,000 条记录上限的 `pagehaven-reading-backup` JSON 校验导入导出。
 - **多端便携与不可变发布**：同一份 `dist/` 兼容 EdgeOne、ESA、GitHub Pages、Workers 与 legacy Cloudflare Pages；图片（WebP）与检索库经 R2 私有桶 + CDN 域名分离读取，生产指针在全目标随机证明核对后条件切换。
+- **可选纯静态剧情 RAG 与语义检索**：`features.rag` / `features.semantic_search` / `features.rag_function` 默认关闭（关闭时 `dist/` 零增量）；开启后在 `/search/#rag` 提供阅读进度防剧透、零成本复制提问包、BYOK 流式问答与 `#p<n>b<i>`/`#p<n>` 跳转、`PHRG v1` 语义索引、人工校对画面标注 `data/annotations/`，以及可自动退回浏览器的 Workers AI 边缘推理壳。
 
 ## 能力定位与明确不能做什么
 
@@ -30,6 +31,7 @@
 | --- | --- | --- |
 | 归档与阅读 | Astro 每话单 HTML，无 JS 可读图文；单页/条漫/双页、独立手机操作、`#p<n>b<i>` 跳转与可选 Comimi 分页 | **不做**账号登录、评论系统、SSR 服务器或在线传图管理后台 |
 | 台词检索与分块 | `normalizeText` + SQLite Wasm（≥3 字 `MATCH` / 2 字 `LIKE`）；Worker 可按需取块并校验 SHA-256 | 归一化 `<2` 字拒绝查询；整库下载限 `30 MiB`；`features.range_search` 默认关闭；未校对 OCR 不自动进索引 |
+| 剧情 RAG 与语义检索 | 词法剧情滑窗 + 本机进度防剧透 + 复制提问包 / BYOK；可选 `PHRG v1` Range 向量、`data/annotations/` 与 Workers AI 加速降级 | 默认全关闭且检索始终留浏览器端；**无**服务端向量库或平台托管 LLM 密钥；未过 `--accept-reviewed` 的标注草稿不入库；`.bin`/`.onnx`/`.vec`/`.rag` 禁入 `dist/` |
 | 书架与备份迁移 | `localStorage` 持久化进度/书签/200 字笔记；`pagehaven-reading-backup` JSON 白名单校验迁入迁出 | 单份备份硬限 `5 MiB` / `20,000` 条记录；**不做**云端跨设备账号同步 |
 | 托管预算与发布 | 四端同源构建；R2 上传 + 随机 HTTPS 证明核对 + `If-Match` 条件激活线上 `manifest.json` | ESA 硬上限 `2,000` 文件（业务 ≤ `1,999`）；`github`/`all` 拒收预览部署；`site.config.yaml` 禁止写凭据与示例域 |
 
@@ -52,7 +54,7 @@ pnpm install --frozen-lockfile
 pnpm run demo
 ```
 
-打开 `http://localhost:4321` 阅读两页短篇《潮汐手记》。在搜索页点「找作品」，输入别名「归航灯」可找到这部作品；搜索台词「灯塔」会定位到第一页的气泡。翻到第二页后回首页，点击「继续阅读」即可回到第二页。图片与 SQLite 都由本地端口提供；加 `-- --range`（`pnpm run demo -- --range`）可在本地直接体验 Worker + HTTP 206 按块检索。Codespaces 中运行 `pnpm run demo -- --host 0.0.0.0`，打开转发端口 4321 即可。
+打开 `http://localhost:4321` 阅读两页短篇《潮汐手记》。在搜索页点「找作品」，输入别名「归航灯」可找到这部作品；搜索台词「灯塔」会定位到第一页的气泡。翻到第二页后回首页，点击「继续阅读」即可回到第二页。图片与 SQLite 都由本地端口提供；加 `-- --range`（`pnpm run demo -- --range`）可在本地直接体验 Worker + HTTP 206 按块检索，加 `-- --rag`（或 `-- --rag --rag-function`）可本地体验剧情 RAG 问答、画面标注与边缘模拟降级。Codespaces 中运行 `pnpm run demo -- --host 0.0.0.0`，打开转发端口 4321 即可。
 
 用自己的 `data/` 构建站点时，运行 `pnpm run build`、`pnpm run check`，再用 `pnpm --filter @gallery/site run preview` 预览。
 
@@ -60,6 +62,7 @@ pnpm run demo
 | --- | --- | --- |
 | 初始化与可视化改色 | `pnpm run init` / `pnpm run customize`（`127.0.0.1:4318`） | [起步与上手](docs-site/docs/index.md) |
 | 导入 LabelPlus / OCR 台词稿 | `pnpm run ingest:labelplus` / `pnpm run ingest:ocr` | [配置与数据契约](docs-site/docs/configuration.md) |
+| 画面标注与可选 RAG 索引 | `pnpm run ingest:annotations` / `pnpm run build:rag` | [配置与数据契约](docs-site/docs/configuration.md) |
 | 四端静态部署与 R2 不可变发布 | `publish:r2` → `release:prepare` → `deploy:*` → `release:activate` | [多模式与多平台部署](docs-site/docs/deployment.md) |
 | 启动/构建独立 VitePress 文档站 | `pnpm --dir docs-site install --frozen-lockfile && pnpm --dir docs-site run docs:dev` | [源码地图与文档工作流](docs-site/docs/code-map.md) |
 | 交互式查阅 Schema / SDK / 发布 CLI | 查看 `site.config.yaml`、`@gallery/*` 契约与标准调用示例 | [API 与组件参考](docs-site/api-reference/index.md) |
@@ -68,6 +71,9 @@ pnpm run demo
 
 **没有后端服务器或边缘函数能完整使用吗？**
 可以。`features.platform_config: false` 时仍可运行全套浏览、阅读设置、书架/备份和浏览器端 SQLite Wasm 检索；`search.api_path` 仅预留接口槽位，非运行前提。
+
+**可选剧情 RAG 必须接入边缘函数或暴露大模型密钥吗？**
+不需要。`features.rag`、`features.semantic_search` 与 `features.rag_function` 默认全部关闭（开启前零静态体积增量）。开启后，词法滑窗、防剧透过滤、零成本复制提问包及客户端 BYOK 问答全部在纯静态站内完成；BYOK 密钥只存于本机 `pagehaven:rag-byok`（不进备份导出）。`features.rag_function` 仅作为 Cloudflare Workers 上的可选无状态加速壳，边缘不可用时自动退回浏览器执行。
 
 **为什么 R2 必须私有，必须额外经过 CDN 域名？**
 R2 写入凭据仅存于 CI 密钥中用于发布，所有公开 WebP 图片与检索库只通过 `images.hosts` CDN 域名（S3v4 私有回源）读取，避免暴露桶凭证并兼顾多 CDN 切换。

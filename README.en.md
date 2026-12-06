@@ -23,6 +23,7 @@ Pagehaven is a **pure-static comic archive, multi-mode reader, and browser-side 
 - **Browser-Side SQLite Wasm Search**: Indexes dialogue with a deterministic `normalizeText` pipeline (NFKC → punctuation/symbol strip → OpenCC `t->cn` → lowercase) into `FTS5 trigram` SQLite; runs `MATCH` for `>=3` chars and `LIKE` for `2` chars after SHA-256 verification within a `30 MiB` whole-download guard.
 - **Local Library & Validated JSON Backup**: Reading progress, shelf statuses, and 200-char page notes stay in browser `localStorage`, portable via schema-checked `pagehaven-reading-backup` JSON files (5 MiB / 20,000 records cap).
 - **Portable Multi-Target Immutable Releases**: A single `dist/` output targets EdgeOne, ESA, GitHub Pages, Workers, and legacy Cloudflare Pages, while WebP pages and SQLite artifacts are served from private Cloudflare R2 through CDN hosts with atomic pointer activation.
+- **Opt-In Pure-Static Story RAG & Semantic Search**: `features.rag`, `features.semantic_search`, and `features.rag_function` all default to `false` (zero extra `dist/` bytes when off). When enabled, `/search/#rag` adds spoiler-guarded story windows, zero-cost Copy Prompt, BYOK streaming answers with `#p<n>b<i>`/`#p<n>` citations, `PHRG v1` vector indexes, human-reviewed `data/annotations/`, and optional Workers AI acceleration with automatic browser fallback.
 
 ## Capabilities & Explicit Non-Goals
 
@@ -30,6 +31,7 @@ Pagehaven is a **pure-static comic archive, multi-mode reader, and browser-side 
 | --- | --- | --- |
 | Archive & Reader | One static HTML per chapter readable without JS; single/long-strip/double layouts, dedicated mobile controls, optional Comimi and `#p<n>b<i>` deep links | **No** user accounts, comments, SSR server runtimes, or online media upload portals |
 | Search & Chunking | Deterministic `normalizeText` + SQLite Wasm (`MATCH` >=3 / `LIKE` 2); optional verified HTTP Range reads in a worker | Rejects `<2`-char normalized queries; `30 MiB` whole-DB cap; opt in with `features.range_search`; raw OCR drafts excluded |
+| Story RAG & Semantic Search | Story-window lexical retrieval + local spoiler guard + Copy Prompt / BYOK; optional `PHRG v1` Range vectors, `data/annotations/`, and Workers AI fallback | Opt-in only (all flags default `false`) with retrieval always browser-side; **no** server vector DB or host-stored LLM keys; unreviewed annotations excluded; `.bin`/`.onnx`/`.vec`/`.rag` blocked from `dist/` |
 | Shelves & Backups | Browser-local progress, bookmarks, 200-char notes, and schema-checked `pagehaven-reading-backup` JSON migration | Enforces `5 MiB` / `20,000`-record backup ceiling; **no** cloud account sync |
 | Static Delivery | Portable single build; private R2 upload + randomized live HTTPS proofs + ETag `If-Match` `manifest.json` flip | ESA hard cap `2,000` files (`<=1,999` app files); rejects `preview` on `github`/`all`; refuses embedded secrets or placeholder domains |
 
@@ -52,7 +54,7 @@ pnpm install --frozen-lockfile
 pnpm run demo
 ```
 
-Open `http://localhost:4321` to read the two-page sample *潮汐手记*. Select **找作品** to search the catalog for its alias `归航灯`, or search dialogue for `灯塔` to jump to a speech bubble. Turn the page, return home and use the resume link to reopen page two. The preview serves the artwork and SQLite database on the same port; pass `-- --range` (`pnpm run demo -- --range`) to try Worker + HTTP 206 chunked search locally. In Codespaces, run `pnpm run demo -- --host 0.0.0.0` and open forwarded port 4321.
+Open `http://localhost:4321` to read the two-page sample *潮汐手记*. Select **找作品** to search the catalog for its alias `归航灯`, or search dialogue for `灯塔` to jump to a speech bubble. Turn the page, return home and use the resume link to reopen page two. The preview serves the artwork and SQLite database on the same port; pass `-- --range` (`pnpm run demo -- --range`) to try Worker + HTTP 206 chunked search locally, or `-- --rag` (`-- --rag --rag-function`) to preview story RAG, visual annotations, and simulated edge fallback. In Codespaces, run `pnpm run demo -- --host 0.0.0.0` and open forwarded port 4321.
 
 To preview your own `data/`, run `pnpm run build`, `pnpm run check`, then `pnpm --filter @gallery/site run preview`.
 
@@ -60,6 +62,7 @@ To preview your own `data/`, run `pnpm run build`, `pnpm run check`, then `pnpm 
 | --- | --- | --- |
 | Initialize & customize appearance | `pnpm run init` / `pnpm run customize` (`127.0.0.1:4318`) | [Getting Started](docs-site/en/docs/index.md) |
 | Ingest LabelPlus / OCR transcripts | `pnpm run ingest:labelplus` / `pnpm run ingest:ocr` | [Configuration & Data Contracts](docs-site/en/docs/configuration.md) |
+| Visual annotations & opt-in RAG index | `pnpm run ingest:annotations` / `pnpm run build:rag` | [Configuration & Data Contracts](docs-site/en/docs/configuration.md) |
 | Multi-target static deploy & R2 release | `publish:r2` → `release:prepare` → `deploy:*` → `release:activate` | [Deployment Matrix](docs-site/en/docs/deployment.md) |
 | Run or build standalone VitePress docs | `pnpm --dir docs-site install --frozen-lockfile && pnpm --dir docs-site run docs:dev` | [Code Map & Docs Workflow](docs-site/en/docs/code-map.md) |
 | Interactive Schema, SDK & Release CLI Reference | Browse `site.config.yaml`, `@gallery/*` contracts, and runnable samples | [API & Component Reference](docs-site/en/api-reference/index.md) |
@@ -68,6 +71,9 @@ To preview your own `data/`, run `pnpm run build`, `pnpm run check`, then `pnpm 
 
 **Can Pagehaven run fully without backend or edge functions?**
 Yes. Even with `features.platform_config: false`, static chapter browsing, reader settings, shelves/backups, and browser-side SQLite Wasm search work completely client-side; `search.api_path` is only a reserved slot.
+
+**Does opt-in Story RAG require a backend server or platform-managed LLM API keys?**
+No. `features.rag`, `features.semantic_search`, and `features.rag_function` all default to `false` with zero extra `dist/` output. When enabled, story-window search, spoiler filtering, zero-cost Copy Prompt, and client-side BYOK streaming run purely on the static site with BYOK credentials kept in local `pagehaven:rag-byok` (excluded from backups). `features.rag_function` is an optional stateless Cloudflare Workers AI acceleration shell that falls back automatically to browser execution if unavailable.
 
 **Why keep Cloudflare R2 strictly private behind external CDN hosts?**
 R2 credentials reside solely in CI secrets for immutable publishing. Readers fetch WebP images and SQLite search databases exclusively through `images.hosts` CDN domains via SigV4 private origin access.

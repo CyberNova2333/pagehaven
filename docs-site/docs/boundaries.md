@@ -7,7 +7,7 @@ Pagehaven 的所有设计与代码审查都绕不开 `AGENTS.md` 与 `docs/ARCHI
 1. **核心与浏览器包严禁依赖 Node 内置模块**
    `packages/core/`、`packages/site/`（含客户端脚本与公共工具）与 `packages/search/` 必须只使用 **Web 标准 API**（如 `crypto.subtle`、`Uint8Array`、`TextEncoder`、`fetch`、`URL` 与 Wasm），不得导入 `node:fs`、`node:crypto`、`node:path` 等接口。`scripts/check.mjs` 会静态扫描并阻断违规导入。Node 文件系统与进程操作只能留在 `scripts/` 与 `packages/platform/` 构建工具中。
 2. **纯静态基线**
-   即使不生成平台文件（`features.platform_config: false`），全部内容浏览、多模阅读、文字层定位、书架与前端检索必须 100% 正常工作。`_headers`、`_redirects`、`edgeone.json`、`wrangler.jsonc`、`esa.jsonc` 只做静态路由、缓存与安全头增强，**禁止引入 Edge Functions 或 Workers 服务端路由作为访问前提**。
+   即使不生成平台文件（`features.platform_config: false`），全部内容浏览、多模阅读、文字层定位、书架与前端检索必须 100% 正常工作。`_headers`、`_redirects`、`edgeone.json`、`wrangler.jsonc`、`esa.jsonc` 只做静态路由、缓存与安全头增强；即使开启仅限 `workers` 的可选 `features.rag_function` 加速壳，核心检索与索引读取依然留在浏览器端，边缘关闭或部署至 GitHub Pages / ESA / EdgeOne 时自动回退到纯静态执行与 Copy Prompt / BYOK。
 3. **存储与读取严格分离（R2 私有）**
    Cloudflare R2 桶永远保持私有；写入凭据（`R2_*`）仅出现在 CI 发布的 `scripts/publish-r2.mjs` 与 `scripts/release.mjs` 中。浏览器端与静态 HTML 对图片和 SQLite 文件的读取一律通过 `images.hosts`（1–2 个公开 CDN 域名，经 S3v4 私有回源读 R2）。
 4. **SQLite 页大小与取块大小对齐**
@@ -39,6 +39,12 @@ Pagehaven 的所有设计与代码审查都绕不开 `AGENTS.md` 与 `docs/ARCHI
 
 - 个人书架 `/library/` 与所有 `preview` 构建自动注入 `<meta name="robots" content="noindex" />` 且不输出 `<link rel="canonical">`。
 - 站点不加载第三方字体服务、分析脚本或广告 SDK；本地随站打包 `IBM Plex Sans` 字体并在 `packages/site/public/licenses/` 随附第三方许可文件。
+
+### 可选剧情 RAG 与 Workers AI 加速壳边界
+
+- **静态产物与权重隔离**：`scripts/check.mjs` 禁止 `.bin`、`.onnx`、`.vec`、`.rag` 等向量或模型资产进入 `dist/`；`onnx-cdn` 运行时与模型权重必须落在 `rag.prefix` 下并校验 64 位小写 SHA-256。
+- **BYOK 凭据与 XSS 防护**：浏览器端 BYOK 配置仅存于本机 `pagehaven:rag-byok`，绝不进 `pagehaven-reading-backup` JSON 导出文件或站点配置文件；AI 回答引文渲染禁用 `innerHTML`，严格校验站内气泡路径后才构造可点击 DOM 链接。
+- **人工校对与边缘限流**：`data/annotations/` 仅接收 `reviewed === true` 且通过 `ingest:annotations -- --accept-reviewed` 的数据；`packages/platform/src/workers/rag-worker.js` 仅接受同源 `POST`（≤ 16 KiB）、执行单 IP 滑动窗口限流、使用服务端固定系统提示词（忽略客户端篡改的 `systemPrompt`）并校验返回向量维度，出错或限流时自动交还浏览器执行。
 
 ### 非目标与已知限制
 

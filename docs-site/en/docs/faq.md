@@ -78,3 +78,9 @@ This page covers build, validation, deployment-budget, and browser runtime failu
 - **Symptom**: With `features.comimi_reader: true`, enabling long-strip mode, toggling text overlays, or opening `#p<n>b<i>` search links switches back to the standard reader.
 - **Root Cause**: Intentional fallback guard in `packages/site/src/lib/enhanced-reader.js`: standard reader guarantees text-box coordinates, `#p<n>b<i>` highlighting, and long-strip scroll tracking.
 - **Resolution**: Expected behavior; enhanced pagination automatically resumes when returning to single/double-page reading with text overlay unchecked.
+
+### 10. Opt-in Story RAG or Workers AI edge requests fail or rate-limit
+
+- **Symptom**: `/search/#rag` receives `404`, `405`, `429`, or `5xx` from `/api/rag/{embed,answer}`, or cannot load `rag-*.bin`.
+- **Root Cause**: `features.rag_function` is disabled, the site is hosted on pure-static targets (GitHub Pages / ESA / EdgeOne), edge rate limits triggered, or semantic vectors / CORS Range headers are unavailable.
+- **Resolution**: Automatic and lossless. `packages/search/src/rag/edge.js` latches a session-level fallback to browser-local search (or P0 lexical windows if vectors are unavailable), and the panel guides readers directly to zero-cost Copy Prompt or client-side BYOK.
