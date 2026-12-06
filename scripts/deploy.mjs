@@ -15,7 +15,7 @@
 // Makers 先核对直传项目，再由冻结安装的 SDK 上传目录并等待成功终态。
 import { spawnSync } from 'node:child_process';
 import { resolvePnpmCommand } from './lib/pnpm-runner.mjs';
-import { readFile, mkdtemp, cp, rm, writeFile } from 'node:fs/promises';
+import { readFile, mkdtemp, cp, copyFile, rm, writeFile } from 'node:fs/promises';
 import { existsSync, constants } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, sep, dirname, resolve } from 'node:path';
@@ -189,8 +189,16 @@ try {
         throw new Error('复制期间构建标记变化，拒绝部署');
       }
       await writeFile(join(assets, deploymentProofFile(proof)), JSON.stringify(proof) + '\n', { flag: 'wx' });
+      const workerEntry = target === 'workers' && config.features.rag_function ? './rag-worker.js' : undefined;
+      if (workerEntry) {
+        await copyFile(join(ROOT, 'packages', 'platform', 'src', 'workers', 'rag-worker.js'), join(temp, 'rag-worker.js'));
+      }
       const render = target === 'workers' ? renderWorkersDeployConfig : renderEsaDeployConfig;
-      await writeFile(join(temp, plan.configFile), render(config, { directory: assets, name: plan.configName }), { mode: 0o600 });
+      await writeFile(
+        join(temp, plan.configFile),
+        render(config, { directory: assets, name: plan.configName, ...(workerEntry ? { main: workerEntry } : {}) }),
+        { mode: 0o600 },
+      );
     }
     const opts = { cwd: temp || ROOT, env: childEnv, ...(temp ? { encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 } : { stdio: 'inherit' }) };
     const r = spawnSync(runner.command, runner.args, opts);

@@ -55,6 +55,7 @@ Worker 把 SQLite 的同步读请求交给分块读取器。相同块可从缓�
 
 - **零原生 ML 依赖与多提供方**：构建与浏览器共用的 `@gallery/core/rag` 只用 Web 标准 API。支持 `local-hash`（零下载字符 n-gram）、自建 `openai-compatible` 端点与自托管 `onnx-cdn`（`WordPieceTokenizer` + ONNX Runtime），并通过内容指纹缓存（`rag-cache.json`）复用未改动片段的向量。
 - **PHRG v1 二进制与 HTTP Range 读取**：[格式编解码](../../packages/core/src/rag/format.js) 写出 80 字节小端头部的 `out/rag/rag-<version>.bin`（低于 `ivf_threshold` 用 Flat-SQ8，达到阈值用球面 k-means `IVF-SQ8`）与 64 KiB 分块清单，写回 `manifest.rag` 并由 [publish-r2.mjs](../../scripts/publish-r2.mjs) 随发布上传、由 [check.mjs](../../scripts/check.mjs) 拦截其进入 `dist/`。浏览器端 [向量加载器](../../packages/search/src/rag/vector-load.js) 在 IVF 模式下优先经 `@gallery/core/chunkfetch` 按需请求头与命中簇分块（失败或不可 Range 时在预算内退回整份 SHA-256 校验），由 [查询向量器](../../packages/search/src/rag/onnx-embedder.js) 核对自托管资产 SHA-256 后存入 Cache Storage（`pagehaven-rag-models-v1`），最后经 [引擎调度](../../packages/search/src/rag/engine.js) 与 `fuseRrf` 完成 RRF 混合重排；向量链路异常时自动透明降级为 P0 词法检索。
+- **Phase 3 可选 Workers AI 加速壳（`features.rag_function`）**：仅当部署目标为 Cloudflare Workers 且开启 `features.rag_function` 时，通过 [rag-worker.js](../../packages/platform/src/workers/rag-worker.js) 暴露无状态 `POST <function_api_path>/{embed,answer}`；[边缘推理客户端](../../packages/search/src/rag/edge.js) 与 [工作台控制器](../../packages/search/src/rag/mount-rag.js) 在未填写 BYOK 时优先走边缘向量与 SSE 回答，404/405/429/5xx 或断网时本会话自动锁定退回浏览器本地向量/词法检索、Copy Prompt 或 BYOK。
 
 ## 验证钩子
 
@@ -62,7 +63,7 @@ Worker 把 SQLite 的同步读请求交给分块读取器。相同块可从缓�
 - 检索查询与空态回归：[search.test.js](../../packages/search/test/search.test.js)、[empty-state.test.js](../../packages/search/test/empty-state.test.js)、[search-page.test.js](../../packages/site/test/search-page.test.js)
 - 并行加载与资源回收：[search-resources.test.js](../../packages/search/test/search-resources.test.js)、[浏览器请求门闩回归](../../scripts/test/search-loading.test.mjs)
 - 分块 Range 与校验单测：[chunkfetch.test.js](../../packages/core/test/chunkfetch.test.js)
-- RAG 索引、安全渲染与浏览器验收：[core/rag.test.js](../../packages/core/test/rag.test.js)、[core/annotations.test.js](../../packages/core/test/annotations.test.js)、[search/rag.test.js](../../packages/search/test/rag.test.js)、[build-rag.test.mjs](../../scripts/test/build-rag.test.mjs)、[rag-browser.test.mjs](../../scripts/test/rag-browser.test.mjs)
+- RAG 索引、安全渲染与浏览器验收：[core/rag.test.js](../../packages/core/test/rag.test.js)、[core/annotations.test.js](../../packages/core/test/annotations.test.js)、[rag-worker.test.js](../../packages/platform/test/rag-worker.test.js)、[search/rag.test.js](../../packages/search/test/rag.test.js)、[build-rag.test.mjs](../../scripts/test/build-rag.test.mjs)、[rag-browser.test.mjs](../../scripts/test/rag-browser.test.mjs)
 
 ## 延伸阅读
 

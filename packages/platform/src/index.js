@@ -11,6 +11,7 @@ export { renderCloudflareRedirects } from './generators/redirects.js';
 export { buildEdgeoneConfig, renderEdgeoneConfig, EDGEONE_MAX_HEADERS, EDGEONE_MAX_REDIRECTS } from './generators/edgeone.js';
 export { DEPLOY_TARGETS, DEFAULT_RELEASE_TARGETS, TARGET_CAPABILITIES } from './targets.js';
 export { renderWorkersDeployConfig, renderEsaDeployConfig } from './generators/deploy.js';
+export { createRagWorkerHandler } from './workers/rag-worker.js';
 export { isDeploymentName } from './deploy-name.js';
 
 /** 允许放进 dist 的平台响应配置。部署控制模板不得放进静态资源目录。 */

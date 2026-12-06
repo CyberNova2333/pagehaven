@@ -91,3 +91,34 @@ test('临时部署配置拒绝空目录、控制字符及无效项目名', () =>
   assert.throws(() => renderWorkersDeployConfig(config, { name: 'UpperCase' }), /项目标识/);
   assert.throws(() => renderWorkersDeployConfig(config, { name: 'x'.repeat(64) }), /项目标识/);
 });
+
+test('features.rag_function 开启时仅给 Workers 生成 AI 绑定与 run_worker_first，其他目标完全不变', async () => {
+  const offConfig = parse(source);
+  const baseline = await generateAll(offConfig);
+
+  const onRaw = structuredClone(source);
+  onRaw.features.rag_function = true;
+  onRaw.rag.function_api_path = '/api/custom-rag';
+  const onConfig = parse(onRaw);
+  const withFunc = await generateAll(onConfig);
+
+  for (const name of ['_headers', '_redirects', 'edgeone.json', 'esa.jsonc']) {
+    assert.equal(withFunc[name], baseline[name], `${name} 在开启 rag_function 后不应变化`);
+  }
+  const wrangler = JSON.parse(withFunc['wrangler.jsonc']);
+  assert.equal(wrangler.main, '../src/workers/rag-worker.js');
+  assert.deepEqual(wrangler.ai, { binding: 'AI' });
+  assert.deepEqual(wrangler.vars, {
+    RAG_API_PATH: '/api/custom-rag',
+    RAG_EMBED_MODEL: '@cf/baai/bge-m3',
+    RAG_CHAT_MODEL: '@cf/meta/llama-3.1-8b-instruct-fast',
+    RAG_EXPECTED_DIM: '256',
+  });
+  assert.deepEqual(wrangler.assets, {
+    directory: '../../../dist',
+    binding: 'ASSETS',
+    html_handling: 'auto-trailing-slash',
+    not_found_handling: '404-page',
+    run_worker_first: ['/api/custom-rag/*'],
+  });
+});

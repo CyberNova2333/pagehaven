@@ -24,6 +24,7 @@ function help(locale) {
 --platform-config <true|false>      平台配置文件
 --rag <true|false>                   剧情检索与问答工作台
 --semantic-search <true|false>       混合语义向量索引（需先构建索引）
+--rag-function <true|false>          可选 Workers AI 边缘推理壳（仅 Workers，默认关）
 --config <路径>                     配置文件；也支持 CONFIG_FILE
 --ui-lang <zh|en>                   初始化界面语言，默认中文
 --dry-run                          仅预览
@@ -42,6 +43,7 @@ function help(locale) {
 --platform-config <true|false>      Platform configuration files
 --rag <true|false>                   Story retrieval & RAG workspace
 --semantic-search <true|false>       Hybrid semantic vector index
+--rag-function <true|false>          Optional Workers AI edge inference shell (Workers only)
 --config <path>                     Configuration file; also accepts CONFIG_FILE
 --ui-lang <zh|en>                   Setup interface language, Chinese by default
 --dry-run                          Preview only

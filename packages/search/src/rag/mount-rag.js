@@ -12,6 +12,7 @@ import {
 } from './byok.js';
 import { buildSpoilerAllowlist, readOrderedChapterKeysBySeries } from './spoiler.js';
 import { queryRag } from './engine.js';
+import { streamEdgeAnswer } from './edge.js';
 
 /**
  * @param {{ document?: Document, location?: Location, fetchImpl?: typeof fetch,
@@ -84,6 +85,7 @@ export function mountRag({
   let lastPrompt = null;
 
   const semanticEnabled = Boolean(config.features?.semantic_search && config.rag?.release);
+  const edgeFunctionEnabled = Boolean(config.features?.rag_function && config.rag?.function_api_path);
   if (vectorEnableBtn) {
     vectorEnableBtn.hidden = !(semanticEnabled && !vectorConfirmed);
   }
@@ -91,6 +93,7 @@ export function mountRag({
     if (!config.features?.semantic_search) setVectorStatus('当前为纯静态词法剧情检索模式。');
     else if (!config.rag?.release) setVectorStatus('语义向量索引尚未构建，当前自动使用词法检索。');
     else if (!vectorConfirmed) setVectorStatus('已就绪自托管语义模型（按需下载后启用混合检索）。');
+    else if (edgeFunctionEnabled) setVectorStatus('混合语义检索已就绪（优先边缘推理，不可用时自动退回浏览器本地）。');
     else setVectorStatus('混合语义检索已就绪（按需加载向量索引）。');
   }
 
@@ -292,28 +295,46 @@ export function mountRag({
 
     if (askBtn) askBtn.disabled = true;
     if (stopBtn) stopBtn.hidden = false;
+    const useByok = Boolean(endpointInput?.value?.trim());
+    const useEdge = !useByok && edgeFunctionEnabled;
     if (answerEl) {
       answerEl.hidden = false;
-      answerEl.textContent = '正在请求你的模型接口并生成回答……';
+      answerEl.textContent = useEdge
+        ? '正在请求边缘 AI 推理并生成回答……'
+        : '正在请求你的模型接口并生成回答……';
     }
 
     try {
-      const full = await streamByokAnswer({
-        endpoint: endpointInput?.value ?? '',
-        apiKey: apiKeyInput?.value ?? '',
-        model: modelInput?.value ?? '',
-        messages: lastPrompt.messages,
-        fetchImpl,
-        signal,
-        onDelta(_delta, textSoFar) {
-          if (!destroyed && answerEl) renderCitedAnswer(answerEl, textSoFar, lastPrompt.citations, doc);
-        },
-      });
+      const full = useEdge
+        ? await streamEdgeAnswer({
+            apiPath: config.rag.function_api_path,
+            question: lastQuestion || input.value.trim(),
+            chunks: lastChunks,
+            fetchImpl,
+            signal,
+            onDelta(_delta, textSoFar) {
+              if (!destroyed && answerEl) renderCitedAnswer(answerEl, textSoFar, lastPrompt.citations, doc);
+            },
+          })
+        : await streamByokAnswer({
+            endpoint: endpointInput?.value ?? '',
+            apiKey: apiKeyInput?.value ?? '',
+            model: modelInput?.value ?? '',
+            messages: lastPrompt.messages,
+            fetchImpl,
+            signal,
+            onDelta(_delta, textSoFar) {
+              if (!destroyed && answerEl) renderCitedAnswer(answerEl, textSoFar, lastPrompt.citations, doc);
+            },
+          });
       if (!destroyed && answerEl) renderCitedAnswer(answerEl, full, lastPrompt.citations, doc);
       setStatus('AI 回答生成完成，点击 [编号] 可直达原漫页码。');
     } catch (err) {
       if (err?.name === 'AbortError') setStatus('已停止生成。');
-      else setStatus(`生成失败：${err?.message ?? err}`);
+      else if (useEdge) {
+        if (answerEl) answerEl.hidden = true;
+        setStatus(`边缘 AI 暂不可用（${err?.message ?? err}）；可直接点击「复制带出处提问包」或填写自带模型接口（BYOK）。`);
+      } else setStatus(`生成失败：${err?.message ?? err}`);
     } finally {
       if (activeStream === runController) activeStream = null;
       if (askBtn) askBtn.disabled = false;

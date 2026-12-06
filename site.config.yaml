@@ -48,6 +48,7 @@ features:
   mobile_reader: true      # 触屏设备按需启用手机控制界面；关闭后使用标准界面
   rag: false               # P0：剧情滑窗检索 + 防剧透 + 复制提问包 + BYOK 问答（默认关）
   semantic_search: false   # P1：混合语义检索索引（SQ8/IVF + R2/CDN 分发，默认关）
+  rag_function: false      # P3：可选 Cloudflare Workers AI 边缘推理壳（检索仍在浏览器，默认关）
 
 rag:
   prefix: rag/
@@ -55,6 +56,9 @@ rag:
   window_stride: 1
   max_chunk_chars: 1200
   whole_download_max_bytes: 20971520
+  function_api_path: /api/rag
+  function_embed_model: "@cf/baai/bge-m3"
+  function_chat_model: "@cf/meta/llama-3.1-8b-instruct-fast"
   embedding:
     provider: local-hash
     model_id: pagehaven-char-ngram-v1

@@ -4,6 +4,7 @@
 import { sha256Hex } from '@gallery/core/db/chunks';
 import { WordPieceTokenizer, embedLocalHash, l2Normalize } from '@gallery/core/rag';
 import { firstHost, readBoundedResponse } from '../whole.js';
+import { embedViaEdge } from './edge.js';
 
 export const RAG_MODEL_CACHE_NAME = 'pagehaven-rag-models-v1';
 const MAX_MODEL_ASSET_BYTES = 256 * 1024 * 1024;
@@ -87,6 +88,45 @@ async function defaultImportOnnxRuntime(jsBytes) {
  * @param {{ config: object, ragMeta: object, fetchImpl?: typeof fetch, cachesImpl?: CacheStorage, apiKey?: string, importRuntime?: Function, signal?: AbortSignal }} opts
  */
 export async function createQueryEmbedder({
+  config,
+  ragMeta,
+  fetchImpl = fetch,
+  cachesImpl = globalThis.caches,
+  apiKey = '',
+  importRuntime = defaultImportOnnxRuntime,
+  signal,
+}) {
+  const localEmbedder = await buildLocalEmbedder({
+    config,
+    ragMeta,
+    fetchImpl,
+    cachesImpl,
+    apiKey,
+    importRuntime,
+    signal,
+  });
+
+  if (!config?.features?.rag_function || !config?.rag?.function_api_path) {
+    return localEmbedder;
+  }
+
+  let edgeUnavailable = false;
+  const apiPath = config.rag.function_api_path;
+  const expectedDim = ragMeta?.dim ?? config?.rag?.embedding?.dim ?? 256;
+  return async (query, reqSignal = signal) => {
+    if (!edgeUnavailable) {
+      try {
+        return await embedViaEdge({ apiPath, text: query, expectedDim, fetchImpl, signal: reqSignal });
+      } catch (err) {
+        if (err?.name === 'AbortError') throw err;
+        edgeUnavailable = true;
+      }
+    }
+    return localEmbedder(query, reqSignal);
+  };
+}
+
+async function buildLocalEmbedder({
   config,
   ragMeta,
   fetchImpl = fetch,

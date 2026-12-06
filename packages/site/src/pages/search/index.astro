@@ -31,7 +31,12 @@ const annotatedPages = 'annotatedPages' in gallery && typeof gallery.annotatedPa
 const searchConfig = features.rag
   ? {
       ...baseSearchConfig,
-      features: { ...baseSearchConfig.features, rag: true, semantic_search: Boolean(features.semantic_search) },
+      features: {
+        ...baseSearchConfig.features,
+        rag: true,
+        semantic_search: Boolean(features.semantic_search),
+        rag_function: Boolean('rag_function' in features && features.rag_function),
+      },
       rag: { ...(ragConfig ?? {}), release: searchRag ?? null, ...(annotatedPages > 0 ? { annotatedPages } : {}) },
     }
   : baseSearchConfig;

@@ -224,3 +224,59 @@ test('无台词画面标注浏览器端到端：零台词章节走 #rag 搜画�
   assert.equal(new URL(page.url()).hash, '#p2');
   assert.deepEqual(pageErrors, []);
 });
+
+test('Phase 3 边缘加速端到端：零 BYOK 直连 /api/rag 流式跳页，边缘故障时退回浏览器', { timeout: 120_000 }, async (t) => {
+  const demo = await startDemo({ port: 0, rag: true, semanticSearch: true, ragFunction: true });
+  t.after(demo.close);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+
+  const origin = `http://127.0.0.1:${demo.port}`;
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const pageErrors = [];
+  const ragApiCalls = [];
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+  page.on('request', (req) => {
+    const pathname = new URL(req.url()).pathname;
+    if (pathname.startsWith('/api/rag/')) ragApiCalls.push(pathname);
+  });
+
+  await page.goto(`${origin}/search/#rag`);
+  await page.locator('#rag-input').waitFor({ state: 'visible' });
+  await page.getByText(/优先边缘推理/).waitFor();
+
+  await page.locator('#rag-input').fill('灯塔 回港');
+  await page.locator('#rag-form button[type="submit"]').click();
+  await page.locator('#rag-results li a[href*="#p"]').first().waitFor({ state: 'visible' });
+  assert.equal(ragApiCalls.includes('/api/rag/embed'), true);
+
+  // 未填写任何 BYOK 配置，直接点「使用我的模型回答」走同源 /api/rag/answer SSE
+  await page.locator('#rag-ask-btn').click();
+  await page.getByText('AI 回答生成完成，点击 [编号] 可直达原漫页码。').waitFor();
+  assert.equal(ragApiCalls.includes('/api/rag/answer'), true);
+  assert.match(await page.locator('#rag-answer').innerText(), /根据\[1\]剧情显示已收到信号/);
+
+  await page.locator('#rag-answer a.rag-cite').first().click();
+  await page.locator('.box.hl').first().waitFor({ state: 'visible' });
+  assert.match(new URL(page.url()).hash, /^#p\d+b\d+$/);
+
+  // 边缘 AI 返回错误时：查询自动退回本地向量检索仍正常出结果，问答给出清晰降级指引
+  const degradedDemo = await startDemo({
+    port: 0,
+    rag: true,
+    semanticSearch: true,
+    ragFunction: true,
+    aiBinding: { async run() { throw new Error('workers-ai-offline'); } },
+  });
+  t.after(degradedDemo.close);
+  const degradedPage = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  degradedPage.on('pageerror', (err) => pageErrors.push(err.message));
+  await degradedPage.goto(`http://127.0.0.1:${degradedDemo.port}/search/#rag`);
+  await degradedPage.locator('#rag-input').fill('灯塔 回港');
+  await degradedPage.locator('#rag-form button[type="submit"]').click();
+  await degradedPage.locator('#rag-results li a[href*="#p"]').first().waitFor({ state: 'visible' });
+
+  await degradedPage.locator('#rag-ask-btn').click();
+  await degradedPage.getByText(/边缘 AI 暂不可用/).waitFor();
+  assert.deepEqual(pageErrors, []);
+});

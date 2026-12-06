@@ -21,6 +21,8 @@ import {
   renderCitedAnswer,
   loadRagIndex,
   createQueryEmbedder,
+  embedViaEdge,
+  streamEdgeAnswer,
   queryRag,
 } from '../src/rag/index.js';
 
@@ -437,4 +439,70 @@ test('无台词画面标注：词法检索、混合 RRF 与 BYOK 安全引用支
   } finally {
     db.close();
   }
+});
+
+test('Phase 3 边缘加速器：优先走 Workers AI，边缘 503 后会话内自动锁定退回本地向量与问答', async () => {
+  let edgeCalls = 0;
+  let edgeAvailable = true;
+  const mockFetch = async (url, init) => {
+    const pathname = new URL(url, 'https://example.org').pathname;
+    if (pathname === '/api/rag/embed') {
+      edgeCalls += 1;
+      if (!edgeAvailable) return new Response(JSON.stringify({ error: 'edge_ai_unavailable' }), { status: 503 });
+      const body = JSON.parse(init.body);
+      assert.equal(body.text, '信号');
+      const vec = new Array(64).fill(0);
+      vec[0] = 3;
+      vec[1] = 4;
+      return new Response(JSON.stringify({ embedding: vec }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (pathname === '/api/rag/answer') {
+      const enc = new TextEncoder();
+      return new Response(new ReadableStream({
+        start(ctrl) {
+          ctrl.enqueue(enc.encode('data: {"response":"由[1]"}\n\n'));
+          ctrl.enqueue(enc.encode('data: {"response":"确认归航。"}\n\n'));
+          ctrl.enqueue(enc.encode('data: [DONE]\n\n'));
+          ctrl.close();
+        },
+      }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+    }
+    return new Response('Not Found', { status: 404 });
+  };
+
+  const directVec = await embedViaEdge({ apiPath: '/api/rag', text: '信号', expectedDim: 64, fetchImpl: mockFetch });
+  assert.ok(Math.abs(directVec[0] - 0.6) < 1e-5);
+  assert.ok(Math.abs(directVec[1] - 0.8) < 1e-5);
+
+  const embedder = await createQueryEmbedder({
+    config: {
+      features: { rag_function: true },
+      rag: { function_api_path: '/api/rag', embedding: { provider: 'local-hash', model_id: LOCAL_HASH_MODEL_ID, dim: 64 } },
+    },
+    ragMeta: { provider: 'local-hash', modelId: LOCAL_HASH_MODEL_ID, dim: 64 },
+    fetchImpl: mockFetch,
+  });
+
+  // 第一次走边缘（edgeCalls: 1 -> 2）
+  const vEdge = await embedder('信号');
+  assert.ok(Math.abs(vEdge[0] - 0.6) < 1e-5);
+  // 边缘报错 503 后，本次及后续调用均直接退回 local-hash（edgeCalls 只会再 +1 锁定）
+  edgeAvailable = false;
+  const fallback1 = await embedder('灯塔');
+  const callsAfterLock = edgeCalls;
+  const fallback2 = await embedder('灯塔');
+  assert.equal(edgeCalls, callsAfterLock);
+  assert.deepEqual(fallback1, fallback2);
+  assert.deepEqual(fallback1, embedLocalHash('灯塔', 64));
+
+  const deltas = [];
+  const answer = await streamEdgeAnswer({
+    apiPath: '/api/rag',
+    question: '信号说了什么',
+    chunks: [{ text: 'p2: 看，回港的信号！' }],
+    fetchImpl: mockFetch,
+    onDelta(d) { deltas.push(d); },
+  });
+  assert.equal(answer, '由[1]确认归航。');
+  assert.deepEqual(deltas, ['由[1]', '确认归航。']);
 });

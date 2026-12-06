@@ -11,7 +11,8 @@ import { pathToFileURL } from 'node:url';
 import { loadSiteConfig } from './lib/config.mjs';
 import { ROOT } from './lib/paths.mjs';
 import { R2_ENV_KEYS } from './lib/r2.mjs';
-import { parseSiteConfig } from '@gallery/platform';
+import { parseSiteConfig, createRagWorkerHandler } from '@gallery/platform';
+import { embedLocalHash } from '@gallery/core/rag';
 
 const run = promisify(execFile);
 const sample = join(ROOT, 'scripts', 'demo');
@@ -68,7 +69,7 @@ export function parseByteRange(header, total) {
   return { start, end };
 }
 
-async function buildDemo({ rangeSearch = false, rag = false, semanticSearch = false, dataDir = join(sample, 'data'), publicDemo = false, mobileReader, comimiReader } = {}) {
+async function buildDemo({ rangeSearch = false, rag = false, semanticSearch = false, ragFunction = false, dataDir = join(sample, 'data'), publicDemo = false, mobileReader, comimiReader } = {}) {
   const work = await mkdtemp(join(tmpdir(), 'pagehaven-demo-'));
   const dist = join(work, 'dist');
   const out = join(work, 'out');
@@ -90,8 +91,9 @@ async function buildDemo({ rangeSearch = false, rag = false, semanticSearch = fa
     config.site.logo = '/favicon.svg';
     Object.assign(config.features, { text_layer: true, range_search: Boolean(rangeSearch), platform_config: false });
     if (!publicDemo) {
-      config.features.rag = Boolean(rag);
+      config.features.rag = Boolean(rag || ragFunction);
       config.features.semantic_search = Boolean(semanticSearch);
+      config.features.rag_function = Boolean(ragFunction);
       if (typeof mobileReader === 'boolean') config.features.mobile_reader = mobileReader;
       if (typeof comimiReader === 'boolean') config.features.comimi_reader = comimiReader;
     }
@@ -104,7 +106,14 @@ async function buildDemo({ rangeSearch = false, rag = false, semanticSearch = fa
       await run(process.execPath, args, { cwd: ROOT, env });
     }
     const files = await filesForDemo(dist, out);
-    return { work, files };
+    return {
+      work,
+      files,
+      ragApiPath: config.rag.function_api_path,
+      ragDim: config.rag.embedding.dim,
+      ragEmbedModel: config.rag.function_embed_model,
+      ragChatModel: config.rag.function_chat_model,
+    };
   } catch (error) {
     await rm(work, { recursive: true, force: true });
     throw error;
@@ -149,11 +158,72 @@ export async function exportPublicDemo(destination) {
   }
 }
 
-export async function startDemo({ host = '127.0.0.1', port = 4321, rangeSearch = false, rag = false, semanticSearch = false, dataDir = join(sample, 'data'), mobileReader, comimiReader } = {}) {
-  const { work, files } = await buildDemo({ rangeSearch, rag, semanticSearch, dataDir, mobileReader, comimiReader });
+export async function startDemo({ host = '127.0.0.1', port = 4321, rangeSearch = false, rag = false, semanticSearch = false, ragFunction = false, aiBinding = null, dataDir = join(sample, 'data'), mobileReader, comimiReader } = {}) {
+  const { work, files, ragApiPath, ragDim, ragEmbedModel, ragChatModel } = await buildDemo({
+    rangeSearch,
+    rag,
+    semanticSearch,
+    ragFunction,
+    dataDir,
+    mobileReader,
+    comimiReader,
+  });
+  const workerHandler = ragFunction ? createRagWorkerHandler() : null;
+  const workerEnv = ragFunction
+    ? {
+        RAG_API_PATH: ragApiPath,
+        RAG_EMBED_MODEL: ragEmbedModel,
+        RAG_CHAT_MODEL: ragChatModel,
+        RAG_EXPECTED_DIM: String(ragDim),
+        AI: aiBinding ?? {
+          async run(_model, input) {
+            if (Array.isArray(input?.text)) {
+              return { data: [Array.from(embedLocalHash(input.text[0] ?? '', ragDim))] };
+            }
+            const enc = new TextEncoder();
+            return new ReadableStream({
+              start(ctrl) {
+                ctrl.enqueue(enc.encode(`data: ${JSON.stringify({ response: '根据' })}\n\n`));
+                ctrl.enqueue(enc.encode(`data: ${JSON.stringify({ response: '[1]剧情显示已收到信号。' })}\n\n`));
+                ctrl.enqueue(enc.encode('data: [DONE]\n\n'));
+                ctrl.close();
+              },
+            });
+          },
+        },
+      }
+    : null;
   try {
     const server = createServer(async (req, res) => {
-      const file = files.get(req.url.split('?')[0]);
+      const pathname = req.url.split('?')[0];
+      if (workerHandler && (pathname === `${ragApiPath}/embed` || pathname === `${ragApiPath}/answer`)) {
+        try {
+          const chunks = [];
+          for await (const c of req) chunks.push(c);
+          const originUrl = `http://${req.headers.host || `127.0.0.1:${server.address().port}`}${req.url}`;
+          const headers = new Headers();
+          for (const [k, v] of Object.entries(req.headers)) {
+            if (Array.isArray(v)) for (const item of v) headers.append(k, item);
+            else if (typeof v === 'string') headers.set(k, v);
+          }
+          const webReq = new Request(originUrl, {
+            method: req.method,
+            headers,
+            ...(req.method !== 'GET' && req.method !== 'HEAD' ? { body: Buffer.concat(chunks) } : {}),
+          });
+          const webRes = await workerHandler(webReq, workerEnv);
+          res.writeHead(webRes.status, Object.fromEntries(webRes.headers.entries()));
+          if (webRes.body) {
+            for await (const chunk of webRes.body) res.write(chunk);
+          }
+          res.end();
+        } catch {
+          if (!res.headersSent) res.writeHead(500);
+          res.end();
+        }
+        return;
+      }
+      const file = files.get(pathname);
       if (!file || !['GET', 'HEAD'].includes(req.method)) {
         res.writeHead(file ? 405 : 404).end();
         return;
@@ -209,6 +279,7 @@ export function parseDemoArgs(rawArgs = process.argv.slice(2)) {
       port: { type: 'string', default: '4321' },
       range: { type: 'boolean', default: false },
       rag: { type: 'boolean', default: false },
+      'rag-function': { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h', default: false },
     },
     strict: true,
@@ -217,19 +288,35 @@ export function parseDemoArgs(rawArgs = process.argv.slice(2)) {
   if (!/^\d+$/.test(values.port) || Number(values.port) > 65535) {
     throw new Error('--port 必须是 0–65535 之间的整数');
   }
-  return { ...values, port: Number(values.port) };
+  return {
+    host: values.host,
+    port: Number(values.port),
+    range: values.range,
+    rag: values.rag,
+    ragFunction: values['rag-function'],
+    help: values.help,
+  };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const values = parseDemoArgs();
   if (values.help) {
-    console.log('用法：pnpm run demo -- [--host 127.0.0.1] [--port 4321] [--range] [--rag]');
-    console.log('  --range  启用 features.range_search，以 Worker + HTTP 206 分块检索模式运行本地样本站');
-    console.log('  --rag    启用 features.rag 与 features.semantic_search，启用剧情检索与问答工作台');
+    console.log('用法：pnpm run demo -- [--host 127.0.0.1] [--port 4321] [--range] [--rag] [--rag-function]');
+    console.log('  --range         启用 features.range_search，以 Worker + HTTP 206 分块检索模式运行本地样本站');
+    console.log('  --rag           启用 features.rag 与 features.semantic_search，启用剧情检索与问答工作台');
+    console.log('  --rag-function  启用 features.rag_function，在本地样本站挂接模拟 Workers AI 边缘接口');
     process.exit(0);
   }
-  console.log(`正在构建《潮汐手记》与本地台词库${values.range ? '（按块 Range 检索模式）' : ''}${values.rag ? '（含 RAG 工作台）' : ''}……`);
-  const demo = await startDemo({ host: values.host, port: values.port, rangeSearch: values.range, rag: values.rag, semanticSearch: values.rag });
+  const enableRag = values.rag || values.ragFunction;
+  console.log(`正在构建《潮汐手记》与本地台词库${values.range ? '（按块 Range 检索模式）' : ''}${enableRag ? '（含 RAG 工作台）' : ''}${values.ragFunction ? '（含模拟边缘推理）' : ''}……`);
+  const demo = await startDemo({
+    host: values.host,
+    port: values.port,
+    rangeSearch: values.range,
+    rag: enableRag,
+    semanticSearch: enableRag,
+    ragFunction: values.ragFunction,
+  });
   console.log(`样本站已就绪${values.range ? '（按块 Range 模式）' : ''}，打开端口 ${demo.port} 或 http://localhost:${demo.port}/ ，在搜索页试试「灯塔」。`);
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => demo.close());
 }

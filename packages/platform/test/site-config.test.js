@@ -162,4 +162,10 @@ test('rag 配置拒绝非法前缀、步长大于窗口、非安全端点与缺�
   validOpenAi.rag.embedding.provider = 'openai-compatible';
   validOpenAi.rag.embedding.endpoint = 'http://127.0.0.1:8080/v1/embeddings';
   assert.equal(parseSiteConfig(yaml.dump(validOpenAi)).rag.embedding.provider, 'openai-compatible');
+
+  for (const badPath of ['/', '/api/rag/']) {
+    const invalidApiPath = structuredClone(source);
+    invalidApiPath.rag.function_api_path = badPath;
+    assert.throws(() => parseSiteConfig(yaml.dump(invalidApiPath)), /rag\.function_api_path/);
+  }
 });

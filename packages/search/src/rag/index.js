@@ -14,5 +14,6 @@ export {
 } from './byok.js';
 export { loadRagIndex, DEFAULT_RAG_WHOLE_MAX_BYTES } from './vector-load.js';
 export { createQueryEmbedder, RAG_MODEL_CACHE_NAME } from './onnx-embedder.js';
+export { embedViaEdge, streamEdgeAnswer } from './edge.js';
 export { queryRag } from './engine.js';
 export { mountRag } from './mount-rag.js';

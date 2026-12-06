@@ -14,6 +14,7 @@ import { isSafeObjectKey, isSafeObjectPrefix } from '@gallery/core/object-path';
 const HOST = /^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i;
 const hostname = z.string().regex(HOST, '必须是不带协议与路径的主机名，例如 gallery.example.org');
 const absPath = z.string().regex(/^\/[^\s]*$/, '必须以 / 开头的路径');
+const functionApiPath = absPath.refine((p) => p !== '/' && !p.endsWith('/'), 'rag.function_api_path 须为 /api/rag 形式的绝对路径且不能以 / 结尾');
 const POWER_OF_TWO_PAGE = new Set([512, 1024, 2048, 4096, 8192, 16384, 32768, 65536]);
 const noControls = (value) => [...value].every((char) => char.codePointAt(0) >= 32 && char.codePointAt(0) !== 127);
 const compatibilityDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
@@ -65,6 +66,9 @@ const DEFAULT_RAG = {
   window_stride: 1,
   max_chunk_chars: 1200,
   whole_download_max_bytes: 20 * 1024 * 1024,
+  function_api_path: '/api/rag',
+  function_embed_model: '@cf/baai/bge-m3',
+  function_chat_model: '@cf/meta/llama-3.1-8b-instruct-fast',
   embedding: DEFAULT_RAG_EMBEDDING,
 };
 
@@ -75,6 +79,9 @@ const RagSchema = z
     window_stride: z.number().int().min(1).max(5).default(1),
     max_chunk_chars: z.number().int().min(200).max(4000).default(1200),
     whole_download_max_bytes: z.number().int().nonnegative().default(20 * 1024 * 1024),
+    function_api_path: functionApiPath.default('/api/rag'),
+    function_embed_model: z.string().trim().min(1).max(128).refine(noControls, '模型 ID 不能包含控制字符').default('@cf/baai/bge-m3'),
+    function_chat_model: z.string().trim().min(1).max(128).refine(noControls, '模型 ID 不能包含控制字符').default('@cf/meta/llama-3.1-8b-instruct-fast'),
     embedding: z
       .strictObject({
         provider: z.enum(['local-hash', 'openai-compatible', 'onnx-cdn']).default('local-hash'),
@@ -162,6 +169,7 @@ export const SiteConfigSchema = z
       mobile_reader: z.boolean().default(true),
       rag: z.boolean().default(false),
       semantic_search: z.boolean().default(false),
+      rag_function: z.boolean().default(false),
     }),
     rag: RagSchema,
     budgets: z.strictObject({

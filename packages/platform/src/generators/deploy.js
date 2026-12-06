@@ -20,16 +20,46 @@ function deployInputs(directory, name, target) {
 
 /**
  * @param {import('../site-config.js').SiteConfig} config
- * @param {{directory?: string, name?: string}} options
+ * @param {{directory?: string, name?: string, main?: string}} options
  */
-export function renderWorkersDeployConfig(config, { directory = DEFAULT_ASSETS_DIRECTORY, name } = {}) {
-  return JSON.stringify({
+export function renderWorkersDeployConfig(config, { directory = DEFAULT_ASSETS_DIRECTORY, name, main } = {}) {
+  const base = {
     ...deployInputs(directory, name, 'workers'),
     compatibility_date: config.deploy.workers.compatibility_date,
+  };
+  if (!config.features?.rag_function) {
+    return JSON.stringify({
+      ...base,
+      assets: {
+        directory,
+        html_handling: 'auto-trailing-slash',
+        not_found_handling: '404-page',
+      },
+    }, null, 2) + '\n';
+  }
+  const workerMain = main ?? '../src/workers/rag-worker.js';
+  if (typeof workerMain !== 'string' || !workerMain || workerMain !== workerMain.trim() ||
+      [...workerMain].some((ch) => ch.codePointAt(0) < 32 || ch.codePointAt(0) === 127)) {
+    throw new Error('Worker 入口脚本路径无效');
+  }
+  const apiPath = config.rag?.function_api_path ?? '/api/rag';
+  return JSON.stringify({
+    ...deployInputs(directory, name, 'workers'),
+    main: workerMain,
+    compatibility_date: config.deploy.workers.compatibility_date,
+    ai: { binding: 'AI' },
+    vars: {
+      RAG_API_PATH: apiPath,
+      RAG_EMBED_MODEL: config.rag?.function_embed_model ?? '@cf/baai/bge-m3',
+      RAG_CHAT_MODEL: config.rag?.function_chat_model ?? '@cf/meta/llama-3.1-8b-instruct-fast',
+      RAG_EXPECTED_DIM: String(config.rag?.embedding?.dim ?? 256),
+    },
     assets: {
       directory,
+      binding: 'ASSETS',
       html_handling: 'auto-trailing-slash',
       not_found_handling: '404-page',
+      run_worker_first: [`${apiPath}/*`],
     },
   }, null, 2) + '\n';
 }

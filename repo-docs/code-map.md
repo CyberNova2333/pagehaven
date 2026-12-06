@@ -41,9 +41,10 @@
 | [配置校验](../packages/platform/src/site-config.js) | 校验站点、外观、图源、DB、搜索、功能开关与部署配置 | `parseSiteConfig` | 配置生成、初始化与静态检查 |
 | [目标能力注册](../packages/platform/src/targets.js) | 区分四端默认集合与 `cloudflare`，声明文件/字节上限 | `DEPLOY_TARGETS / DEFAULT_RELEASE_TARGETS / TARGET_CAPABILITIES` | 发布计划、预算检查、初始化 |
 | [部署名校验](../packages/platform/src/deploy-name.js) | 约束 Workers 与 ESA 项目名称格式 | `isDeploymentName` | 部署计划与配置生成器 |
-| [生成物入口与模板](../packages/platform/src/index.js) | 区分进 `dist` 的 `GENERATED_FILES` 与不进 `dist` 的 `DEPLOY_CONFIG_FILES` | `GENERATED_FILES / DEPLOY_CONFIG_FILES / generateAll` | 配置生成、站点构建与静态检查 |
+| [生成物入口与模板](../packages/platform/src/index.js) | 区分进 `dist` 的 `GENERATED_FILES` 与不进 `dist` 的 `DEPLOY_CONFIG_FILES` | `GENERATED_FILES / DEPLOY_CONFIG_FILES / generateAll / createRagWorkerHandler` | 配置生成、站点构建与静态检查 |
+| [边缘 AI 推理壳](../packages/platform/src/workers/rag-worker.js) | 可选 Workers AI 无状态 `/api/rag/{embed,answer}` 处理器，非 API 路径透传 `ASSETS` | `createRagWorkerHandler` | 开启 `features.rag_function` 的 Cloudflare Workers 部署与 `demo.mjs` |
 
-验证入口：`packages/platform/test/site-config.test.js`、`packages/platform/test/deployment-config.test.js`、`packages/platform/test/deploy-name.test.js`。
+验证入口：`packages/platform/test/site-config.test.js`、`packages/platform/test/deployment-config.test.js`、`packages/platform/test/deploy-name.test.js`、`packages/platform/test/rag-worker.test.js`。
 
 ## `packages/search/src/`
 
@@ -56,7 +57,7 @@
 | [查询调度](../packages/search/src/query.js) | `<2` 拒绝、`===2` LIKE 降级、`>=3` FTS5 短语 `MATCH` 与 `#p<n>b<i>` 结果拼装 | `prepareQuery / queryLines / RESULT_LIMIT` | 搜索挂载入口 |
 | [并行资源准备](../packages/search/src/resources.js) | 独立加载查询模块与数据库，取消失败尝试并关闭未交接的库 | `loadSearchResources` | 默认整库路径与 Worker 启动失败后的回退 |
 | [页面挂载](../packages/search/src/mount.js) | 检查台词覆盖率与查询长度，首次有效查询加载检索代码；合并尚未执行的旧查询 | `mountSearch / drainQueries` | 站点搜索页脚本 |
-| [RAG 剧情问答与向量检索](../packages/search/src/rag/index.js) | 防剧透白名单、滑窗回填、复制 Prompt、BYOK SSE + 无 XSS 引用、PHRG 加载与 RRF 混合调度 | `mountRag / queryRag / retrieveStoryWindows / buildSpoilerAllowlist / streamByokAnswer / loadRagIndex` | 启用 `features.rag` 时经 `pagehaven:rag-page` 按需加载（关闭时走 `noop`） |
+| [RAG 剧情问答与向量检索](../packages/search/src/rag/index.js) | 防剧透白名单、滑窗回填、复制 Prompt、BYOK SSE + 无 XSS 引用、PHRG 加载、RRF 融合与可选边缘推理客户端（[edge.js](../packages/search/src/rag/edge.js)） | `mountRag / queryRag / retrieveStoryWindows / buildSpoilerAllowlist / streamByokAnswer / loadRagIndex / embedViaEdge / streamEdgeAnswer` | 启用 `features.rag` 时经 `pagehaven:rag-page` 按需加载（关闭时走 `noop`） |
 
 验证入口：`packages/search/test/search.test.js`、`packages/search/test/empty-state.test.js`、`packages/search/test/rag.test.js`、`packages/site/test/search-page.test.js`。
 
@@ -101,11 +102,11 @@
 
 | 重要代码 | 功能 | 关键符号 | 调用方 / 使用方 |
 | --- | --- | --- | --- |
-| [初始化与可视化改色](../scripts/init-site.mjs) | 命令行双语改配置（含 `--range-search`、`--rag`、`--semantic-search`）；[customize.mjs](../scripts/customize.mjs) 启动令牌保护配置器（含 `rag`/`semanticSearch` 开关） | `main / parseInitArgs / createCustomizer` | 维护者本地初始化与调色 |
+| [初始化与可视化改色](../scripts/init-site.mjs) | 命令行双语改配置（含 `--range-search`、`--rag`、`--semantic-search`、`--rag-function`）；[customize.mjs](../scripts/customize.mjs) 启动令牌保护配置器（含 `rag`/`semanticSearch` 开关） | `main / parseInitArgs / createCustomizer` | 维护者本地初始化与调色 |
 | [台词与画面导入入口](../scripts/ingest-labelplus.mjs) | 导入 LabelPlus 原稿；[ingest-ocr.mjs](../scripts/ingest-ocr.mjs) 与 [ingest-annotations.mjs](../scripts/ingest-annotations.mjs) 分别生成 OCR / `--vlm` 待校对草稿并凭 `--accept-reviewed` 导入 | `ingestLabelPlus / ingestOcr / ingestAnnotations` | 内容编辑与发布流水线 |
 | [清单、建库与站点构建](../scripts/build-manifest.mjs) | 清单（[build-manifest.mjs](../scripts/build-manifest.mjs)）→ 建库（[build-db.mjs](../scripts/build-db.mjs)）→ 可选向量索引（[build-rag.mjs](../scripts/build-rag.mjs)）→ 站点（[build-site.mjs](../scripts/build-site.mjs)）→ 索引与 sitemap | `buildManifest / resolveVersion / galleryFingerprint` | `pnpm run build` 主流程 |
 | [向量编码与缓存](../scripts/lib/rag-embed.mjs) | 构建期支持 `local-hash`、`openai-compatible` 与自托管 `onnx-cdn`，按内容摘要缓存增量向量 | `createBuildEmbedder / embedChunksWithCache` | `build-rag.mjs` |
-| [本地样本站](../scripts/demo.mjs) | 同源提供原创样张、实际检索库与阅读站，支持 HTTP 206、`--range` 与 `--rag` 模式 | `startDemo / parseByteRange` | `pnpm run demo` 与浏览器回归 |
+| [本地样本站](../scripts/demo.mjs) | 同源提供原创样张、实际检索库与阅读站，支持 HTTP 206、`--range`、`--rag` 与 `--rag-function` 模式 | `startDemo / parseByteRange` | `pnpm run demo` 与浏览器回归 |
 | [独立 Astro 构建](../scripts/lib/astro-build.mjs) | 在独立工作目录编译源码、读取本次生成数据并清理临时根目录 | `buildAstro / BUILD_WORK_DIR` | 站点构建与集成测试 |
 | [静态检查入口](../scripts/check.mjs) | 核对配置同步、Web 标准边界、无 `sharp`、README 锚点、CI 策略与四端预算 | `checkDocumentationPipelines / checkReadmeLinks` | 维护验证与 CI 检查 |
 | [部署、发布与证明](../scripts/deploy.mjs) | [Makers 按 ID 上传并等待部署结果](../scripts/lib/edgeone.mjs)、隔离证明副本部署与签名 `gh-pages` 推送（[github-pages-publish.mjs](../scripts/lib/github-pages-publish.mjs)）；联合 [publish-r2.mjs](../scripts/publish-r2.mjs)、[release.mjs](../scripts/lib/release.mjs)、[deploy-budget.mjs](../scripts/lib/deploy-budget.mjs) 与 [deploy-ready.mjs](../scripts/lib/deploy-ready.mjs) 执行条件启用 | `recordDeployment / prepareRelease / activateRelease / pushGithubPages` | 手动发布流水线 |
