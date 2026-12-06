@@ -46,7 +46,7 @@ features:
 
 <DiagramFrame
   src="/diagrams/pagehaven-pipeline.html"
-  title="Pagehaven 核心管线：01 原始稿件 → 02 规范化 IR → 03 发布产物 → 04 阅读引擎（支持缩放与平移探查）"
+  title="Pagehaven 核心管线：01 标注输入 → 02 章节数据 → 03 静态构建 → 04 浏览器阅读器（支持缩放与平移探查）"
   aspect="720 / 652"
   new-tab-label="在新窗口全屏打开 ↗"
 />

@@ -42,7 +42,7 @@ flowchart TB
 
 ## 交互式管线全景图
 
-下方图表基于仓库内置的真实漫画管线交互视图，展示从 **01 原始稿件** 到 **02 规范化 IR**、**03 发布产物** 与 **04 阅读引擎** 的四段流转（支持拖拽平移与缩放）：
+下方图表展示 **标注输入（LabelPlus 或已确认的 OCR）→ 章节 JSON 与元数据 → 静态 HTML 与 SQLite → 浏览器 DOM/CSS 阅读器** 的四段流转，支持拖拽平移与缩放。OCR 草稿需要显式确认后才能进入正式章节数据；导入不会自动提交 Git。
 
 <DiagramFrame
   src="/diagrams/pagehaven-pipeline.html"
@@ -51,7 +51,7 @@ flowchart TB
   new-tab-label="在新窗口全屏打开 ↗"
 />
 
-> **历史概念图说明**：仓库中另保留了一份早期概念交互草图 [`/diagrams/pagehaven-architecture.html`](/diagrams/pagehaven-architecture.html) 用于兼容既有静态路径测试，其旧标签（如 Vue / IndexedDB / EPUB）已被本页所述的 **Astro + SQLite Wasm + R2 + 四端静态托管** 架构替代，具体实现请以本页与 `docs/ARCHITECTURE.md` 为准。
+> [浏览器运行架构图](/diagrams/pagehaven-architecture.html) 对应当前 **Astro 静态页面、原生 JavaScript 阅读器、SQLite Wasm 检索与 localStorage 阅读记录**。检索默认整库下载，启用 `features.range_search` 后使用 Worker 与 HTTP Range 按块读取；图片及未缓存资源仍依赖网络，图示不承诺整站离线。
 
 ## 四个核心工作区包
 

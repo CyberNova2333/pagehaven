@@ -998,3 +998,17 @@ Synced through 10cf4e3da1d743868d4bdd60fa55d3f69612cc40；本节对应随后提�
 验证：Pages 发布与写回 9 项真实签验测试通过，混合算法用例实际执行、0 跳过；生成提交守卫 Python 测试 4 项通过。本轮没有轮换实际密钥、更新 Secrets 或改动用户 Git 配置。
 
 Synced through 10cf4e3da1d743868d4bdd60fa55d3f69612cc40；本节对应随后提交的签名维护指引。
+
+## 架构图事实与手机选点（2026-12-04 Asia/Shanghai）
+
+复核并整合此前的双语架构页、两张 HTML 图和项目元数据草稿，按当前源码描述 Astro 静态页面、原生阅读器、SQLite Wasm 检索与 localStorage 阅读记录，明确默认整库下载及可选 Worker／HTTP Range 前提。节点、边、详情、图例与语义分类同步，清除旧模板的后端与 Agent 分类，中文内容使用正确语言标记。
+
+手机路径面板改为避让当前可选节点并首次同步定位，选点阶段省去重复的路径条，结果阶段仍展示完整路径；保留原布局、主题与路径算法。meta.json 同步 Astro 标签、架构图入口和更新日期。
+
+验证：两图在 1365×900 桌面与 390×844 手机触摸环境完成 31 项真实浏览器检查，全部通过，0 页面脚本或 HTTP 错误；覆盖键盘、详情、查找、缩放、直接选路、替代入口、清除和原生横向滑动。元数据通过既有主页 Schema。未据此声称真机 Safari、屏幕阅读器或生产平台验收通过。
+
+整体验证（2026-12-04 原批次）：完整 `pnpm test` 1,192 项通过、0 失败、0 跳过；随后仅补充依赖安装隔离门禁，最终策略定向测试 183 项通过。初次 `pnpm run check`、完整 `pnpm run build`、构建后最终 `pnpm run check` 分别通过。默认构建为空内容模板，内容章节与阅读交互由全量测试中的真实夹具构建和浏览器回归覆盖；2026-12-04 当时业务与文档依赖审计均未发现已知漏洞。
+
+2026-12-06 收束复验：同步对齐 `docs-site/index.md` 与 `docs-site/en/index.md` 的 `<DiagramFrame>` 管线图标题并将 `meta.json` 的 `updatedAt` 更新为 `2026-12-06`。构建前 `pnpm run check`（10/10 项）、完整 `pnpm test`（1,207 项通过、0 失败、0 跳过）、完整 `pnpm run build`、构建后 `pnpm run check`、`pnpm run test:docs`（3 项通过、0 失败）、`python3 .github/scripts/sync_assets_licenses.py github --check` 及 `python3 tools/check-branch-hygiene.py` 均通过。官方源（`--registry=https://registry.npmjs.org`）依赖审计中文档站 0 漏洞，根工作区检出 `cross-spawn@7.1.0`（high，GHSA-w3gc-668g-rf8f）与 `minimatch@11.0.8`（low，GHSA-3924-r96c-gp9w），交由紧随其后的独立 `fix(deps)` 提交处理。
+
+Synced through 9383e33d834973c1e4cedc13935aa26b6d6d56b0；本节对应随后提交的架构文档、交互图示与项目元数据收束。

@@ -42,7 +42,7 @@ flowchart TB
 
 ## Interactive Pipeline Diagram
 
-The interactive diagram below traces Pagehaven's four-stage data pipeline (**01 Raw Ingest** → **02 Normalized IR** → **03 Bundle** → **04 Reader Engine**, pan and zoom enabled):
+The interactive diagram follows **LabelPlus or accepted OCR → chapter JSON and metadata → static HTML and SQLite → the browser DOM/CSS reader**, with pan and zoom controls. OCR drafts require explicit acceptance before entering production chapter data; importing does not automatically commit to Git.
 
 <DiagramFrame
   src="/diagrams/pagehaven-pipeline.html"
@@ -51,7 +51,7 @@ The interactive diagram below traces Pagehaven's four-stage data pipeline (**01 
   new-tab-label="Open fullscreen ↗"
 />
 
-> **Legacy Conceptual Diagram Note**: An earlier draft diagram remains preserved at [`/diagrams/pagehaven-architecture.html`](/diagrams/pagehaven-architecture.html) for legacy asset path continuity; its outdated labels (Vue / IndexedDB / EPUB) have been superseded by the **Astro + SQLite Wasm + R2 + Static Hosts** architecture documented here and in `docs/ARCHITECTURE.md`.
+> The [browser architecture diagram](/diagrams/pagehaven-architecture.html) reflects the current **Astro static pages, vanilla JavaScript reader, SQLite Wasm search, and localStorage reading records**. Search downloads the whole database by default; enabling `features.range_search` uses a Worker and verified HTTP Range reads. Images and uncached resources still require network access; the diagram does not promise a fully offline site.
 
 ## Four Workspace Packages
 

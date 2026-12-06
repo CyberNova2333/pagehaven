@@ -46,7 +46,7 @@ features:
 
 <DiagramFrame
   src="/diagrams/pagehaven-pipeline.html"
-  title="Pagehaven Pipeline: 01 Raw Ingest → 02 Normalized IR → 03 Bundle → 04 Reader Engine (pan & zoom)"
+  title="Pagehaven Pipeline: 01 Annotated Ingest → 02 Chapter JSON → 03 Static Build → 04 Browser Reader (pan & zoom)"
   aspect="720 / 652"
   new-tab-label="Open fullscreen ↗"
 />

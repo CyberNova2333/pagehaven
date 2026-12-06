@@ -28,6 +28,7 @@
     "GitHub Pages"
   ],
   "tags": [
+    "astro",
     "manga-reader",
     "static-site",
     "sqlite-wasm",
@@ -64,5 +65,6 @@
   "additionalTermsConsent": {
     "CyberNova": true
   },
-  "updatedAt": "2026-12-02"
+  "updatedAt": "2026-12-06",
+  "architectureUrl": "https://docs.cbnv.me/pagehaven/diagrams/pagehaven-architecture.html"
 }
