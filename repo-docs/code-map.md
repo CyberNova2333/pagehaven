@@ -19,7 +19,7 @@
 
 | 重要代码 | 功能 | 关键符号 | 调用方 / 使用方 |
 | --- | --- | --- | --- |
-| [数据结构与模型](../packages/core/src/schema.js) | 校验 Series / Issue / Chapter / Page / ChapterText（0–1 坐标框） | `SeriesSchema / IssueSchema / parseChapterText` | 数据检查、台词导入、清单构建 |
+| [数据结构与模型](../packages/core/src/schema.js) | 校验 Series / Issue / Chapter / Page / ChapterText（0–1 坐标框）与可选画面标注 | `SeriesSchema / ChapterTextSchema / ChapterAnnotationSchema / formatPageAnnotation` | 数据检查、台词与画面标注导入、清单构建 |
 | [台词归一化](../packages/core/src/normalize.js) | 五步幂等归一化，剔除空白标点并透传 `Cn` | `normalizeText`、[共享折叠函数 `foldText`](../packages/core/src/fold-text.js) | 检索建库与 `@gallery/search` |
 | [永久台词编号](../packages/core/src/text-anchors.js) | 重导入保留可确认编号，记录游标，分离阅读顺序与锚点 | `reconcileTextAnchors / boxesInReadingOrder` | LabelPlus 导入、站点与检索模型 |
 | [LabelPlus 解析](../packages/core/src/labelplus.js) | 精确分隔符解析与 1 起行号可疑行告警 | `parseLabelPlus / labelPlusToChapterText` | LabelPlus 导入入口 |
@@ -30,7 +30,7 @@
 | [Range 分块](../packages/core/src/chunkfetch/chunked-file.js) | Range 探测、并发去重、EMA 选源、块校验与 `needs-whole` 信号 | `ChunkedFile / DEFAULT_RETRY` | 与同步读取器、向量分块加载器共用 |
 | [剧情分块与向量核](../packages/core/src/rag/index.js) | 滑窗切块、字符哈希向量、WordPiece、SQ8 / IVF-SQ8（PHRG v1）与 RRF 融合 | `buildStoryChunks / embedLocalHash / encodeRagIndex / parseRagHeader / fuseRrf` | `@gallery/search/rag` 与 `build:rag` |
 
-验证入口：`packages/core/test/`（`schema`、`model`、`normalize`、`labelplus`、`db`、`chunkfetch`、`rag`）与 `scripts/test/object-prefix.test.mjs`。
+验证入口：`packages/core/test/`（`schema`、`model`、`normalize`、`labelplus`、`db`、`chunkfetch`、`rag`、`annotations`）与 `scripts/test/object-prefix.test.mjs`。
 
 ## `packages/platform/src/`
 
@@ -101,8 +101,8 @@
 
 | 重要代码 | 功能 | 关键符号 | 调用方 / 使用方 |
 | --- | --- | --- | --- |
-| [初始化与可视化改色](../scripts/init-site.mjs) | 命令行双语改配置（含 `--range-search`、`--rag`、`--semantic-search`）；[customize.mjs](../scripts/customize.mjs) 启动令牌保护配置器 | `main / parseInitArgs` | 维护者本地初始化与调色 |
-| [台词导入入口](../scripts/ingest-labelplus.mjs) | 导入 LabelPlus 原稿；[ingest-ocr.mjs](../scripts/ingest-ocr.mjs) 输出 OCR 草稿与 `--accept-reviewed` 导入 | `ingestLabelPlus / ingestOcr` | 内容编辑与发布流水线 |
+| [初始化与可视化改色](../scripts/init-site.mjs) | 命令行双语改配置（含 `--range-search`、`--rag`、`--semantic-search`）；[customize.mjs](../scripts/customize.mjs) 启动令牌保护配置器（含 `rag`/`semanticSearch` 开关） | `main / parseInitArgs / createCustomizer` | 维护者本地初始化与调色 |
+| [台词与画面导入入口](../scripts/ingest-labelplus.mjs) | 导入 LabelPlus 原稿；[ingest-ocr.mjs](../scripts/ingest-ocr.mjs) 与 [ingest-annotations.mjs](../scripts/ingest-annotations.mjs) 分别生成 OCR / `--vlm` 待校对草稿并凭 `--accept-reviewed` 导入 | `ingestLabelPlus / ingestOcr / ingestAnnotations` | 内容编辑与发布流水线 |
 | [清单、建库与站点构建](../scripts/build-manifest.mjs) | 清单（[build-manifest.mjs](../scripts/build-manifest.mjs)）→ 建库（[build-db.mjs](../scripts/build-db.mjs)）→ 可选向量索引（[build-rag.mjs](../scripts/build-rag.mjs)）→ 站点（[build-site.mjs](../scripts/build-site.mjs)）→ 索引与 sitemap | `buildManifest / resolveVersion / galleryFingerprint` | `pnpm run build` 主流程 |
 | [向量编码与缓存](../scripts/lib/rag-embed.mjs) | 构建期支持 `local-hash`、`openai-compatible` 与自托管 `onnx-cdn`，按内容摘要缓存增量向量 | `createBuildEmbedder / embedChunksWithCache` | `build-rag.mjs` |
 | [本地样本站](../scripts/demo.mjs) | 同源提供原创样张、实际检索库与阅读站，支持 HTTP 206、`--range` 与 `--rag` 模式 | `startDemo / parseByteRange` | `pnpm run demo` 与浏览器回归 |
@@ -116,7 +116,7 @@
 - `.github/scripts/sync_assets_licenses.py` 由 `checks.yml` 执行只读门禁，核对 `ASSETS_LICENSES.md` 人类与 AI 工具清单同步。
 - `tools/` 另包含 [_msgrules.py](../tools/githooks/_msgrules.py)、[_generated.py](../tools/githooks/_generated.py)、[github_repo.py](../tools/github_repo.py)、[install_hooks.py](../tools/install_hooks.py)、[agent-guard.py](../tools/agent-guard.py) 与 [verification-tier.py](../tools/verification-tier.py)，测试入口为 `tools/test/test_*.py`（含 `test_pre_push.py`、`test_github_repo.py`、`test_generated_commit.py`、`test_install_hooks.py`、`test_agent_guard.py`）。
 
-验证入口：`scripts/test/`（含 `build-rag.test.mjs`、`rag-browser.test.mjs`、`docs-site.test.mjs`、`docs-workflow.test.mjs`、`docs-dev.test.mjs`、`github-pages-publish.test.mjs`、`release-writeback.test.mjs`、`pre-push.test.mjs`、`seo-push.test.mjs`、`pipeline-policy.test.mjs` 等）。
+验证入口：`scripts/test/`（含 `build-rag.test.mjs`、`ingest-annotations.test.mjs`、`rag-browser.test.mjs`、`docs-site.test.mjs`、`docs-workflow.test.mjs`、`docs-dev.test.mjs`、`github-pages-publish.test.mjs`、`release-writeback.test.mjs`、`pre-push.test.mjs`、`seo-push.test.mjs`、`pipeline-policy.test.mjs` 等）。
 
 ## `docs-site/`
 

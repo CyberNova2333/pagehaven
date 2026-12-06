@@ -56,7 +56,7 @@ export function mountRag({
   const byokStatus = doc.getElementById('rag-byok-status');
 
   const coverage = config.coverage;
-  const noText = coverage && (coverage.withText === 0 || coverage.boxes === 0);
+  const noText = coverage && (coverage.withText === 0 || coverage.boxes === 0) && !(config.rag?.annotatedPages > 0);
   const emptyMessage = coverage?.chapters === 0
     ? '当前还没有作品，内容发布后即可使用剧情问答。'
     : '当前尚未收录可检索的台词，作品和漫画仍可正常浏览。';
@@ -161,7 +161,9 @@ export function mountRag({
 
       const snippet = doc.createElement('p');
       snippet.className = 'rag-hit-snippet';
-      snippet.textContent = chunk.boxRefs?.map((b) => b.text).join(' / ') || chunk.text;
+      snippet.textContent = chunk.boxRefs?.map((b) => b.text).join(' / ')
+        || chunk.annotationRefs?.map((a) => `[画面] ${a.text}`).join(' / ')
+        || chunk.text;
       li.append(head, snippet);
       results.appendChild(li);
     }

@@ -3,10 +3,15 @@
 // RAG 工作台浏览器端到端验收（Playwright Chromium）：懒加载、语义跳页、Copy Prompt、CORS SSE + XSS、防剧透与 BYOK 隔离。
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { chromium } from 'playwright';
 import { startDemo } from '../demo.mjs';
+
+const DEMO_DATA = fileURLToPath(new URL('../demo/data', import.meta.url));
 
 async function startMockLlmServer(t) {
   const received = [];
@@ -164,4 +169,58 @@ test('默认配置（features.rag=false）：/search/ 不输出 RAG 标签与工
   const cfg = JSON.parse(await page.locator('#search-config').innerText());
   assert.equal(cfg.features.rag, undefined);
   assert.equal(cfg.rag, undefined);
+});
+
+test('无台词画面标注浏览器端到端：零台词章节走 #rag 搜画面并跳回 #p<n>', { timeout: 120_000 }, async (t) => {
+  const work = await mkdtemp(join(tmpdir(), 'pagehaven-rag-ann-browser-'));
+  t.after(() => rm(work, { recursive: true, force: true }));
+  const dataDir = join(work, 'data');
+  await cp(join(DEMO_DATA, 'meta'), join(dataDir, 'meta'), { recursive: true });
+  await mkdir(join(dataDir, 'annotations', 'beacon', 'v1'), { recursive: true });
+  await writeFile(
+    join(dataDir, 'annotations', 'beacon', 'v1', 'signal.json'),
+    JSON.stringify({
+      chapter: 'beacon/v1/signal',
+      reviewed: true,
+      pages: [
+        { n: 1, summary: '' },
+        { n: 2, summary: '海鸥盘旋在雾气散开的清晨码头', setting: '石堤码头', mood: '明亮' },
+      ],
+    }),
+  );
+
+  const demo = await startDemo({ port: 0, rag: true, semanticSearch: true, dataDir });
+  t.after(demo.close);
+  const llm = await startMockLlmServer(t);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+
+  const origin = `http://127.0.0.1:${demo.port}`;
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const pageErrors = [];
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+
+  await page.goto(`${origin}/search/#rag`);
+  await page.locator('#rag-input').waitFor({ state: 'visible' });
+  await page.locator('#rag-input').fill('清晨码头 雾气');
+  await page.locator('#rag-form button[type="submit"]').click();
+
+  const firstHit = page.locator('#rag-results li a').first();
+  await firstHit.waitFor({ state: 'visible' });
+  assert.equal(await firstHit.getAttribute('href'), '/beacon/v1/signal/#p2');
+  assert.match(await page.locator('#rag-results .rag-hit-snippet').first().innerText(), /\[画面\] 海鸥盘旋在雾气散开的清晨码头/);
+
+  await page.locator('.rag-byok summary').click();
+  await page.locator('#rag-byok-endpoint').fill(`http://127.0.0.1:${llm.port}/v1`);
+  await page.locator('#rag-byok-model').fill('mock-vlm-cite');
+  await page.locator('#rag-byok-key').fill('sk-mock-secret');
+  await page.locator('#rag-ask-btn').click();
+  await page.getByText('AI 回答生成完成，点击 [编号] 可直达原漫页码。').waitFor();
+
+  const cite = page.locator('#rag-answer a.rag-cite').first();
+  assert.equal(await cite.getAttribute('href'), '/beacon/v1/signal/#p2');
+  await cite.click();
+  await page.waitForFunction(() => globalThis.document.getElementById('reader')?.galleryReader?.getState().page === 2);
+  assert.equal(new URL(page.url()).hash, '#p2');
+  assert.deepEqual(pageErrors, []);
 });

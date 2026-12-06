@@ -17,6 +17,18 @@ const TERM_HIT_SQL = `
   JOIN series s ON s.id = i.series_id
 `;
 
+const TERM_ANN_SQL = `
+  SELECT a.id AS ann_id, a.text AS text, a.text_norm AS text_norm,
+         p.n AS page_n, c.id AS chapter_id, c.title AS chapter_title, c.number AS chapter_number,
+         i.id AS issue_id, i.title AS issue_title, i.number AS issue_number,
+         s.id AS series_id, s.title AS series_title, s.sort AS series_sort
+  FROM annotations a
+  JOIN pages p ON p.id = a.page_id
+  JOIN chapters c ON c.id = p.chapter_id
+  JOIN issues i ON i.id = c.issue_id
+  JOIN series s ON s.id = i.series_id
+`;
+
 const HYDRATE_SQL = `
   SELECT s.id AS series_id, s.title AS series_title,
          i.id AS issue_id, i.title AS issue_title, i.number AS issue_number,
@@ -30,6 +42,18 @@ const HYDRATE_SQL = `
   WHERE c.id = ? AND p.n BETWEEN ? AND ?
   ORDER BY p.n, l.id
 `;
+
+const HYDRATE_ANN_SQL = `
+  SELECT p.n AS page_n, a.text AS text
+  FROM pages p
+  JOIN annotations a ON a.page_id = p.id
+  WHERE p.chapter_id = ? AND p.n BETWEEN ? AND ?
+  ORDER BY p.n, a.id
+`;
+
+function hasAnnotationsTable(db) {
+  return Boolean(db.selectValue("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'annotations' LIMIT 1"));
+}
 
 function validateChapterId(chapterId) {
   const parts = typeof chapterId === 'string' ? chapterId.split('/') : [];
@@ -59,28 +83,70 @@ export function hydrateWindowFromDb(db, {
   const rows = db.selectObjects(HYDRATE_SQL, [chapterId, startPage, endPage]);
   if (!rows.length) return null;
 
+  const annRows = hasAnnotationsTable(db)
+    ? db.selectObjects(HYDRATE_ANN_SQL, [chapterId, startPage, endPage])
+    : [];
+  const annByPage = new Map();
+  for (const row of annRows) {
+    if (Number.isSafeInteger(row.page_n) && typeof row.text === 'string' && row.text.trim()) {
+      annByPage.set(row.page_n, row.text.trim());
+    }
+  }
+
   const firstMeta = rows[0];
   const boxRefs = [];
-  const lines = [];
+  const annotationRefs = [];
+  const pagesByN = new Map();
   let minPage = Infinity;
   let maxPage = 0;
 
   for (const row of rows) {
-    if (Number.isSafeInteger(row.page_n)) {
-      if (row.page_n < minPage) minPage = row.page_n;
-      if (row.page_n > maxPage) maxPage = row.page_n;
+    if (!Number.isSafeInteger(row.page_n)) continue;
+    if (row.page_n < minPage) minPage = row.page_n;
+    if (row.page_n > maxPage) maxPage = row.page_n;
+    let bucket = pagesByN.get(row.page_n);
+    if (!bucket) {
+      bucket = { boxLines: [], annText: annByPage.get(row.page_n) ?? '' };
+      pagesByN.set(row.page_n, bucket);
     }
     if (typeof row.text === 'string' && row.text.trim() && Number.isSafeInteger(row.box_i) && row.box_i >= 0) {
-      boxRefs.push({ pageN: row.page_n, boxI: row.box_i, text: row.text.trim() });
-      lines.push(`p${row.page_n}: ${row.text.trim()}`);
+      const text = row.text.trim();
+      boxRefs.push({ pageN: row.page_n, boxI: row.box_i, text });
+      bucket.boxLines.push(`p${row.page_n}: ${text}`);
     }
   }
-  if (!boxRefs.length) return null;
 
-  const matchedPreferred = preferredPageN !== null && preferredBoxI !== null
-    ? boxRefs.find((b) => b.pageN === preferredPageN && b.boxI === preferredBoxI)
-    : null;
-  const anchor = matchedPreferred ?? boxRefs[0];
+  const lines = [];
+  for (const pageN of [...pagesByN.keys()].sort((a, b) => a - b)) {
+    const bucket = pagesByN.get(pageN);
+    lines.push(...bucket.boxLines);
+    if (bucket.annText) {
+      annotationRefs.push({ pageN, text: bucket.annText });
+      lines.push(`p${pageN} [画面]: ${bucket.annText}`);
+    }
+  }
+  if (!boxRefs.length && !annotationRefs.length) return null;
+
+  let firstBoxPageN;
+  let firstBoxI;
+  let url;
+  if (boxRefs.length) {
+    const matchedPreferred = preferredPageN !== null && preferredBoxI !== null
+      ? boxRefs.find((b) => b.pageN === preferredPageN && b.boxI === preferredBoxI)
+      : null;
+    const anchor = matchedPreferred ?? boxRefs[0];
+    firstBoxPageN = anchor.pageN;
+    firstBoxI = anchor.boxI;
+    url = `/${chapterId}/#p${anchor.pageN}b${anchor.boxI}`;
+  } else {
+    const annAnchor = (preferredPageN !== null
+      ? annotationRefs.find((a) => a.pageN === preferredPageN)
+      : null) ?? annotationRefs[0];
+    firstBoxPageN = annAnchor.pageN;
+    firstBoxI = null;
+    url = `/${chapterId}/#p${annAnchor.pageN}`;
+  }
+
   const actualStart = Number.isFinite(minPage) ? minPage : startPage;
   const actualEnd = maxPage > 0 ? maxPage : endPage;
   const pageLabel = actualStart === actualEnd ? `第 ${actualStart} 页` : `第 ${actualStart}–${actualEnd} 页`;
@@ -98,23 +164,24 @@ export function hydrateWindowFromDb(db, {
     chapterNumber: firstMeta.chapter_number,
     startPage: actualStart,
     endPage: actualEnd,
-    firstBoxPageN: anchor.pageN,
-    firstBoxI: anchor.boxI,
-    url: `/${chapterId}/#p${anchor.pageN}b${anchor.boxI}`,
+    firstBoxPageN,
+    firstBoxI,
+    url,
     text: `${header}\n${lines.join('\n')}`,
     boxRefs,
+    annotationRefs,
   };
 }
 
-function queryTermRows(db, term, seriesId) {
+function queryTermRowsFrom(db, baseSql, ftsTable, ftsJoinCol, normCol, term, seriesId) {
   const isMatch = [...term].length >= 3;
   const where = isMatch
-    ? ' JOIN lines_fts ON lines_fts.rowid = l.id WHERE lines_fts MATCH ?'
-    : " WHERE l.text_norm LIKE ? ESCAPE '\\'";
+    ? ` JOIN ${ftsTable} ON ${ftsTable}.rowid = ${ftsJoinCol} WHERE ${ftsTable} MATCH ?`
+    : ` WHERE ${normCol} LIKE ? ESCAPE '\\'`;
   const bind = [isMatch ? ftsPhrase(term) : likePattern(term)];
   if (seriesId) bind.push(seriesId);
   bind.push(120);
-  return db.selectObjects(`${TERM_HIT_SQL}${where}${seriesId ? ' AND s.id = ?' : ''} LIMIT ?`, bind);
+  return db.selectObjects(`${baseSql}${where}${seriesId ? ' AND s.id = ?' : ''} LIMIT ?`, bind);
 }
 
 /**
@@ -139,38 +206,62 @@ export function retrieveStoryWindows(db, rawQuery, {
   }
   if (terms.length === 0) return { terms: [], chunks: [], filteredSpoilerCount: 0 };
 
-  // 按 (chapterId, pageN) 聚合命中的独立词与行号。
+  // 按 (chapterId, pageN) 聚合命中的独立词与行号/画面标注。
+  const withAnnotations = hasAnnotationsTable(db);
   const pageHits = new Map();
+  const ensurePageHit = (row) => {
+    const key = `${row.chapter_id}\0${row.page_n}`;
+    let entry = pageHits.get(key);
+    if (!entry) {
+      entry = {
+        chapterId: row.chapter_id,
+        pageN: row.page_n,
+        seriesSort: row.series_sort,
+        matchedTerms: new Set(),
+        hitCount: 0,
+        rawScore: 0,
+        bestLineScore: -1,
+        bestBoxI: null,
+      };
+      pageHits.set(key, entry);
+    }
+    return entry;
+  };
+
   for (const item of terms) {
-    const rows = queryTermRows(db, item.term, seriesId);
+    const lineRows = queryTermRowsFrom(db, TERM_HIT_SQL, 'lines_fts', 'l.id', 'l.text_norm', item.term, seriesId);
     const seenLines = new Set();
-    for (const row of rows) {
+    for (const row of lineRows) {
       if (!isRouteId(row.series_id) || typeof row.chapter_id !== 'string') continue;
       validateChapterId(row.chapter_id);
       if (seenLines.has(row.line_id)) continue;
       seenLines.add(row.line_id);
-      const key = `${row.chapter_id}\0${row.page_n}`;
-      let entry = pageHits.get(key);
-      if (!entry) {
-        entry = {
-          chapterId: row.chapter_id,
-          pageN: row.page_n,
-          seriesSort: row.series_sort,
-          matchedTerms: new Set(),
-          hitCount: 0,
-          rawScore: 0,
-          bestLineScore: -1,
-          bestBoxI: row.box_i,
-        };
-        pageHits.set(key, entry);
-      }
+      const entry = ensurePageHit(row);
       entry.matchedTerms.add(item.term);
       entry.hitCount += 1;
       entry.rawScore += item.weight;
       const lineWeight = item.weight * 10 + (item.exact ? 5 : 0);
-      if (lineWeight > entry.bestLineScore) {
+      if (entry.bestBoxI === null || lineWeight > entry.bestLineScore) {
         entry.bestLineScore = lineWeight;
         entry.bestBoxI = row.box_i;
+      }
+    }
+    if (withAnnotations) {
+      const annRows = queryTermRowsFrom(db, TERM_ANN_SQL, 'annotations_fts', 'a.id', 'a.text_norm', item.term, seriesId);
+      const seenAnns = new Set();
+      for (const row of annRows) {
+        if (!isRouteId(row.series_id) || typeof row.chapter_id !== 'string') continue;
+        validateChapterId(row.chapter_id);
+        if (seenAnns.has(row.ann_id)) continue;
+        seenAnns.add(row.ann_id);
+        const entry = ensurePageHit(row);
+        entry.matchedTerms.add(item.term);
+        entry.hitCount += 1;
+        entry.rawScore += item.weight;
+        const annWeight = item.weight * 8 + (item.exact ? 3 : 0);
+        if (entry.bestBoxI === null && annWeight > entry.bestLineScore) {
+          entry.bestLineScore = annWeight;
+        }
       }
     }
   }

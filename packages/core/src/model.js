@@ -5,7 +5,7 @@
 // 模型是「纯数据」：只有字符串、数字与数组，没有类、没有方法、没有循环引用，所以能直接
 // JSON 序列化交给 Astro 页面、写进索引分片、或喂给 DB 构建。key / URL / 图片 key 的拼法
 // 只在这里出现一次——它们是站点、sitemap、manifest、对象存储四处都要一致的东西。
-import { CHAPTER_KEY_RE } from './schema.js';
+import { CHAPTER_KEY_RE, hasAnnotationContent } from './schema.js';
 import { boxesInReadingOrder } from './text-anchors.js';
 
 /** @param {string} seriesId @param {string} issueId @param {string} chapterId */
@@ -82,10 +82,10 @@ export function imageKey(prefix, key, n, hash, ext) {
 /**
  * @param {import('./schema.js').SeriesMeta[]} seriesList
  * @param {Map<string, import('./schema.js').ChapterText>} textsByKey  以 chapter key 为键
- * @param {{imagePrefix?: string}} [opts]
+ * @param {{imagePrefix?: string, annotationsByKey?: Map<string, import('./schema.js').ChapterAnnotation>}} [opts]
  * @returns {Gallery}
  */
-export function buildGallery(seriesList, textsByKey = new Map(), { imagePrefix = 'img/' } = {}) {
+export function buildGallery(seriesList, textsByKey = new Map(), { imagePrefix = 'img/', annotationsByKey = new Map() } = {}) {
   const problems = [];
   const dupSeries = new Set();
   const seenSeries = new Set();
@@ -128,6 +128,14 @@ export function buildGallery(seriesList, textsByKey = new Map(), { imagePrefix =
               if (n > ch.pages.length) problems.push(`${key} 的台词稿有第 ${n} 页，但 meta 里这一话只有 ${ch.pages.length} 页`);
             }
           }
+          const ann = annotationsByKey.get(key);
+          if (ann && !ann.reviewed) problems.push(`${key} 的画面标注尚未完成人工校对（reviewed 必须为 true）`);
+          const annByN = new Map((ann?.pages ?? []).map((p) => [p.n, p]));
+          if (ann) {
+            for (const n of annByN.keys()) {
+              if (n > ch.pages.length) problems.push(`${key} 的画面标注有第 ${n} 页，但 meta 里这一话只有 ${ch.pages.length} 页`);
+            }
+          }
           return {
             id: ch.id,
             number: ch.number,
@@ -139,16 +147,20 @@ export function buildGallery(seriesList, textsByKey = new Map(), { imagePrefix =
             hasText: Boolean(text),
             prev: null,
             next: null,
-            pages: ch.pages.map((p) => ({
-              n: p.n,
-              img: p.img,
-              w: p.w,
-              h: p.h,
-              keys: {
-                webp: imageKey(imagePrefix, key, p.n, p.img, 'webp'),
-              },
-              boxes: boxesInReadingOrder(textByN.get(p.n)),
-            })),
+            pages: ch.pages.map((p) => {
+              const annPage = annByN.get(p.n);
+              return {
+                n: p.n,
+                img: p.img,
+                w: p.w,
+                h: p.h,
+                keys: {
+                  webp: imageKey(imagePrefix, key, p.n, p.img, 'webp'),
+                },
+                boxes: boxesInReadingOrder(textByN.get(p.n)),
+                ...(annPage && hasAnnotationContent(annPage) ? { annotation: annPage } : {}),
+              };
+            }),
           };
         }),
       })),
@@ -158,6 +170,10 @@ export function buildGallery(seriesList, textsByKey = new Map(), { imagePrefix =
   for (const key of textsByKey.keys()) {
     if (!CHAPTER_KEY_RE.test(key)) problems.push(`台词稿的 chapter 不是 <series>/<issue>/<chapter>：${key}`);
     else if (!known.has(key)) problems.push(`台词稿 ${key} 在 meta 里没有对应的话`);
+  }
+  for (const key of annotationsByKey.keys()) {
+    if (!CHAPTER_KEY_RE.test(key)) problems.push(`画面标注的 chapter 不是 <series>/<issue>/<chapter>：${key}`);
+    else if (!known.has(key)) problems.push(`画面标注 ${key} 在 meta 里没有对应的话`);
   }
   if (problems.length) {
     const err = new Error(`meta 与 text 对不上：\n  · ${problems.join('\n  · ')}`);

@@ -17,6 +17,8 @@
 //     保证全局唯一，另存 series_id / issue_id 外键列，§4「恰好 2 字走 LIKE 时先按作品/期过滤」
 //     就是靠这两列 join 上去的。
 import { issueKey } from '../model.js';
+import { normalizeText } from '../normalize.js';
+import { formatPageAnnotation } from '../schema.js';
 import { initSqlite } from './open.js';
 export { initSqlite, openGalleryDb } from './open.js';
 
@@ -43,6 +45,27 @@ CREATE INDEX chapters_issue_id ON chapters(issue_id);
 CREATE INDEX issues_series_id ON issues(series_id);
 `;
 
+const ANNOTATIONS_SCHEMA_SQL = `
+CREATE TABLE annotations (id INTEGER PRIMARY KEY, page_id INTEGER, text TEXT, text_norm TEXT);
+CREATE VIRTUAL TABLE annotations_fts USING fts5(text_norm, content='annotations', content_rowid='id', tokenize='trigram');
+`;
+const ANNOTATIONS_INDEX_SQL = 'CREATE INDEX annotations_page_id ON annotations(page_id);';
+
+function hasSearchableAnnotations(gallery) {
+  for (const s of gallery.series) {
+    for (const iss of s.issues) {
+      for (const ch of iss.chapters) {
+        for (const p of ch.pages) {
+          if (!p.annotation) continue;
+          const formatted = formatPageAnnotation(p.annotation);
+          if (formatted && normalizeText(formatted)) return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
 /** 库里的实体表，按依赖顺序（不含 FTS 虚表）。 */
 export const TABLES = ['series', 'issues', 'chapters', 'pages', 'lines'];
 
@@ -63,12 +86,16 @@ export async function buildGalleryDb(gallery, { pageSize }) {
   try {
     // 必须是第一条语句：page_size 只在库还没分配任何页时能定下来
     db.exec(`PRAGMA page_size=${pageSize}`);
+    const withAnnotations = hasSearchableAnnotations(gallery);
     db.exec(SCHEMA_SQL);
+    if (withAnnotations) db.exec(ANNOTATIONS_SCHEMA_SQL);
     // 一个事务灌完：每条 INSERT 各自提交的话，几万行台词要写几万次日志
-    db.transaction(() => insertGallery(db, gallery));
+    db.transaction(() => insertGallery(db, gallery, { withAnnotations }));
     // 外部内容表不会自动跟着 lines 走，灌完必须显式 rebuild，否则 MATCH 永远空
     db.exec("INSERT INTO lines_fts(lines_fts) VALUES('rebuild')");
+    if (withAnnotations) db.exec("INSERT INTO annotations_fts(annotations_fts) VALUES('rebuild')");
     db.exec(INDEX_SQL);
+    if (withAnnotations) db.exec(ANNOTATIONS_INDEX_SQL);
     // 内存库会回答 memory 而不是 delete——无妨，导出的文件头本来就是非 WAL 的；这条是给
     // 「将来换成文件库」时兜底，保证导出物永远不是 WAL。
     db.exec('PRAGMA journal_mode=DELETE');
@@ -87,17 +114,19 @@ export async function buildGalleryDb(gallery, { pageSize }) {
  * @param {import('@sqlite.org/sqlite-wasm').Database} db
  * @param {import('../model.js').Gallery} gallery
  */
-function insertGallery(db, gallery) {
+function insertGallery(db, gallery, { withAnnotations = false } = {}) {
   const stmts = {
     series: db.prepare('INSERT INTO series(id, title, sort) VALUES (?, ?, ?)'),
     issues: db.prepare('INSERT INTO issues(id, series_id, number, title, published) VALUES (?, ?, ?, ?, ?)'),
     chapters: db.prepare('INSERT INTO chapters(id, issue_id, number, title, url) VALUES (?, ?, ?, ?, ?)'),
     pages: db.prepare('INSERT INTO pages(id, chapter_id, n, img, w, h) VALUES (?, ?, ?, ?, ?, ?)'),
     lines: db.prepare('INSERT INTO lines(id, page_id, ord, x, y, w, h, text, text_norm) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'),
+    ...(withAnnotations ? { annotations: db.prepare('INSERT INTO annotations(id, page_id, text, text_norm) VALUES (?, ?, ?, ?)') } : {}),
   };
   try {
     let pageId = 0;
     let lineId = 0;
+    let annId = 0;
     for (const s of gallery.series) {
       stmts.series.bind([s.id, s.title, s.sort]).stepReset();
       for (const iss of s.issues) {
@@ -114,6 +143,14 @@ function insertGallery(db, gallery) {
               if (!b.tn) continue;
               lineId += 1;
               stmts.lines.bind([lineId, pageId, b.i, b.x, b.y, b.w, b.h, b.t, b.tn]).stepReset();
+            }
+            if (stmts.annotations && p.annotation) {
+              const annText = formatPageAnnotation(p.annotation);
+              const annNorm = annText ? normalizeText(annText) : '';
+              if (annText && annNorm) {
+                annId += 1;
+                stmts.annotations.bind([annId, pageId, annText, annNorm]).stepReset();
+              }
             }
           }
         }

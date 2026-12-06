@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
-import { buildGalleryDb, openGalleryDb, computeChunkManifest, sha256Hex } from '@gallery/core';
+import { buildGallery, buildGalleryDb, openGalleryDb, computeChunkManifest, sha256Hex, parseSeriesMeta, parseChapterAnnotation } from '@gallery/core';
 import { buildStoryChunks, embedLocalHash, encodeRagIndex, LOCAL_HASH_MODEL_ID } from '@gallery/core/rag';
 import { loadGallery } from '../../../scripts/lib/data.mjs';
 import {
@@ -340,6 +340,100 @@ test('createQueryEmbedder（onnx-cdn SHA-256 校验）与 queryRag 混合检索�
     const outVec = await embedder('灯塔');
     assert.equal(outVec.length, 4);
     assert.ok(Math.abs(outVec[0] - 0.5) < 1e-5);
+  } finally {
+    db.close();
+  }
+});
+
+test('无台词画面标注：词法检索、混合 RRF 与 BYOK 安全引用支持 #p<n> 页级直达锚点', async () => {
+  const silentMeta = parseSeriesMeta({
+    id: 'harbor',
+    title: '无声港湾',
+    issues: [
+      {
+        id: 'v1',
+        number: 1,
+        title: '上篇',
+        chapters: [
+          {
+            id: 'ep1',
+            number: 1,
+            title: '第一话 静止时刻',
+            pages: [
+              { n: 1, img: '0123456789ab', w: 800, h: 1200 },
+              { n: 2, img: '123456789abc', w: 800, h: 1200 },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+  const ann = parseChapterAnnotation({
+    chapter: 'harbor/v1/ep1',
+    reviewed: true,
+    pages: [
+      { n: 2, summary: '角色默默焚毁信封看着灰烬飘向海面', setting: '石堤角落', mood: '寂静' },
+    ],
+  });
+  const gallery = buildGallery([silentMeta], new Map(), {
+    annotationsByKey: new Map([[ann.chapter, ann]]),
+  });
+  const dbBytes = await buildGalleryDb(gallery, { pageSize: 4096 });
+  const db = await openGalleryDb(dbBytes);
+  try {
+    const lexical = retrieveStoryWindows(db, '焚毁信封', { limit: 4 });
+    assert.equal(lexical.chunks.length, 1);
+    assert.equal(lexical.chunks[0].url, '/harbor/v1/ep1/#p2');
+    assert.equal(lexical.chunks[0].firstBoxI, null);
+    assert.equal(lexical.chunks[0].annotationRefs.length, 1);
+
+    const chunks = buildStoryChunks(gallery, { windowPages: 2, windowStride: 1 });
+    const vectors = chunks.map((c) => embedLocalHash(c.text, 64));
+    const ragBytes = encodeRagIndex({ modelId: LOCAL_HASH_MODEL_ID, dim: 64, chunks, vectors, ivfThreshold: 100 });
+    const ragMeta = {
+      version: 'silent',
+      key: 'rag/rag-silent.bin',
+      size: ragBytes.byteLength,
+      sha256: await sha256Hex(ragBytes),
+      modelId: LOCAL_HASH_MODEL_ID,
+      dim: 64,
+      isIvf: false,
+      chunkCount: chunks.length,
+    };
+    const ragIndex = await loadRagIndex({
+      config: { images: { hosts: ['img.example.org'] }, rag: { prefix: 'rag/', release: ragMeta, embedding: { provider: 'local-hash', model_id: LOCAL_HASH_MODEL_ID, dim: 64 } } },
+      fetchImpl: async () => new Response(ragBytes),
+    });
+    const hybrid = await queryRag({
+      db,
+      ragIndex,
+      embedQuery: async (q) => embedLocalHash(q, 64),
+      query: '焚毁信封 石堤',
+      limit: 4,
+    });
+    assert.equal(hybrid.mode, 'hybrid');
+    assert.equal(hybrid.chunks[0].url, '/harbor/v1/ep1/#p2');
+
+    // renderCitedAnswer 接受 #p2 并继续拦截非法链接
+    const createdLinks = [];
+    const fakeDoc = {
+      createTextNode: (text) => ({ nodeType: 3, textContent: text }),
+      createElement: () => ({ href: '', className: '', textContent: '', title: '' }),
+    };
+    const box = {
+      firstChild: null,
+      appendChild(child) {
+        if (child.href) createdLinks.push(child);
+      },
+    };
+    const prompt = buildRagPrompt('烧掉信件的场景在哪一页？', hybrid.chunks);
+    assert.equal(prompt.citations[0].url, '/harbor/v1/ep1/#p2');
+    renderCitedAnswer(box, '主角在石堤角落焚毁信封[1]，无效链接[2]。', [
+      ...prompt.citations,
+      { index: 2, url: 'javascript:alert(1)' },
+    ], fakeDoc);
+    assert.equal(createdLinks.length, 1);
+    assert.equal(createdLinks[0].href, '/harbor/v1/ep1/#p2');
   } finally {
     db.close();
   }

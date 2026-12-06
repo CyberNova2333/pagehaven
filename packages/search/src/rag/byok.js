@@ -4,7 +4,7 @@
 
 export const BYOK_STORAGE_KEY = 'pagehaven:rag-byok';
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
-const VALID_CITE_URL_RE = /^\/[a-z0-9][a-z0-9-]{0,62}\/[a-z0-9][a-z0-9-]{0,62}\/[a-z0-9][a-z0-9-]{0,62}\/#p\d+b\d+$/;
+const VALID_CITE_URL_RE = /^\/[a-z0-9][a-z0-9-]{0,62}\/[a-z0-9][a-z0-9-]{0,62}\/[a-z0-9][a-z0-9-]{0,62}\/#p\d+(?:b\d+)?$/;
 
 /**
  * 校验并规范化 OpenAI-Compatible Chat Completions 接口地址。

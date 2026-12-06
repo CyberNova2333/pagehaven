@@ -18,8 +18,9 @@ const FIELDS = {
   showSearch: ['appearance', 'show_search'], showLibrary: ['appearance', 'show_library'],
   rangeSearch: ['features', 'range_search'],
   textLayer: ['features', 'text_layer'], enhancedReader: ['features', 'comimi_reader'],
+  rag: ['features', 'rag'], semanticSearch: ['features', 'semantic_search'],
 };
-const BOOLEANS = new Set(['showSearch', 'showLibrary', 'rangeSearch', 'textLayer', 'enhancedReader']);
+const BOOLEANS = new Set(['showSearch', 'showLibrary', 'rangeSearch', 'textLayer', 'enhancedReader', 'rag', 'semanticSearch']);
 const STATIC_FILES = new Map([
   ['/', [join(ROOT, 'scripts', 'customize', 'index.html'), 'text/html; charset=utf-8']],
   ['/customize.js', [join(ROOT, 'scripts', 'customize', 'customize.js'), 'text/javascript; charset=utf-8']],

@@ -6,7 +6,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join, relative, extname, basename } from 'node:path';
 import yaml from 'js-yaml';
-import { buildGallery, parseSeriesMeta, parseChapterText } from '@gallery/core';
+import { buildGallery, parseSeriesMeta, parseChapterText, parseChapterAnnotation } from '@gallery/core';
 import { DATA_DIR } from './paths.mjs';
 
 async function walk(dir, out = []) {
@@ -86,10 +86,32 @@ export async function loadGallery({ dataDir = DATA_DIR, imagePrefix = 'img/' } =
       problems.push(...(e.issues ?? [e.message]));
     }
   }
+  const annDir = join(dataDir, 'annotations');
+  const annotationsByKey = new Map();
+  for (const f of contentFiles(await walk(annDir), ['.json'], dataDir, problems)) {
+    const source = relative(dataDir, f);
+    let raw;
+    try {
+      raw = JSON.parse(await readFile(f, 'utf8'));
+    } catch (e) {
+      problems.push(`${source}: JSON 解析失败：${e.message}`);
+      continue;
+    }
+    try {
+      const ann = parseChapterAnnotation(raw, { source });
+      const expectedKey = relative(annDir, f).replace(/\\/g, '/').replace(/\.json$/, '');
+      if (ann.chapter !== expectedKey) problems.push(`${source}: chapter（${ann.chapter}）必须与路径（${expectedKey}）一致`);
+      if (!ann.reviewed) problems.push(`${source}: 必须设置 reviewed: true 才能纳入正式数据（请经 ingest:annotations --accept-reviewed 导入）`);
+      if (annotationsByKey.has(ann.chapter)) problems.push(`${source}: chapter ${ann.chapter} 重复`);
+      annotationsByKey.set(ann.chapter, ann);
+    } catch (e) {
+      problems.push(...(e.issues ?? [e.message]));
+    }
+  }
   if (problems.length) {
     const err = new Error(`data/ 不合法（共 ${problems.length} 处）：\n  · ${problems.join('\n  · ')}`);
     err.issues = problems;
     throw err;
   }
-  return buildGallery(seriesList, texts, { imagePrefix });
+  return buildGallery(seriesList, texts, { imagePrefix, annotationsByKey });
 }

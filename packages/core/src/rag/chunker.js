@@ -3,6 +3,7 @@
 // 漫画剧情滑动窗口切块与多词查询抽取（纯 Web 标准，不依赖 Node）。
 import { normalizeText } from '../normalize.js';
 import { isRouteId } from '../route-id.js';
+import { formatPageAnnotation } from '../schema.js';
 import { boxesInReadingOrder } from '../text-anchors.js';
 
 const STOP_PHRASES = [
@@ -77,30 +78,45 @@ export function buildStoryChunks(gallery, { windowPages = 2, windowStride = 1, m
           if (seenRanges.has(rangeKey)) continue;
           seenRanges.add(rangeKey);
 
-          const boxRefs = [];
+          const pageItems = [];
           for (const page of slice) {
-            for (const item of pageLines(page)) boxRefs.push(item);
+            for (const item of pageLines(page)) pageItems.push({ kind: 'line', ...item });
+            const annText = formatPageAnnotation(page.annotation);
+            if (annText) {
+              pageItems.push({ kind: 'ann', pageN: page.n, text: annText });
+            }
           }
-          if (boxRefs.length === 0) continue;
+          if (pageItems.length === 0) continue;
 
           const pageLabel = startPage === endPage ? `第 ${startPage} 页` : `第 ${startPage}–${endPage} 页`;
           const header = `[${series.title} | ${issue.title} | ${chapter.title} | ${pageLabel}]`;
           const bodyParts = [];
           const usedRefs = [];
+          const usedAnnotations = [];
           let totalChars = header.length;
 
-          for (const ref of boxRefs) {
-            const line = `p${ref.pageN}: ${ref.text}`;
+          for (const item of pageItems) {
+            const line = item.kind === 'ann' ? `p${item.pageN} [画面]: ${item.text}` : `p${item.pageN}: ${item.text}`;
             const nextLen = totalChars + 1 + line.length;
-            if (usedRefs.length > 0 && nextLen > maxChunkChars) break;
+            if (usedRefs.length + usedAnnotations.length > 0 && nextLen > maxChunkChars) break;
             bodyParts.push(line);
-            usedRefs.push({ pageN: ref.pageN, boxI: ref.boxI, text: ref.text });
+            if (item.kind === 'ann') usedAnnotations.push({ pageN: item.pageN, text: item.text });
+            else usedRefs.push({ pageN: item.pageN, boxI: item.boxI, text: item.text });
             totalChars = nextLen;
           }
 
-          const first = usedRefs[0];
+          const firstBox = usedRefs[0] ?? null;
+          const firstAnn = usedAnnotations[0] ?? null;
+          if (!firstBox && !firstAnn) continue;
+          const firstBoxPageN = firstBox ? firstBox.pageN : firstAnn.pageN;
+          const firstBoxI = firstBox ? firstBox.boxI : null;
+          const url = firstBox
+            ? `/${chapter.key}/#p${firstBox.pageN}b${firstBox.boxI}`
+            : `/${chapter.key}/#p${firstAnn.pageN}`;
           const text = `${header}\n${bodyParts.join('\n')}`;
-          const textNorm = normalizeText(`${series.title} ${chapter.title} ${usedRefs.map((r) => r.text).join(' ')}`);
+          const textNorm = normalizeText(
+            `${series.title} ${chapter.title} ${[...usedRefs.map((r) => r.text), ...usedAnnotations.map((a) => a.text)].join(' ')}`,
+          );
           if (!textNorm) continue;
 
           chunks.push({
@@ -115,12 +131,13 @@ export function buildStoryChunks(gallery, { windowPages = 2, windowStride = 1, m
             chapterNumber: chapter.number,
             startPage,
             endPage,
-            firstBoxPageN: first.pageN,
-            firstBoxI: first.boxI,
-            url: `/${chapter.key}/#p${first.pageN}b${first.boxI}`,
+            firstBoxPageN,
+            firstBoxI,
+            url,
             text,
             textNorm,
             boxRefs: usedRefs,
+            annotationRefs: usedAnnotations,
           });
           if (end === pages.length) break;
         }

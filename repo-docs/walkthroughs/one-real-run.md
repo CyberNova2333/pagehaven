@@ -23,13 +23,13 @@
 
 同一检出中并行构建时，每个任务指定一个独占的 `BUILD_WORK_DIR`，例如 `BUILD_WORK_DIR=/tmp/pagehaven-a pnpm run build`。对应任务的站点输入、平台模板、Astro 工作区以及默认的 `dist/`、`out/` 都在这个目录中。分步运行构建或 `check` 时沿用同一环境；显式设置的 `DIST_DIR` 和 `OUT_DIR` 仍优先。
 
-[对应实现](../../scripts/build-manifest.mjs)，定位 `buildManifest、verifyOnly、MISSING_FILE`。
+[对应实现](../../scripts/build-manifest.mjs)，定位 `buildManifest、verifyOnly、MISSING_FILE`。若作品包含无台词动作页，可通过 [ingest-annotations.mjs](../../scripts/ingest-annotations.mjs) 生成草稿并经 `--accept-reviewed` 导入 `data/annotations/`（`reviewed: true`）。
 
 ## Step 2: 给检索库绑定相同版本
 
 文字与元数据进入可在浏览器使用的 SQLite 检索库。建库步骤核对已有清单的版本和内容指纹，写出带版本的库及分块清单，再把数据库指针和分块清单原始字节的摘要 `chunksSha256` 回填发布清单。启用 `features.range_search` 的页面据此验清单，再按 SQLite 实际读取的页校验分块。跳过版本核对会让页面指向另一批缓存字节，所以同名发布对象不能任意覆盖。
 
-读者点开台词结果时，站点用已核对的作品、期、话标识和页框编号生成站内链接。旧检索库中保存的历史地址也按这些标识定位。
+读者点开台词结果时，站点用已核对的作品、期、话标识和页框编号生成站内链接（无台词的画面标注结果直达 `/<series>/<issue>/<chapter>/#p<n>`）。旧检索库中保存的历史地址也按这些标识定位。
 
 [对应实现](../../scripts/build-db.mjs)，定位 `readManifest、resolveVersion、galleryFingerprint`。若配置开启 `features.semantic_search`，紧随其后的 [向量索引构建](../../scripts/build-rag.mjs) 会生成 `out/rag/rag-<version>.bin` 与 `.chunks.json` 并回填 `manifest.rag`（关闭时清理陈旧产物并退出 0）。
 

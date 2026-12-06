@@ -27,11 +27,12 @@ const baseSearchConfig = {
 };
 const ragConfig = 'rag' in siteConfig ? siteConfig.rag : null;
 const searchRag = 'searchRag' in gallery ? gallery.searchRag : null;
+const annotatedPages = 'annotatedPages' in gallery && typeof gallery.annotatedPages === 'number' ? gallery.annotatedPages : 0;
 const searchConfig = features.rag
   ? {
       ...baseSearchConfig,
       features: { ...baseSearchConfig.features, rag: true, semantic_search: Boolean(features.semantic_search) },
-      rag: { ...(ragConfig ?? {}), release: searchRag ?? null },
+      rag: { ...(ragConfig ?? {}), release: searchRag ?? null, ...(annotatedPages > 0 ? { annotatedPages } : {}) },
     }
   : baseSearchConfig;
 ---
@@ -78,7 +79,7 @@ const searchConfig = features.rag
     <button id="meta-more" class="btn" type="button" hidden>加载更多作品</button>
   </section>
 
-  {features.rag && <RagWorkbench series={gallery.series} {noContent} {noText} semanticEnabled={Boolean(features.semantic_search)} />}
+  {features.rag && <RagWorkbench series={gallery.series} {noContent} noText={noText && annotatedPages === 0} semanticEnabled={Boolean(features.semantic_search)} />}
 
   <noscript>
     <p class="muted">检索在浏览器里完成，需要 JavaScript。可从<a href="/#series">首页作品目录</a>进入阅读。</p>

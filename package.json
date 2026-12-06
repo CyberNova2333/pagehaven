@@ -12,6 +12,7 @@
     "customize": "node scripts/customize.mjs",
     "ingest:labelplus": "node scripts/ingest-labelplus.mjs",
     "ingest:ocr": "node scripts/ingest-ocr.mjs",
+    "ingest:annotations": "node scripts/ingest-annotations.mjs",
     "build:config": "node scripts/build-config.mjs",
     "build:manifest": "node scripts/build-manifest.mjs",
     "verify:manifest": "node scripts/build-manifest.mjs --verify-only",

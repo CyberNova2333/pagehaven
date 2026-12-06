@@ -13,6 +13,7 @@
 
 - **LabelPlus 解析与导入**：[LabelPlus 解析器](../../packages/core/src/labelplus.js) 严格精确匹配 `>>>>>>>>[文件名]<<<<<<<<` 与 `----------------[编号]----------------[x,y,分组]` 分隔符，防止正文中出现的 `————` 或 `>>>` 装饰行被误切；对仅命中前缀但整行格式有误的可疑行输出带 1 起行号的 `warnings`。命令行入口 [ingest-labelplus.mjs](../../scripts/ingest-labelplus.mjs) 支持 `--dry-run` 预览、`CHAPTERS` 章节过滤与 `LABELPLUS_PAGES=auto|number|sequence` 页码映射策略。
 - **OCR 人工校对双阶段门禁**：[ingest-ocr.mjs](../../scripts/ingest-ocr.mjs) 默认要求显式传入 `CHAPTERS`，仅把待校对 JSON 与对照 HTML 写到 `OUT_DIR` 供人工核对，**严禁直接写入 `data/text/`**；只有人工修正并放入 `data/raw/ocr/` 后附带 `--accept-reviewed` 运行，才会正式写入 `data/text/`。
+- **可选画面理解标注门禁**：[schema.js](../../packages/core/src/schema.js) 定义 `PageAnnotationSchema` 与 `ChapterAnnotationSchema`（正式路径为 `data/annotations/<series>/<issue>/<chapter>.json`），[data.mjs](../../scripts/lib/data.mjs) 与 [model.js](../../packages/core/src/model.js) 强制要求 `reviewed: true` 且页码不越界。[ingest-annotations.mjs](../../scripts/ingest-annotations.mjs)（核心在 [annotations.mjs](../../scripts/lib/annotations.mjs)）默认、加 `--with-images` 或 `--vlm`（调用 OpenAI-Compatible Vision 并校验本地/CDN WebP 摘要）时只生成 `OUT_DIR/annotations-review/` 下的 `reviewed: false` JSON 与离线 HTML，只有在人工审核后置于 `data/raw/annotations/` 并以 `--accept-reviewed` 运行才写入正式目录。
 
 ## 台词锚点的持久性
 
@@ -36,8 +37,8 @@
 
 ## 验证钩子
 
-- 核心单测：[schema.test.js](../../packages/core/test/schema.test.js)、[model.test.js](../../packages/core/test/model.test.js)、[labelplus.test.js](../../packages/core/test/labelplus.test.js)、[normalize.test.js](../../packages/core/test/normalize.test.js)
-- 导入与路径集成验证：[ingest-labelplus.test.mjs](../../scripts/test/ingest-labelplus.test.mjs)、[ocr.test.mjs](../../scripts/test/ocr.test.mjs)、[data.test.mjs](../../scripts/test/data.test.mjs)、[check-data.test.mjs](../../scripts/test/check-data.test.mjs)
+- 核心单测：[schema.test.js](../../packages/core/test/schema.test.js)、[model.test.js](../../packages/core/test/model.test.js)、[labelplus.test.js](../../packages/core/test/labelplus.test.js)、[normalize.test.js](../../packages/core/test/normalize.test.js)、[annotations.test.js](../../packages/core/test/annotations.test.js)
+- 导入与路径集成验证：[ingest-labelplus.test.mjs](../../scripts/test/ingest-labelplus.test.mjs)、[ocr.test.mjs](../../scripts/test/ocr.test.mjs)、[ingest-annotations.test.mjs](../../scripts/test/ingest-annotations.test.mjs)、[data.test.mjs](../../scripts/test/data.test.mjs)、[check-data.test.mjs](../../scripts/test/check-data.test.mjs)
 
 ## 延伸阅读
 

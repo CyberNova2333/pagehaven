@@ -11,7 +11,7 @@ import { createCustomizer, parseCustomizeArgs, planCustomization, readCustomSett
 
 const TEMPLATE = await readFile(new URL('../../site.config.yaml', import.meta.url), 'utf8');
 const TOKEN = 'test-session-only-1234567890';
-const FIELD_NAMES = ['title', 'logo', 'tagline', 'theme', 'accent', 'font', 'showSearch', 'showLibrary', 'rangeSearch', 'textLayer', 'enhancedReader'].sort();
+const FIELD_NAMES = ['title', 'logo', 'tagline', 'theme', 'accent', 'font', 'showSearch', 'showLibrary', 'rangeSearch', 'textLayer', 'enhancedReader', 'rag', 'semanticSearch'].sort();
 
 async function workspace(t, text = TEMPLATE) {
   const dir = await mkdtemp(join(tmpdir(), 'pagehaven-customize-'));
@@ -47,6 +47,8 @@ test('自定义设置投影仅包含界面字段，缺失的新配置有兼容�
   delete raw.features.range_search;
   delete raw.features.text_layer;
   delete raw.features.comimi_reader;
+  delete raw.features.rag;
+  delete raw.features.semantic_search;
   const { settings, revision } = readCustomSettings(yaml.dump(raw));
   assert.deepEqual(Object.keys(settings).sort(), FIELD_NAMES);
   assert.match(revision, /^[0-9a-f]{64}$/);
@@ -55,13 +57,15 @@ test('自定义设置投影仅包含界面字段，缺失的新配置有兼容�
   assert.equal(settings.rangeSearch, false);
   assert.equal(settings.enhancedReader, false);
   assert.equal(settings.textLayer, true);
+  assert.equal(settings.rag, false);
+  assert.equal(settings.semanticSearch, false);
 });
 
 test('自定义计划保留注释、BOM、CRLF与未选择字段；未改变设置返回原字节', () => {
   const text = '\uFEFF# Owner appearance note\r\n' + TEMPLATE.replace(/^\uFEFF/, '').replace(/\r?\n/g, '\r\n');
   const current = readCustomSettings(text);
   assert.equal(planCustomization(text, current.settings).text, text);
-  const settings = { ...current.settings, title: '海风书房', logo: '/brand.svg', tagline: '', theme: 'ocean', accent: '#2378ab', font: 'sans', showSearch: false, showLibrary: false, rangeSearch: true, textLayer: false, enhancedReader: true };
+  const settings = { ...current.settings, title: '海风书房', logo: '/brand.svg', tagline: '', theme: 'ocean', accent: '#2378ab', font: 'sans', showSearch: false, showLibrary: false, rangeSearch: true, textLayer: false, enhancedReader: true, rag: true, semanticSearch: true };
   const plan = planCustomization(text, settings);
   assert.ok(plan.text.startsWith('\uFEFF'));
   assert.doesNotMatch(plan.text, /(?<!\r)\n/);
@@ -73,6 +77,8 @@ test('自定义计划保留注释、BOM、CRLF与未选择字段；未改变设�
   expected.features.range_search = true;
   expected.features.text_layer = false;
   expected.features.comimi_reader = true;
+  expected.features.rag = true;
+  expected.features.semantic_search = true;
   assert.deepEqual(parseSiteConfig(plan.text), expected);
   assert.equal(plan.changes.length, Object.keys(settings).filter((key) => settings[key] !== current.settings[key]).length);
   assert.deepEqual(readCustomSettings(plan.text).settings, settings);

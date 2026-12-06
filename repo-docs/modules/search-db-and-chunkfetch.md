@@ -6,7 +6,7 @@
 
 [建库模块](../../packages/core/src/db/build.js) 通过 `@sqlite.org/sqlite-wasm` 在内存构造检索数据库并导出字节数组：
 - **页对齐与单文件约束**：首条语句强制执行 `PRAGMA page_size=<db.page_size>`（512–65536 之间 2 的幂，当前配置 4096），导出前设置 `PRAGMA journal_mode=DELETE` 并执行 `VACUUM`，保证文件非 WAL（文件头第 18/19 字节为 1）且无空闲页；
-- **表与外部内容索引**：建有 `series`、`issues`、`chapters`、`pages`、`lines` 五张实体表、4 条外键查询索引以及外部内容虚表 `lines_fts USING fts5(text_norm, content='lines', content_rowid='id', tokenize='trigram')`，在全事务插完数据后显式执行 `INSERT INTO lines_fts(lines_fts) VALUES('rebuild')`；空内容库也产出合法 0 行表结构；
+- **表与外部内容索引**：建有 `series`、`issues`、`chapters`、`pages`、`lines` 五张实体表、4 条外键查询索引以及外部内容虚表 `lines_fts USING fts5(text_norm, content='lines', content_rowid='id', tokenize='trigram')`，在全事务插完数据后显式执行 `INSERT INTO lines_fts(lines_fts) VALUES('rebuild')`；空内容库也产出合法 0 行表结构。若正式数据含已校对的 `data/annotations/`（至少一条有效画面描述），额外创建 `annotations` 与 `annotations_fts` 表及 `annotations_page_id` 索引，无标注书库表结构与字节保持不变；
 - **分块摘要清单**：[分块计算模块](../../packages/core/src/db/chunks.js) 使用 Web 标准 `crypto.subtle.digest('SHA-256', ...)` 计算与 `db.chunk_size`（默认 65,536 字节）对齐的 `{ version: 1, totalBytes, chunkSize, sha256, chunks[] }`，保存为 `gallery-<version>.sqlite.chunks.json`。
 
 ## 浏览器端加载与混合查询 (`@gallery/search`)
@@ -45,7 +45,7 @@ Worker 把 SQLite 的同步读请求交给分块读取器。相同块可从缓�
 
 `features.rag` 默认关闭；关闭时 `/search/` 页面与前端构建产物完全不含工作台 DOM 与脚本（`pagehaven:rag-page` 别名指向 [空实现](../../packages/search/src/rag/noop.js)）。启用后复用 `/search/#rag` 单路由标签页，并在切换到 `#rag` 时才动态 `import('pagehaven:rag-page')` 挂载 [RAG 工作台组件](../../packages/site/src/components/RagWorkbench.astro) 与 [工作台控制器](../../packages/search/src/rag/mount-rag.js)：
 
-- **P0 词法滑窗剧情检索**：[词法剧情检索](../../packages/search/src/rag/retrieve-lexical.js) 基于 [查询词拆分](../../packages/core/src/rag/chunker.js)（`extractQueryTerms`）从既有 `gallery.sqlite` 命中台词，按同话页窗聚合高分片段并用 `hydrateWindowFromDb` 回填有序上下文，链接指向对应首个命中气泡 `/<series>/<issue>/<chapter>/#p<n>b<i>`。
+- **P0 词法滑窗剧情检索**：[词法剧情检索](../../packages/search/src/rag/retrieve-lexical.js) 基于 [查询词拆分](../../packages/core/src/rag/chunker.js)（`extractQueryTerms`）从既有 `gallery.sqlite` 命中台词及可选 `annotations` 画面标注，按同话页窗聚合高分片段并用 `hydrateWindowFromDb` 回填有序上下文；含对话气泡的窗口指向 `/<series>/<issue>/<chapter>/#p<n>b<i>`，仅含画面标注的无台词分镜指向 `/<series>/<issue>/<chapter>/#p<n>`，且通过 `annotatedPages` 支持纯无声漫画启用 `#rag`。
 - **本地防剧透白名单**：[防剧透模块](../../packages/search/src/rag/spoiler.js)（`buildSpoilerAllowlist`）读取浏览器既有的 `gallery:progress:<chapterKey>` 键并核对 URL 后，按作品章节顺序放行已读话，不修改或迁移既有存储结构。
 - **零成本复制 Prompt 与安全 BYOK 问答**：[提示词构造器](../../packages/search/src/rag/prompt.js)（`buildRagPrompt`）生成带 `[1]` 编号与出处的提问包，供零成本复制到外部 AI 工具（剪贴板受限时展开只读文本框）。[BYOK 客户端](../../packages/search/src/rag/byok.js) 支持浏览器直连 OpenAI-Compatible 流式 SSE（仅限 HTTPS 与本机环回地址），默认保存在 `sessionStorage`、显式勾选才存入 `localStorage`（`pagehaven:rag-byok`，绝不进入书架 `pagehaven-reading-backup`）；`renderCitedAnswer` 全程使用文本节点与站内气泡路径正则创建引用链接，禁止 `innerHTML`。
 
@@ -62,7 +62,7 @@ Worker 把 SQLite 的同步读请求交给分块读取器。相同块可从缓�
 - 检索查询与空态回归：[search.test.js](../../packages/search/test/search.test.js)、[empty-state.test.js](../../packages/search/test/empty-state.test.js)、[search-page.test.js](../../packages/site/test/search-page.test.js)
 - 并行加载与资源回收：[search-resources.test.js](../../packages/search/test/search-resources.test.js)、[浏览器请求门闩回归](../../scripts/test/search-loading.test.mjs)
 - 分块 Range 与校验单测：[chunkfetch.test.js](../../packages/core/test/chunkfetch.test.js)
-- RAG 索引、安全渲染与浏览器验收：[core/rag.test.js](../../packages/core/test/rag.test.js)、[search/rag.test.js](../../packages/search/test/rag.test.js)、[build-rag.test.mjs](../../scripts/test/build-rag.test.mjs)、[rag-browser.test.mjs](../../scripts/test/rag-browser.test.mjs)
+- RAG 索引、安全渲染与浏览器验收：[core/rag.test.js](../../packages/core/test/rag.test.js)、[core/annotations.test.js](../../packages/core/test/annotations.test.js)、[search/rag.test.js](../../packages/search/test/rag.test.js)、[build-rag.test.mjs](../../scripts/test/build-rag.test.mjs)、[rag-browser.test.mjs](../../scripts/test/rag-browser.test.mjs)
 
 ## 延伸阅读
 

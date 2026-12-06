@@ -52,6 +52,10 @@ export async function writeSiteConfigJson(config, { preview = false } = {}) {
  * @param {import('@gallery/core').Gallery} gallery
  */
 export function galleryStructure(gallery, { searchDb = null, searchRag = null } = {}) {
+  const annotatedPages = gallery.chapters.reduce(
+    (sum, c) => sum + c.pages.filter((p) => Boolean(p.annotation)).length,
+    0,
+  );
   return {
     series: gallery.series.map((s) => ({
       id: s.id,
@@ -92,6 +96,7 @@ export function galleryStructure(gallery, { searchDb = null, searchRag = null } 
     totals: gallery.totals,
     searchDb,
     searchRag,
+    ...(annotatedPages > 0 ? { annotatedPages } : {}),
   };
 }
 

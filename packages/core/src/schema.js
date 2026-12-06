@@ -107,6 +107,25 @@ export const TextBoxSchema = z
     message: '框超出页面（x+w 或 y+h > 1）',
   });
 
+export const PageAnnotationSchema = z.strictObject({
+  n: z.number().int().positive(),
+  summary: z.string().max(1000).default(''),
+  characters: z.array(z.string().trim().min(1).max(64)).max(32).default([]),
+  setting: z.string().max(240).default(''),
+  mood: z.string().max(120).default(''),
+  tags: z.array(z.string().trim().min(1).max(64)).max(32).default([]),
+  notes: z.string().max(2000).default(''),
+});
+
+export const ChapterAnnotationSchema = z
+  .strictObject({
+    chapter: z.string().regex(CHAPTER_KEY_RE, 'chapter 是 <series>/<issue>/<chapter>'),
+    reviewed: z.boolean().default(true),
+    source: z.string().trim().max(128).optional(),
+    pages: z.array(PageAnnotationSchema),
+  })
+  .refine((a) => uniqueBy(a.pages, (p) => p.n).length === 0, { message: '页码 n 重复', path: ['pages'] });
+
 export const ChapterTextSchema = z
   .strictObject({
     chapter: z.string().regex(CHAPTER_KEY_RE, 'chapter 是 <series>/<issue>/<chapter>'),
@@ -128,6 +147,39 @@ export const ChapterTextSchema = z
 
 /** @typedef {z.infer<typeof SeriesSchema>} SeriesMeta */
 /** @typedef {z.infer<typeof ChapterTextSchema>} ChapterText */
+/** @typedef {z.infer<typeof PageAnnotationSchema>} PageAnnotation */
+/** @typedef {z.infer<typeof ChapterAnnotationSchema>} ChapterAnnotation */
+
+export function hasAnnotationContent(ann) {
+  if (!ann || typeof ann !== 'object') return false;
+  return Boolean(
+    String(ann.summary ?? '').trim() ||
+    (Array.isArray(ann.characters) && ann.characters.length > 0) ||
+    String(ann.setting ?? '').trim() ||
+    String(ann.mood ?? '').trim() ||
+    (Array.isArray(ann.tags) && ann.tags.length > 0) ||
+    String(ann.notes ?? '').trim(),
+  );
+}
+
+/** 将结构化单页画面标注折叠为紧凑中文检索文本；无实质内容返回空串。 */
+export function formatPageAnnotation(ann) {
+  if (!ann || typeof ann !== 'object') return '';
+  const parts = [];
+  const summary = String(ann.summary ?? '').trim();
+  if (summary) parts.push(summary);
+  const characters = Array.isArray(ann.characters) ? ann.characters.map((s) => String(s).trim()).filter(Boolean) : [];
+  if (characters.length) parts.push(`人物：${characters.join('、')}`);
+  const setting = String(ann.setting ?? '').trim();
+  if (setting) parts.push(`场景：${setting}`);
+  const mood = String(ann.mood ?? '').trim();
+  if (mood) parts.push(`氛围：${mood}`);
+  const tags = Array.isArray(ann.tags) ? ann.tags.map((s) => String(s).trim()).filter(Boolean) : [];
+  if (tags.length) parts.push(`标签：${tags.join('、')}`);
+  const notes = String(ann.notes ?? '').trim();
+  if (notes) parts.push(`补充：${notes}`);
+  return parts.join('；');
+}
 
 /** 把 zod 的问题列表压成给人看的行。 */
 export function formatIssues(error, source = '') {
@@ -153,4 +205,9 @@ export function parseSeriesMeta(raw, { source = '' } = {}) {
 /** @returns {ChapterText} */
 export function parseChapterText(raw, { source = '' } = {}) {
   return parseWith(ChapterTextSchema, raw, source, 'data/text');
+}
+
+/** @returns {ChapterAnnotation} */
+export function parseChapterAnnotation(raw, { source = '' } = {}) {
+  return parseWith(ChapterAnnotationSchema, raw, source, 'data/annotations');
 }
