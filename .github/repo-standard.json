@@ -1,0 +1,31 @@
+{
+  "schemaVersion": "1.0.0",
+  "repository": "CyberNova2333/pagehaven",
+  "visibility": "public",
+  "category": "app",
+  "description": "纯静态部署的漫画书库与阅读器，支持单页、双页和长条阅读模式，并用 SQLite Wasm 在浏览器端直接搜索台词定位页码。",
+  "topics": [
+    "astro",
+    "full-text-search",
+    "manga-reader",
+    "sqlite-wasm",
+    "static-site"
+  ],
+  "homepage": "https://pagehaven.cbnv.me",
+  "license": "AGPL-3.0-only",
+  "readme": {
+    "primary": "zh-CN",
+    "languages": [
+      "zh-CN",
+      "en"
+    ]
+  },
+  "docsSite": {
+    "path": "docs-site",
+    "url": "https://docs.cbnv.me/pagehaven/"
+  },
+  "workflows": {
+    "ci": ".github/workflows/checks.yml",
+    "docsPages": ".github/workflows/docs-pages.yml"
+  }
+}
