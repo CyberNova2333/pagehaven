@@ -7,7 +7,7 @@
 **上游仓库地址：** `https://github.com/CyberNova2333/pagehaven`  
 **所对应的仓库版本及发行物：** `main` 分支（基于提交 `77ccab6` 及本次 v1.6.7-r4 合规更新工作树）  
 **记录覆盖范围及尚未核实部分：** 已核实本仓库全部受 Git 跟踪源码（`packages/{core,platform,search,site}/`、`scripts/`）、`tools/` 守卫脚本（经查原始提交作者全部为 CyberNova，已由唯一著作权人统一重授权为 `AGPL-3.0-only` 并更新 `tools/NOTICE.md`）、`packages/site/public/` 字体与前端库声明、`docs/assets/` 标题横幅、`docs-site/` 自托管字体与脚本，以及 workspace 生产依赖（`@sqlite.org/sqlite-wasm`、`@yui540/comimi`、`animejs`、`opencc-js`、`astro`、`zod`、`js-yaml`，全部为 MIT / Apache-2.0，零 copyleft 冲突）。未核实范围：用户自行导入的漫画图片与台词数据、部署托管平台及仅开发期使用的 `devDependencies`。  
-**清单最后更新日期：** `2026-11-21`  
+**清单最后更新日期：** `2026-12-20`  
 **配套附加条款：** [中文完整文本](./LICENSE-ADDITIONAL_TERMS-zh-CN.md)；[英文参考译文](./LICENSE-ADDITIONAL_TERMS-en.md)；[工程实施指南](./IMPLEMENTATION-GUIDE.zh-en.md)
 
 > **填写状态：本清单已依据本仓库实际文件、Git 提交历史与各上游/字体原始许可文本核实填写。** 四个分区的排列与配套附加条款 v1.6.7-r4 第 3.2、7.1 款一致；本清单如实记录已核实范围与未覆盖范围，不扩大或缩减任何上游有效许可证授予的权利，也不以列名方式向第三方材料追加限制。
@@ -37,6 +37,7 @@
 | 记录编号 | 姓名、笔名或组织名称及真实角色 | Git 或平台账户关联 | 实际贡献及材料范围 | 提交、PR 或其他事实依据 | 附加条款意见状态及授权记录编号 |
 | --- | --- | --- | --- | --- | --- |
 | `P-01` | CyberNova（项目维护者、原作者、版权持有人、许可人；Git 角色：Committer, Author） | `https://github.com/CyberNova2333` / `295488275+CyberNova2333@users.noreply.github.com` | 本仓库由 CyberNova 原创编写的全部阅读器/构建/搜索源码（`packages/`、`scripts/`）、`tools/` 守卫脚本（详见 `tools/NOTICE.md`）、原创图标与横幅（`packages/site/public/favicon.svg`、`docs/assets/readme-*.svg`）及文档（全部已跟踪提交至当前版本） | 本仓库 Git 完整提交历史（至 `77ccab6`）及根目录 `meta.json` | `[附加条款：已明确同意]`（见 `AUTH-01`） |
+| `P-02` | GLM（Git 贡献者；Git 角色：Co-authored-by） | `noreply@z.ai` | 见本仓库 Git 提交历史（待维护者核实具体材料与权属范围） | 本仓库 Git 提交历史（自动检测新增） | `[附加条款：未发表意见]`（见 `AUTH-02`） |
 
 ### 1.2 授权事实与范围索引
 
@@ -45,6 +46,7 @@
 | 授权记录编号及关联主体 | 实际声明主体与代表权限依据 | 材料、提交及版本范围 | 附加要求的覆盖范围 | 第 9.5—9.6 款附加许可的覆盖范围 | 声明、有效许可或证明依据 |
 | --- | --- | --- | --- | --- | --- |
 | `AUTH-01`；`P-01` | CyberNova（本人，对其原创受版权保护材料享有完整版权与许可权限） | 本仓库由 CyberNova 原创编写的全部阅读器/构建/搜索源码（`packages/`、`scripts/`）、`tools/` 守卫脚本（详见 `tools/NOTICE.md`）、原创图标与横幅（`packages/site/public/favicon.svg`、`docs/assets/readme-*.svg`）及文档（全部已跟踪提交至当前版本）（至当前提交 `77ccab6` 及后续由本人提交并标明适用的版本） | 已明确同意适用 `LICENSE-ADDITIONAL_TERMS-zh-CN.md` **v1.6.7-r4** 全部附加要求（第 7(b)/(c)/(d) 条） | 已明确授权适用 `LICENSE-ADDITIONAL_TERMS-zh-CN.md` **v1.6.7-r4** 第 9.5—9.6 款有条件的附加许可豁免（仅限于本人享有权利的原创部分，不代第三人授予） | 仓库根目录 `meta.json`（`additionalTermsConsent.CyberNova = true`）及仓库公开发布记录 |
+| `AUTH-02`；`P-02` | GLM（尚未核实实际声明主体与代表权限） | 见本仓库 Git 历史中对应提交（待核实） | 未覆盖（尚无可核实明确同意；自动化工作流不代授同意） | 未覆盖（尚无可核实明确授权；不得由提交记录推定） | 尚无可核实明确意见；依 v1.6.7-r4 第 1.7—1.9 款保留原基础许可边界 |
 
 ### 1.3 应保留的项目材料声明
 
