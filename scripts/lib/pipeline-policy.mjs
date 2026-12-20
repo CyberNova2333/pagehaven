@@ -22,11 +22,12 @@ const LEGACY_SECRET_PATTERN = /PUBLISH_SECRETS_YML|DEPLOY_SECRETS_YML|run-with-s
   },
   "jobs": {
     "snapshot": {
+      "name": "发布文档站快照",
       "if": "github.ref == 'refs/heads/main'",
       "permissions": {
         "contents": "write"
       },
-      "uses": "CyberNova2333/cybernova-docs/.github/workflows/build-snapshot.yml@debd3f02819e9a6d86cfa2c71da8c5b5c88dc21a",
+      "uses": "CyberNova2333/cybernova-docs/.github/workflows/build-snapshot.yml@c61d02ab92cd9b6ffe77bea0fd44290384a840f9",
       "with": {
         "skip_publish": "${{ github.event_name == 'workflow_dispatch' && inputs.skip_deploy }}"
       },
