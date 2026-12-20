@@ -40,7 +40,7 @@ test('文档快照：仅主分支文档变更或手动触发，显式最小权�
   assert.deepEqual(Object.keys(workflow.jobs), ['snapshot']);
   const snapshot = workflow.jobs.snapshot;
   assert.equal(snapshot.if, "github.ref == 'refs/heads/main'");
-  assert.equal(snapshot.uses, "CyberNova2333/cybernova-docs/.github/workflows/build-snapshot.yml@debd3f02819e9a6d86cfa2c71da8c5b5c88dc21a");
+  assert.equal(snapshot.uses, "CyberNova2333/cybernova-docs/.github/workflows/build-snapshot.yml@c61d02ab92cd9b6ffe77bea0fd44290384a840f9");
   assert.deepEqual(snapshot.permissions, { contents: 'write' });
   assert.deepEqual(snapshot.with, {"skip_publish": "${{ github.event_name == 'workflow_dispatch' && inputs.skip_deploy }}"});
   assert.deepEqual(snapshot.secrets, {
