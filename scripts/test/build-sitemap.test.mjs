@@ -166,8 +166,30 @@ test('renderSitemaps / parseSitemap：参数守卫——maxPerFile 超协议上�
   assert.throws(() => parseSitemap('<html></html>'), /不是 sitemap/);
 });
 
-test('renderRobots：全站放行，Sitemap 永远指 sitemap.xml', () => {
-  assert.equal(renderRobots(ORIGIN), `User-agent: *\nAllow: /\n\nSitemap: ${ORIGIN}/sitemap.xml\n`);
+test('renderRobots：屏蔽 Anthropic/Claude 爬虫，其余放行，Sitemap 永远指 sitemap.xml', () => {
+  const expected = [
+    'User-agent: ClaudeBot',
+    'Disallow: /',
+    '',
+    'User-agent: Claude-SearchBot',
+    'Disallow: /',
+    '',
+    'User-agent: Claude-User',
+    'Disallow: /',
+    '',
+    'User-agent: Claude-Web',
+    'Disallow: /',
+    '',
+    'User-agent: anthropic-ai',
+    'Disallow: /',
+    '',
+    'User-agent: *',
+    'Allow: /',
+    '',
+    `Sitemap: ${ORIGIN}/sitemap.xml`,
+    '',
+  ].join('\n');
+  assert.equal(renderRobots(ORIGIN), expected);
   assert.equal(renderRobots(`${ORIGIN}/`), renderRobots(ORIGIN));
 });
 

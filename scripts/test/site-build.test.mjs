@@ -496,7 +496,10 @@ test('站点构建：样本数据 → 每话一 HTML + 索引分片 + sitemap，
     // 2 固定 + 2 作品 + 3 期 + 4 话
     assert.equal((xml.match(/<url>/g) ?? []).length, 11);
     const robots = await readFile(join(DIST, 'robots.txt'), 'utf8');
-    assert.equal(robots, `User-agent: *\nAllow: /\n\nSitemap: ${siteOrigin}/sitemap.xml\n`);
+    assert.ok(robots.includes('User-agent: ClaudeBot\nDisallow: /\n'));
+    assert.ok(robots.includes('User-agent: Claude-SearchBot\nDisallow: /\n'));
+    assert.ok(robots.includes('User-agent: Claude-User\nDisallow: /\n'));
+    assert.ok(robots.includes(`User-agent: *\nAllow: /\n\nSitemap: ${siteOrigin}/sitemap.xml\n`));
   });
 
   await t.test('站点生成物：gallery.json 不含台词，text/ 按话分片，过期分片被清掉', async () => {

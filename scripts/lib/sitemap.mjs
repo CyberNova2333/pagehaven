@@ -140,7 +140,28 @@ export function renderSitemaps(entries, { origin, maxPerFile = SITEMAP_MAX_PER_F
  * @param {string} origin
  */
 export function renderRobots(origin) {
-  return `User-agent: *\nAllow: /\n\nSitemap: ${normalizeOrigin(origin)}/${SITEMAP_FILE}\n`;
+  return [
+    'User-agent: ClaudeBot',
+    'Disallow: /',
+    '',
+    'User-agent: Claude-SearchBot',
+    'Disallow: /',
+    '',
+    'User-agent: Claude-User',
+    'Disallow: /',
+    '',
+    'User-agent: Claude-Web',
+    'Disallow: /',
+    '',
+    'User-agent: anthropic-ai',
+    'Disallow: /',
+    '',
+    'User-agent: *',
+    'Allow: /',
+    '',
+    `Sitemap: ${normalizeOrigin(origin)}/${SITEMAP_FILE}`,
+    '',
+  ].join('\n');
 }
 
 /**
