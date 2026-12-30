@@ -1064,3 +1064,11 @@ Synced through e544ecad5597f519ebafa29f4eafb2b78f6056f1；本节对应随后提�
 验证：最终编辑后先后执行 `meta.json` JSON 解析校验、`pnpm run check`（11/11 节）、`pnpm run test:docs`（3/3，含双语 MiniSearch 索引隔离与 API Reference Playwright 回归）、全量 `pnpm test`（1,243 通过 / 0 失败 / 0 跳过）、默认 `pnpm run build`（4 静态路由 / 49 文件且 `packages/platform/generated/` 零差异）、构建后 `pnpm run check`、官方源 `pnpm audit --audit-level=moderate --registry=https://registry.npmjs.org`（根与 `docs-site` 均 0 漏洞）、`python3 .github/scripts/sync_assets_licenses.py github --check`（待新增 0）及 `python3 tools/check-branch-hygiene.py`，全部退出 0。未自动提交/推送文档变更；本地样本与模拟测试不替代 R2/CDN 及 Workers AI 线上预览验收。
 
 Synced through 165db8763895abf5fa37973d5f47b58d93dc2218；本节描述该提交之后工作树内已验证待提交的公开文档与元数据同步。
+
+## 依赖安全审计修复与贡献者清单同步（2026-12-30 Asia/Shanghai）
+
+针对主线红灯中暴露的 `pnpm@12.6.0`（GHSA-jg5c-8mvg-5wph）、`domutils <= 4.0.2`（GHSA-5pwf-qwq7-cwxj 等 6 项）及 `minimatch@11.0.10`（GHSA-p9q2-3w37-w9wr）审计漏洞与贡献者清单漂移，升级根工作区与 `docs-site` 的 `packageManager` 至 `pnpm@12.31.0`，在 [pnpm-workspace.yaml](../pnpm-workspace.yaml) 定向覆写 `minimatch@11.0.28`、`svgo>css-select@7.0.0` 与 `css-select>domutils@4.1.2`（保留 `astro>sharp: '-'` 排除规则，消除 `css-select@6` 默认适配器不兼容与重复 `domhandler`/`domelementtype`），同步更新双语环境前提文档、[发布流水线与部署证明模块](modules/release-pipeline-and-proofs.md)与 [ASSETS_LICENSES.md](../ASSETS_LICENSES.md)。
+
+验证：官方源根与 `docs-site` 双端 `pnpm install --frozen-lockfile`、`pnpm audit --audit-level=low`（0 漏洞）、`svgo` 与 `css-select@7` 默认适配器运行时验证、构建前后 `pnpm run check`、`pnpm run build`、`docs-site` 构建、233 项核心/构建/工作流/钩子单测及 `sync_assets_licenses.py github --check`（待新增 0）全部通过；本地未装 `playwright@1.65.1` 对应的 `chromium_headless_shell-1255`，43 项 Playwright 浏览器回归交由 `checks.yml` CI 环境验收。
+
+Synced through fa0c462f8cb1e416e4d4503591905ff29381c2d1；本节对应随后提交的依赖安全审计修复工作树。

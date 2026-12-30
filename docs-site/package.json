@@ -12,5 +12,5 @@
     "vitepress": "2.0.0-alpha.21",
     "vue": "3.5.44"
   },
-  "packageManager": "pnpm@12.6.0"
+  "packageManager": "pnpm@12.31.0"
 }
