@@ -147,7 +147,7 @@ export async function exportPublicDemo(destination) {
       await copyFile(join(ROOT, name), join(target, 'licenses', name + '.txt'));
     }
     const source = 'https://github.com/CyberNova2333/pagehaven/tree/' + sourceCommit;
-    await writeFile(join(target, 'licenses', 'public-demo.html'), '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="robots" content="noindex"><title>页间公开样例许可</title><h1>许可与对应源码</h1><p>Copyright © CyberNova and respective rights holders. 样例图片及台词为原创，按原项目 AGPLv3 许可；保留适用附加条款和各独立资产许可。</p><p><a href="' + source + '">对应源提交</a></p><ul><li><a href="LICENSE.txt">AGPLv3</a></li><li><a href="LICENSE-ADDITIONAL_TERMS-zh-CN.md.txt">附加条款</a></li><li><a href="LICENSE-ADDITIONAL_TERMS-en.md.txt">Additional Terms</a></li><li><a href="ASSETS_LICENSES.md.txt">资产与署名</a></li></ul><p><a href="/">返回体验站</a></p></html>');
+    await writeFile(join(target, 'licenses', 'public-demo.html'), '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="robots" content="noindex"><script src="/anti-claude.js" data-anti-claude="1"></script><title>页间公开样例许可</title></head><body><h1>许可与对应源码</h1><p>Copyright © CyberNova and respective rights holders. 样例图片及台词为原创，按原项目 AGPLv3 许可；保留适用附加条款和各独立资产许可。</p><p><a href="' + source + '">对应源提交</a></p><ul><li><a href="LICENSE.txt">AGPLv3</a></li><li><a href="LICENSE-ADDITIONAL_TERMS-zh-CN.md.txt">附加条款</a></li><li><a href="LICENSE-ADDITIONAL_TERMS-en.md.txt">Additional Terms</a></li><li><a href="ASSETS_LICENSES.md.txt">资产与署名</a></li></ul><p><a href="/">返回体验站</a></p></body></html>');
     await writeFile(join(target, 'demo-info.json'), JSON.stringify({ schema: 1, mode: 'native', sourceCommit, sample: 'beacon' }) + '\n');
     console.log('公开样本站构建完成：' + target);
   } catch (error) {
